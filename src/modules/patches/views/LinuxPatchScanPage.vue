@@ -1584,12 +1584,7 @@ async function handleViewPackageDetail(pkg, row) {
         const response = await candidate.request()
         const responseData = response?.data || response || {}
         if (hasRpmDetailResponse(responseData)) {
-          rpmDetailData.value = {
-            ...responseData,
-            source: responseData.source || pkg?.source || '',
-            currentPackage:
-              pkg?.currentPackage || pkg?.rpmCompletePackageName || responseData.currentPackage || ''
-          }
+          rpmDetailData.value = responseData
           return
         }
       } catch (error) {

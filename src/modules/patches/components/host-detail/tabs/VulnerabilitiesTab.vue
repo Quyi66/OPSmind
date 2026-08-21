@@ -522,12 +522,7 @@ async function handleViewPackageDetail(pkg) {
         const response = await candidate.request()
         const responseData = response?.data || response || {}
         if (hasRpmDetailResponse(responseData)) {
-          detailData.value = {
-            ...responseData,
-            source: responseData.source || pkg?.source || '',
-            currentPackage:
-              pkg?.currentPackage || pkg?.rpmCompletePackageName || responseData.currentPackage || ''
-          }
+          detailData.value = responseData
           return
         }
       } catch (error) {
