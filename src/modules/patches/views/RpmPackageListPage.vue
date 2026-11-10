@@ -8,6 +8,7 @@
             <el-option label="麒麟" value="kylin" />
             <el-option label="Oracle" value="oracle" />
             <el-option label="Red Hat" value="redhat" />
+            <el-option label="CentOS" value="centos" />
             <el-option label="SUSE" value="suse" />
             <el-option label="ubuntu" value="ubuntu" />
           </el-select>

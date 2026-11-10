@@ -39,7 +39,8 @@
           <template #tip>
             <div class="el-upload__tip">
               只能上传 xlsx/xls 文件。“端口”列（ANSIBLE_PORT）命中对应的 Ansible
-              连接模板时会自动绑定； 未命中时保留原绑定。
+              连接模板时会自动绑定；未命中时保留原绑定。未指定模板且分组未匹配的 Linux
+              主机会使用默认连接模板，Excel 无需填写密码。导入完成后可统一下发公钥。
             </div>
           </template>
         </el-upload>
@@ -66,6 +67,24 @@
     job-title="资产导入"
     @settled="handleExecuteResultSettled"
     @close="handleExecuteResultClose"
+  >
+    <template #actions>
+      <div v-if="completedImportRunId" class="import-credential-actions">
+        <span>对本次导入的所有主机：</span>
+        <el-button type="primary" size="small" @click="openCredentialOperation('push_key')">
+          下发公钥
+        </el-button>
+        <el-button size="small" @click="openCredentialOperation('change_passwd')">
+          批量修改密码
+        </el-button>
+      </div>
+    </template>
+  </ExecuteResultDialog>
+  <CredentialOperationDialog
+    v-model="credentialDialogVisible"
+    :operation="credentialOperation"
+    :import-run-id="completedImportRunId"
+    @settled="emit('saved')"
   />
 </template>
 
@@ -75,6 +94,7 @@ import { ElMessage } from 'element-plus'
 import { apiService } from '@/core/api'
 import { assetApi } from '../../api'
 import ExecuteResultDialog from '@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue'
+import CredentialOperationDialog from './CredentialOperationDialog.vue'
 import { isSuccessfulRunStatus } from '@/utils/taskStatus'
 
 const props = defineProps({
@@ -102,6 +122,14 @@ const downloadingTemplate = ref(false)
 const resultDialogVisible = ref(false)
 const currentRunId = ref('')
 const savedRunId = ref('')
+const completedImportRunId = ref('')
+const credentialDialogVisible = ref(false)
+const credentialOperation = ref('push_key')
+
+function openCredentialOperation(operation) {
+  credentialOperation.value = operation
+  credentialDialogVisible.value = true
+}
 
 function createImportRunId() {
   if (globalThis.crypto?.randomUUID) {
@@ -146,6 +174,7 @@ const handleDownloadTemplate = async () => {
 
 // 上传
 const handleUpload = async () => {
+  if (uploading.value) return
   if (!selectedFile.value) {
     ElMessage.warning('请先选择文件')
     return
@@ -162,7 +191,7 @@ const handleUpload = async () => {
     formData.append('file', selectedFile.value)
     const runId = createImportRunId()
 
-    await apiService.post('/cmdb/api/cmdb/ci/import2', formData, {
+    const response = await apiService.post('/cmdb/api/cmdb/ci/import2', formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
         'X-Run-Id': runId,
@@ -170,7 +199,12 @@ const handleUpload = async () => {
       }
     })
 
-    currentRunId.value = runId
+    currentRunId.value =
+      response?.headers?.get?.('X-Run-Id') ||
+      response?.headers?.['x-run-id'] ||
+      response?.headers?.['X-Run-Id'] ||
+      runId
+    completedImportRunId.value = ''
     savedRunId.value = ''
     uploading.value = false
     visible.value = false
@@ -199,6 +233,7 @@ function emitSavedForSuccessfulRun(payload) {
   // settled 与 close 会在同一个成功任务上连续触发，按运行 ID 确保父列表只刷新一次。
   if (!isSuccessfulRunStatus(payload?.status) || !runId || savedRunId.value === runId) return
   savedRunId.value = runId
+  completedImportRunId.value = runId
   emit('saved')
 }
 
@@ -211,6 +246,13 @@ const handleClosed = () => {
 </script>
 
 <style scoped lang="scss">
+.import-credential-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
 .import-content {
   padding: 0 20px;
 }

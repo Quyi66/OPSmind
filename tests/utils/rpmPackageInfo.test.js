@@ -5,10 +5,18 @@ import {
   extractRpmPackageChangelog,
   getRpmChangelogVersionCandidates,
   inferRpmSource,
+  normalizePackageDetailSource,
   parseRpmChangelog
 } from '../../src/modules/patches/utils/rpmPackageInfo'
 
 describe('rpmPackageInfo - inferRpmSource', () => {
+  it('recognizes CentOS for package filters and detail queries', () => {
+    expect(inferRpmSource('CentOS', '')).toBe('centos')
+    expect(inferRpmSource('', 'CentOS Linux 7')).toBe('centos')
+    expect(normalizePackageDetailSource({ source: 'CENTOS' })).toBe('centos')
+    expect(normalizePackageDetailSource({ osDistro: 'CentOS Linux 8' })).toBe('centos')
+  })
+
   it('should infer kylin correctly', () => {
     expect(inferRpmSource('KylinSec', '')).toBe('kylin')
     expect(inferRpmSource('', 'KylinOS')).toBe('kylin')
@@ -31,7 +39,7 @@ describe('rpmPackageInfo - inferRpmSource', () => {
   })
 
   it('should return empty string if no source or distro is matched', () => {
-    expect(inferRpmSource('Unknown', 'CentOS')).toBe('')
+    expect(inferRpmSource('Unknown', 'Unknown Linux')).toBe('')
   })
 })
 

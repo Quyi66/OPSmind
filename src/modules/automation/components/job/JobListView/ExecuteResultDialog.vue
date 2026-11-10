@@ -10,6 +10,7 @@
     @close="handleClose"
     :close-on-click-modal="true"
   >
+    <slot name="actions" />
     <div class="result-dialog" v-loading="loading && !isLiveRefreshing">
       <div v-if="isLiveRefreshing" class="live-refresh-banner">
         <span class="live-dot" />

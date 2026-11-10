@@ -212,6 +212,12 @@
       <!-- Ansible连接配置 Tab 内容 -->
       <template v-if="activeTab === 'ansible'">
         <div class="content-view-area">
+          <el-alert
+            title="默认连接模板用于未指定模板且分组未匹配的 Linux 主机。请在模板中填写登录账号、sudo 提权账号和提权密码，Excel 无需填写密码。"
+            type="info"
+            :closable="false"
+            show-icon
+          />
           <!-- 筛选区 -->
           <div class="ops-filter-bar">
             <el-form :inline="true" size="small">
@@ -272,6 +278,12 @@
                 fixed="left"
                 class-name="font-bold-column"
               />
+              <el-table-column label="默认模板" width="110">
+                <template #default="{ row }">
+                  <el-tag v-if="row.isDefault === 1" type="success" size="small">默认</el-tag>
+                  <span v-else>-</span>
+                </template>
+              </el-table-column>
               <el-table-column prop="instanceGroup" label="执行节点" min-width="150" />
               <el-table-column prop="aapInstanceGroup" label="AAP 引擎节点" min-width="140" />
 
@@ -326,8 +338,17 @@
                 </template>
               </el-table-column>
 
-              <el-table-column label="操作" width="100" fixed="right">
+              <el-table-column label="操作" width="160" fixed="right">
                 <template #default="{ row }">
+                  <el-button
+                    text
+                    type="primary"
+                    size="small"
+                    :disabled="defaultTemplateSaving"
+                    @click="handleDefaultAnsible(row)"
+                  >
+                    {{ row.isDefault === 1 ? '取消默认' : '设为默认' }}
+                  </el-button>
                   <el-button text type="primary" size="small" @click="handleEditAnsible(row)">
                     编辑
                   </el-button>
@@ -689,6 +710,7 @@ const automationTotal = ref(0)
 
 // Ansible配置数据
 const ansibleLoading = ref(false)
+const defaultTemplateSaving = ref(false)
 const ansibleData = ref([])
 const ansibleSearch = ref('')
 const ansibleConfigOptions = ref([])
@@ -757,6 +779,7 @@ function normalizeAnsibleRecord(record = {}) {
 
   return {
     ...record,
+    isDefault: Number(record.isDefault ?? 0),
     name: record.name || record.ansibleConfigName || record.ansible_config_name || '',
     param: record.param || '',
     instanceGroup: record.instanceGroup ?? record.instance_group ?? '',
@@ -908,6 +931,22 @@ async function loadAnsibleData() {
     ElMessage.error('加载Ansible配置失败')
   } finally {
     ansibleLoading.value = false
+  }
+}
+
+// 默认连接模板
+async function handleDefaultAnsible(row) {
+  if (defaultTemplateSaving.value) return
+  defaultTemplateSaving.value = true
+  try {
+    const id = row.isDefault === 1 ? 'none' : row.id
+    await apiService.post(`/cmdb/api/cmdb/auto/ansible/default/${encodeURIComponent(id)}`)
+    ElMessage.success(row.isDefault === 1 ? '已取消默认模板' : '已设为默认模板')
+    await loadAnsibleData()
+  } catch (error) {
+    ElMessage.error(error?.response?.data?.message || '设置默认模板失败')
+  } finally {
+    defaultTemplateSaving.value = false
   }
 }
 
@@ -1223,10 +1262,7 @@ async function saveAnsibleConfig() {
       params.id = ansibleForm.value.id
     }
 
-    const cacheBuster = Date.now()
-    await apiService.post(`/workflow/api/workflow/jobs/c7WN62/run?cacheBuster=${cacheBuster}`, {
-      params
-    })
+    await apiService.post('/cmdb/api/cmdb/auto/ansible/save', params)
 
     ElMessage.success('保存成功')
     editAnsibleDialogVisible.value = false

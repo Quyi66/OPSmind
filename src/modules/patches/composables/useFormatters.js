@@ -70,6 +70,7 @@ export function normalizeCveSourceKey(source) {
     return 'redhat'
   }
   if (lower.includes('kylin')) return 'kylin'
+  if (lower.includes('centos')) return 'centos'
   if (lower.includes('suse') || lower.includes('sles') || lower.includes('opensuse')) return 'suse'
   if (lower.includes('ubuntu')) return 'ubuntu'
   if (lower.includes('oracle')) return 'oracle'
@@ -81,6 +82,7 @@ export function normalizeCveSourceKey(source) {
 export function getCveSourceLabel(source) {
   const key = normalizeCveSourceKey(source)
   const labelMap = {
+    centos: 'CentOS',
     redhat: 'Red Hat',
     kylin: '麒麟',
     suse: 'SUSE',
@@ -95,6 +97,7 @@ export function getCveSourceLabel(source) {
 export function getCveSourceType(source) {
   const key = normalizeCveSourceKey(source)
   const typeMap = {
+    centos: 'info',
     redhat: 'danger',
     kylin: 'primary',
     suse: 'success',

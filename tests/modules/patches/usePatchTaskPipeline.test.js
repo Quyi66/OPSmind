@@ -89,6 +89,21 @@ describe.each([false, true])('Linux pipeline (rollback=%s)', rollback => {
     expect(args.pipelineStatus.value).toBe('success')
   })
 
+  it('runs built-in prechecks without custom scripts and skips validation automatically', async () => {
+    args.isSkipped.pre = false
+    args.isSkipped.validate = false
+    args.installConfig.restartPolicy = 'none'
+    api.executePreCheck.mockImplementation(async () => {
+      status = 'PRE_CHECK_DONE'
+    })
+    await pipeline.startPipeline()
+    expect(api.executePreCheck).toHaveBeenCalledWith('task-1')
+    expect(api.skipPreCheck).not.toHaveBeenCalled()
+    expect(api.skipValidate).toHaveBeenCalledWith('task-1')
+    expect(api.executeValidate).not.toHaveBeenCalled()
+    expect(args.pipelineStatus.value).toBe('success')
+  })
+
   it('pauses after three failures and resumes querying without resubmitting any completed action', async () => {
     const execution = pipeline.startPipeline()
     await vi.advanceTimersByTimeAsync(0)

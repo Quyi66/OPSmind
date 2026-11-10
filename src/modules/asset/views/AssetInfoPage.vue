@@ -196,6 +196,16 @@
               <el-button size="small" :disabled="selectionBusy" @click="handleReviewSelection">
                 查看已选
               </el-button>
+              <el-button
+                type="primary"
+                plain
+                size="small"
+                :disabled="selectionBusy"
+                @click="handleCredentialOperation('push_key')"
+              >
+                <i class="fa fa-key" style="margin-right: 4px"></i>
+                下发公钥
+              </el-button>
               <el-button size="small" :disabled="selectionBusy" @click="handleAddTag">
                 <i class="fa fa-tag" style="margin-right: 4px"></i>
                 添加标签
@@ -220,6 +230,7 @@
                 </el-button>
                 <template #dropdown>
                   <el-dropdown-menu>
+                    <el-dropdown-item command="change_passwd">批量修改密码</el-dropdown-item>
                     <el-dropdown-item command="edit" :icon="Edit">批量修改</el-dropdown-item>
                     <el-dropdown-item command="online" :icon="Top">上线</el-dropdown-item>
                     <el-dropdown-item command="offline" :icon="Bottom">下线</el-dropdown-item>
@@ -309,6 +320,16 @@
                     <span class="ip-subtext">{{ row.IP || 'IP 未采集' }}</span>
                   </div>
                 </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="认证方式" width="120">
+              <template #default="{ row }">
+                <el-tag v-if="row.authType === 'key'" type="success" size="small">公钥免密</el-tag>
+                <el-tag v-else-if="row.authType === 'password'" type="info" size="small">
+                  密码认证
+                </el-tag>
+                <span v-else class="placeholder-dash">-</span>
               </template>
             </el-table-column>
 
@@ -579,6 +600,13 @@
 
     <DeleteAssetImportDialog v-model="deleteImportDialogVisible" @saved="handleAssetDataSaved" />
 
+    <CredentialOperationDialog
+      v-model="credentialDialogVisible"
+      :operation="credentialOperation"
+      :host-ids="credentialHostIds"
+      @settled="handleAssetDataSaved"
+    />
+
     <BatchEditDialog
       v-model="batchEditDialogVisible"
       :ci-ids="selectedRows.map(row => row.id)"
@@ -631,6 +659,7 @@ import AssetEditDialog from '../components/asset-info/AssetEditDialog.vue'
 import AssetHistoryDialog from '../components/asset-info/AssetHistoryDialog.vue'
 import AutoEntryDialog from '../components/asset-info/AutoEntryDialog.vue'
 import ImportAssetDialog from '../components/asset-info/ImportAssetDialog.vue'
+import CredentialOperationDialog from '../components/asset-info/CredentialOperationDialog.vue'
 import DeleteAssetImportDialog from '../components/asset-info/DeleteAssetImportDialog.vue'
 import BatchEditDialog from '../components/asset-info/BatchEditDialog.vue'
 import AddTagDialog from '../components/asset-info/AddTagDialog.vue'
@@ -647,6 +676,18 @@ const editDialogVisible = ref(false)
 const historyDialogVisible = ref(false)
 const autoEntryDialogVisible = ref(false)
 const importDialogVisible = ref(false)
+const credentialDialogVisible = ref(false)
+const credentialOperation = ref('push_key')
+const credentialHostIds = ref([])
+
+async function handleCredentialOperation(operation) {
+  const rows = await resolveSelectedRowsForAction('请先选择目标主机')
+  if (!rows?.length) return
+  credentialHostIds.value = [...new Set(rows.map(row => String(row.id || '')).filter(Boolean))]
+  if (!credentialHostIds.value.length) return ElMessage.warning('所选主机缺少资产 ID')
+  credentialOperation.value = operation
+  credentialDialogVisible.value = true
+}
 const deleteImportDialogVisible = ref(false)
 const batchEditDialogVisible = ref(false)
 const addTagDialogVisible = ref(false)
@@ -1573,6 +1614,7 @@ const getInitials = name => {
 
 const handleBatchActionCommand = command => {
   const actionMap = {
+    change_passwd: () => handleCredentialOperation('change_passwd'),
     edit: handleEdit,
     online: handleOnline,
     offline: handleOffline,

@@ -41,7 +41,8 @@ export function usePatchTaskFlow({
   hasFixedHosts,
   resetHostAllSelected,
   validateSelectedHosts,
-  syncAffectedPackages
+  syncAffectedPackages,
+  visibleStepKeys
 }) {
   let session = 0
   const isBusy = () => executionSubmitting?.value || pipelineStatus.value === 'running'
@@ -149,7 +150,13 @@ export function usePatchTaskFlow({
         pipelineStatus.value = 'idle'
         createdTaskId.value = ''
         resetRestartOptions()
-        installStep.value = getStepIndex('pre')
+        if (visibleStepKeys?.value && !visibleStepKeys.value.includes('pre')) {
+          await loadRestartAdviceByHostPatch(false, () => token === session)
+          if (token !== session) return
+          installStep.value = getStepIndex('restart')
+        } else {
+          installStep.value = getStepIndex('pre')
+        }
         return
       }
 
@@ -159,7 +166,10 @@ export function usePatchTaskFlow({
       }
 
       if (currentStepKey.value !== 'execute' && installStep.value < finalStepIndex.value) {
-        installStep.value += 1
+        const keys = visibleStepKeys?.value
+        installStep.value = keys
+          ? getStepIndex(keys[keys.indexOf(stepKey) + 1])
+          : installStep.value + 1
       }
     } finally {
       if (token === session) stepTransitionLoading.value = false
@@ -169,7 +179,10 @@ export function usePatchTaskFlow({
   function goBack() {
     if (configurationLocked() || stepTransitionLoading.value) return
     if (installStep.value > 0) {
-      installStep.value--
+      const keys = visibleStepKeys?.value
+      installStep.value = keys
+        ? getStepIndex(keys[keys.indexOf(currentStepKey.value) - 1])
+        : installStep.value - 1
     }
   }
 

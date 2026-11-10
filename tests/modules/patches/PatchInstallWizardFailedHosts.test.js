@@ -46,6 +46,22 @@ const failedHostsDialog = wrapper => wrapper.findComponent({ name: 'PatchTaskFai
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 
 describe('PatchInstallWizard failed host entry', () => {
+  it('shows three install configuration steps while preserving pipeline state indexes', async () => {
+    const wrapper = mountWizard()
+    const stepper = wrapper.findComponent({ name: 'PatchTaskStepper' })
+    expect(stepper.props('steps').map(step => step.key)).toEqual(['select', 'restart', 'execute'])
+    wrapper.vm.installStep = 3
+    await nextTick()
+    expect(stepper.props('activeIndex')).toBe(1)
+    wrapper.vm.installStep = 4
+    wrapper.vm.stepStates[4] = 'running'
+    await nextTick()
+    expect(stepper.props('activeIndex')).toBe(2)
+    expect(stepper.props('states')).toEqual(['idle', 'idle', 'running'])
+    expect(wrapper.vm.installConfig.preScript).toBe('')
+    expect(wrapper.vm.installConfig.postScript).toBe('')
+  })
+
   it.each(['patch', 'package', 'vulnerability'])(
     'opens failures for the active %s task after pre-check failure',
     async operationType => {

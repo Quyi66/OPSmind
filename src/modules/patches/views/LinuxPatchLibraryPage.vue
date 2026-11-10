@@ -47,10 +47,10 @@
         <el-form-item v-if="pickerMode" label="厂商">
           <el-select v-model="currentVendor" style="width: 140px" clearable @change="handleSearch">
             <el-option
-              v-for="vendor in vendorStats"
-              :key="vendor.vendor"
-              :label="(vendor.vendor || 'Unknown').toUpperCase()"
-              :value="vendor.vendor"
+              v-for="vendor in vendorOptions"
+              :key="vendor"
+              :label="vendor.toUpperCase()"
+              :value="vendor"
             />
           </el-select>
         </el-form-item>
@@ -270,6 +270,12 @@ const fileInput = ref(null)
 
 // 厂商统计数据
 const vendorStats = ref([])
+const vendorOptions = computed(() => {
+  const vendors = vendorStats.value.map(item => item.vendor).filter(Boolean)
+  return vendors.some(vendor => vendor.toLowerCase() === 'centos')
+    ? vendors
+    : [...vendors, 'centos']
+})
 
 // 筛选条件
 const filterText = ref('')

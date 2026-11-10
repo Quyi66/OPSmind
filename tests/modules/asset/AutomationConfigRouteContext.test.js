@@ -12,6 +12,10 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/modules/asset/api', () => ({ automationApi: api, dataManageApi: api }))
 vi.mock('@/core/api', () => ({ apiService: api }))
+vi.mock('element-plus', async importOriginal => ({
+  ...await importOriginal(),
+  ElMessage: { success: vi.fn(), warning: vi.fn(), error: vi.fn() }
+}))
 vi.mock('@/core/auth', () => ({ authService: { getToken: vi.fn() } }))
 vi.mock('@/modules/asset/components/automation/DeviceManageDialog.vue', () => ({
   default: { template: '<div />' }
@@ -88,6 +92,25 @@ beforeEach(() => {
 afterEach(() => root?.unmount())
 
 describe('连接凭据页只消费自身路由的IP', () => {
+  it('sets and cancels the default template through the CMDB endpoint', async () => {
+    api.post.mockResolvedValue({ data: 'ok' })
+    await open()
+    await state().handleDefaultAnsible({ id: 'template/a', isDefault: 0 })
+    expect(api.post).toHaveBeenLastCalledWith('/cmdb/api/cmdb/auto/ansible/default/template%2Fa')
+    await state().handleDefaultAnsible({ id: 'template/a', isDefault: 1 })
+    expect(api.post).toHaveBeenLastCalledWith('/cmdb/api/cmdb/auto/ansible/default/none')
+  })
+
+  it('saves connection template credentials using the documented CMDB API', async () => {
+    api.post.mockResolvedValue({ data: 'ok' })
+    await open()
+    state().ansibleForm = { id: 'template-1', name: '默认连接', loginUser: 'root', runUser: 'root', runPasswd: 'sudo-secret' }
+    await state().saveAnsibleConfig()
+    expect(api.post).toHaveBeenCalledWith('/cmdb/api/cmdb/auto/ansible/save', expect.objectContaining({
+      id: 'template-1', loginUser: 'root', runUser: 'root', runPasswd: 'sudo-secret'
+    }))
+  })
+
   it('缓存失活后不受设备清单/日志IP影响，也不切换原页签或搜索条件', async () => {
     await open({ ip: 'host-a' })
     const context = state()

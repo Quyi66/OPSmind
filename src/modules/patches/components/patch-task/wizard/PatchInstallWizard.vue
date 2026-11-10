@@ -13,7 +13,11 @@
       class="install-dialog"
       @closed="resetInstallState"
     >
-      <PatchTaskStepper :steps="wizardSteps" :active-index="installStep" :states="stepStates" />
+      <PatchTaskStepper
+        :steps="visibleWizardSteps"
+        :active-index="visibleStepIndex"
+        :states="visibleStepStates"
+      />
 
       <!-- Step 0: 选择目标主机 -->
       <PatchTaskSelectionOverview
@@ -602,6 +606,16 @@ const installConfig = reactive({
 // 向导步骤定义
 // ============================================================
 const wizardSteps = computed(() => getPatchTaskWizardSteps(displayOperationType.value))
+// 景顺分支仅精简安装配置页，保留脚本组件、状态索引及原有执行链路。
+const hideScriptSteps = computed(() => !isRollbackTask.value)
+const visibleWizardSteps = computed(() =>
+  wizardSteps.value.filter(step => !hideScriptSteps.value || !['pre', 'validate'].includes(step.key))
+)
+const visibleStepKeys = computed(() => visibleWizardSteps.value.map(step => step.key))
+const visibleStepIndex = computed(() => visibleStepKeys.value.indexOf(currentStepKey.value))
+const visibleStepStates = computed(() =>
+  visibleStepKeys.value.map(key => stepStates[stepIndexes.value[key]])
+)
 
 // Wizard state
 const installStep = ref(0)
@@ -734,6 +748,7 @@ const {
   resetInstallState,
   executeStep
 } = usePatchTaskFlow({
+  visibleStepKeys,
   createdTaskId,
   executionSubmitting,
   pipelineStatus,

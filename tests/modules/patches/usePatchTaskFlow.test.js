@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { usePatchTaskFlow } from '@/modules/patches/components/patch-task/wizard/usePatchTaskFlow'
 
-function createSelectStepFlow(syncAffectedPackages) {
+function createSelectStepFlow(syncAffectedPackages, options = {}) {
   const installStep = ref(0)
   const confirmedHosts = ref([])
   const selectedHosts = ref([{ hostId: 'host-001' }])
@@ -11,7 +11,7 @@ function createSelectStepFlow(syncAffectedPackages) {
     installStep,
     confirmedHosts,
     selectedHosts,
-    currentStepKey: ref('select'),
+    currentStepKey: computed(() => ['select', 'pre', 'validate', 'restart', 'execute'][installStep.value]),
     stepTransitionLoading: ref(false),
     stepStates: reactive(['idle', 'idle']),
     taskDetailData: ref(null),
@@ -19,17 +19,36 @@ function createSelectStepFlow(syncAffectedPackages) {
     pipelineFinished: ref(false),
     pipelineStatus: ref('idle'),
     createdTaskId: ref(''),
-    getStepIndex: key => (key === 'select' ? 0 : 1),
+    getStepIndex: key => ['select', 'pre', 'validate', 'restart', 'execute'].indexOf(key),
     validateSelectedHosts: vi.fn().mockResolvedValue(true),
     syncAffectedPackages,
     resetSkippedSteps: vi.fn(),
-    resetRestartOptions: vi.fn()
+    resetRestartOptions: vi.fn(),
+    finalStepIndex: ref(4),
+    ...options
   })
 
   return { ...flow, installStep, confirmedHosts, selectedHosts }
 }
 
 describe('usePatchTaskFlow affected package synchronization', () => {
+  it('navigates the three visible steps while keeping execution state indexes unchanged', async () => {
+    const loadRestartAdviceByHostPatch = vi.fn().mockResolvedValue(undefined)
+    const flow = createSelectStepFlow(vi.fn().mockResolvedValue(true), {
+      visibleStepKeys: ref(['select', 'restart', 'execute']),
+      loadRestartAdviceByHostPatch
+    })
+    await flow.handleNextStep()
+    expect(loadRestartAdviceByHostPatch).toHaveBeenCalledTimes(1)
+    expect(flow.installStep.value).toBe(3)
+    await flow.handleNextStep()
+    expect(flow.installStep.value).toBe(4)
+    flow.goBack()
+    expect(flow.installStep.value).toBe(3)
+    flow.goBack()
+    expect(flow.installStep.value).toBe(0)
+  })
+
   it('stays on the select step when affected packages fail to synchronize', async () => {
     const syncAffectedPackages = vi.fn().mockResolvedValue(false)
     const { handleNextStep, installStep, confirmedHosts, selectedHosts } =

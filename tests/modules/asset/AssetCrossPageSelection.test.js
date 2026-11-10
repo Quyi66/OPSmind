@@ -176,6 +176,28 @@ afterEach(() => {
 })
 
 describe('设备清单跨页选择与原添加分组链路', () => {
+  it('uses selected asset IDs across pages for credential operations', async () => {
+    await openPage()
+    await selectRow('host-a')
+    await page(2)
+    await selectRow('host-b')
+    await button('下发公钥').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.selection-action-bar-top__actions').text()).toContain('下发公钥')
+    expect(state().credentialHostIds).toEqual(['asset-a', 'asset-b'])
+    expect(state().credentialOperation).toBe('push_key')
+    expect(state().credentialDialogVisible).toBe(true)
+  })
+
+  it('resolves all matching rows for batch password changes and respects exclusions', async () => {
+    await openPage()
+    await state().handleToggleSelectAll()
+    await selectRow('host-a', false)
+    await state().handleCredentialOperation('change_passwd')
+    expect(state().credentialHostIds).toEqual(['asset-b', 'asset-c'])
+    expect(state().credentialOperation).toBe('change_passwd')
+  })
+
   it('真实表格跨两页累计选择，当前页取消不影响其他页，返回及调整页大小恢复勾选', async () => {
     await openPage()
     await selectRow('host-a')

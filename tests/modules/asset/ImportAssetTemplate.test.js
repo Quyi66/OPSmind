@@ -51,6 +51,21 @@ afterEach(() => {
 })
 
 describe('CMDB asset import template download', () => {
+  it('uses the response import batch ID for result tracking and credential operations', async () => {
+    api.post.mockResolvedValueOnce({ headers: { 'x-run-id': 'backend-batch-id' } })
+    const wrapper = mountDialog()
+    const state = wrapper.vm.$.setupState
+    state.selectedFile = new File(['data'], 'assets.xlsx')
+    await state.handleUpload()
+    expect(state.currentRunId).toBe('backend-batch-id')
+    expect(state.completedImportRunId).toBe('')
+    state.handleExecuteResultSettled({ runId: 'backend-batch-id', status: 'SUCCESS' })
+    expect(state.completedImportRunId).toBe('backend-batch-id')
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+    state.handleExecuteResultClose({ runId: 'backend-batch-id', status: 'SUCCESS' })
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+  })
+
   it('downloads the backend template using the current tenant instead of the static file', async () => {
     const wrapper = mountDialog('tenant/a b')
     await downloadButton(wrapper).trigger('click')

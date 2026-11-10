@@ -924,6 +924,7 @@ export function normalizePackageDetailSource({ source, osDistro } = {}) {
     return 'suse'
   }
   if (normalizedSource.includes('kylin')) return 'kylin'
+  if (normalizedSource.includes('centos')) return 'centos'
   if (normalizedSource.includes('oracle')) return 'oracle'
   if (normalizedSource.includes('ubuntu')) return 'ubuntu'
   if (
@@ -945,6 +946,7 @@ export function normalizePackageDetailSource({ source, osDistro } = {}) {
     return 'suse'
   }
   if (normalizedOsDistro.includes('kylin')) return 'kylin'
+  if (normalizedOsDistro.includes('centos')) return 'centos'
   if (normalizedOsDistro.includes('oracle')) return 'oracle'
   if (normalizedOsDistro.includes('ubuntu')) return 'ubuntu'
   if (
@@ -963,6 +965,7 @@ export function inferRpmSource(source, osDistro = '') {
     .trim()
     .toLowerCase()
   if (normalizedSource.includes('kylin')) return 'kylin'
+  if (normalizedSource.includes('centos')) return 'centos'
   if (normalizedSource.includes('oracle')) return 'oracle'
   if (normalizedSource.includes('ubuntu')) return 'ubuntu'
   if (
@@ -977,6 +980,7 @@ export function inferRpmSource(source, osDistro = '') {
     .trim()
     .toLowerCase()
   if (normalizedOsDistro.includes('kylin')) return 'kylin'
+  if (normalizedOsDistro.includes('centos')) return 'centos'
   if (normalizedOsDistro.includes('oracle')) return 'oracle'
   if (normalizedOsDistro.includes('ubuntu')) return 'ubuntu'
   if (
