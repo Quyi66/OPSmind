@@ -606,10 +606,9 @@ const installConfig = reactive({
 // 向导步骤定义
 // ============================================================
 const wizardSteps = computed(() => getPatchTaskWizardSteps(displayOperationType.value))
-// 景顺分支仅精简安装配置页，保留脚本组件、状态索引及原有执行链路。
-const hideScriptSteps = computed(() => !isRollbackTask.value)
+// 景顺分支精简安装与回滚配置页，保留脚本组件、状态索引及原有执行链路。
 const visibleWizardSteps = computed(() =>
-  wizardSteps.value.filter(step => !hideScriptSteps.value || !['pre', 'validate'].includes(step.key))
+  wizardSteps.value.filter(step => !['pre', 'validate'].includes(step.key))
 )
 const visibleStepKeys = computed(() => visibleWizardSteps.value.map(step => step.key))
 const visibleStepIndex = computed(() => visibleStepKeys.value.indexOf(currentStepKey.value))

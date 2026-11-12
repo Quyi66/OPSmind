@@ -46,21 +46,32 @@ const failedHostsDialog = wrapper => wrapper.findComponent({ name: 'PatchTaskFai
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 
 describe('PatchInstallWizard failed host entry', () => {
-  it('shows three install configuration steps while preserving pipeline state indexes', async () => {
-    const wrapper = mountWizard()
-    const stepper = wrapper.findComponent({ name: 'PatchTaskStepper' })
-    expect(stepper.props('steps').map(step => step.key)).toEqual(['select', 'restart', 'execute'])
-    wrapper.vm.installStep = 3
-    await nextTick()
-    expect(stepper.props('activeIndex')).toBe(1)
-    wrapper.vm.installStep = 4
-    wrapper.vm.stepStates[4] = 'running'
-    await nextTick()
-    expect(stepper.props('activeIndex')).toBe(2)
-    expect(stepper.props('states')).toEqual(['idle', 'idle', 'running'])
-    expect(wrapper.vm.installConfig.preScript).toBe('')
-    expect(wrapper.vm.installConfig.postScript).toBe('')
-  })
+  it.each([
+    ['install', '安装与执行'],
+    ['rollback', '回滚与执行']
+  ])(
+    'shows three %s configuration steps while preserving pipeline state indexes',
+    async (taskMode, finalTitle) => {
+      const wrapper = mountWizard({ taskMode })
+      const stepper = wrapper.findComponent({ name: 'PatchTaskStepper' })
+      expect(stepper.props('steps').map(step => step.key)).toEqual(['select', 'restart', 'execute'])
+      expect(stepper.props('steps').map(step => step.title)).toEqual([
+        '选择目标主机',
+        '重启策略配置',
+        finalTitle
+      ])
+      wrapper.vm.installStep = 3
+      await nextTick()
+      expect(stepper.props('activeIndex')).toBe(1)
+      wrapper.vm.installStep = 4
+      wrapper.vm.stepStates[4] = 'running'
+      await nextTick()
+      expect(stepper.props('activeIndex')).toBe(2)
+      expect(stepper.props('states')).toEqual(['idle', 'idle', 'running'])
+      expect(wrapper.vm.installConfig.preScript).toBe('')
+      expect(wrapper.vm.installConfig.postScript).toBe('')
+    }
+  )
 
   it.each(['patch', 'package', 'vulnerability'])(
     'opens failures for the active %s task after pre-check failure',
