@@ -747,6 +747,7 @@
     "cvssScore": "CVSS 评分",
     "exportReport": "导出报告",
     "exportFeedback": "导出反馈模板",
+    "importCompare": "导入漏洞比对",
     "exportFeedbackTitle": "导出漏洞排查反馈模板",
     "feedbackFilename": "漏洞排查结果反馈表.xlsx",
     "feedbackExported": "反馈模板导出成功",

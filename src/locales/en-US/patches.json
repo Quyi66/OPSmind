@@ -747,6 +747,7 @@
     "cvssScore": "CVSS score",
     "exportReport": "Export report",
     "exportFeedback": "Export feedback template",
+    "importCompare": "Import vulnerability comparison",
     "exportFeedbackTitle": "Export vulnerability feedback template",
     "feedbackFilename": "vulnerability-assessment-feedback.xlsx",
     "feedbackExported": "Feedback template exported",

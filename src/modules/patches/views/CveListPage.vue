@@ -158,6 +158,15 @@
       <div class="ops-action-bar" style="display: flex; align-items: center; margin-bottom: 12px">
         <el-button type="primary" @click="openManualExportDialog">{{ t('patches.cve.exportReport') }}</el-button>
         <el-button @click="openFeedbackTemplateDialog">{{ t('patches.cve.exportFeedback') }}</el-button>
+        <el-button
+          type="success"
+          @click="
+            router.push({ name: 'patches-urgencyDashboard', query: { activeViewTab: 'cveImport' } })
+          "
+        >
+          <!-- <el-icon><Upload /></el-icon> -->
+          {{ t('patches.cve.importCompare') }}
+        </el-button>
         <span style="flex: 1"></span>
         <el-button
           class="toolbar-icon-btn"

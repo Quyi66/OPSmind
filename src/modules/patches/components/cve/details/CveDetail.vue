@@ -420,17 +420,6 @@
                 <el-table-column :label="t('common.actions')" width="180" fixed="right">
                   <template #default="{ row }">
                     <el-button
-                      text
-                      type="primary"
-                      size="small"
-                      :disabled="!hasRebootAction(row) || !canRebootHost(row)"
-                      :loading="isRebootSubmitting(row)"
-                      :title="isRebootRecommended(row) ? t('patches.cve.rebootRecommended') : ''"
-                      @click="handleHostReboot(row)"
-                    >
-                      {{ getRebootButtonLabel(row) }}
-                    </el-button>
-                    <el-button
                       v-if="shouldShowRebootResultButton(row)"
                       text
                       type="primary"
