@@ -1,12 +1,12 @@
 <template>
-  <div ref="pageScrollRef" class="ops-page-layout ops-page-layout--page-scroll">
+  <div ref="pageScrollRef" class="ops-page-layout ops-page-layout--page-scroll" :class="{ 'urgency-dashboard--english': isEnglish }">
     <!-- 选项卡 -->
     <el-tabs v-model="activeViewTab" class="dashboard-tabs">
       <!-- 标签页一：评估规则与统计 -->
       <el-tab-pane name="dashboard">
         <template #label>
           <i class="fas fa-list-alt me-1"></i>
-          评估规则与统计
+          {{ t('patches.urgency.dashboardTab') }}
         </template>
 
         <!-- 4档统计大卡片 -->
@@ -24,8 +24,8 @@
             </div>
             <div class="stat-card__content">
               <div class="stat-card__value">{{ formatNumber(statistics[card.key]) }}</div>
-              <div class="stat-card__label">{{ card.label }}</div>
-              <div class="stat-card__desc">{{ card.desc }}</div>
+              <div class="stat-card__label">{{ t(card.labelKey) }}</div>
+              <div class="stat-card__desc">{{ t(card.descriptionKey) }}</div>
             </div>
           </div>
         </div>
@@ -35,11 +35,11 @@
           <div class="table-header mb-2">
             <div class="table-title">
               <i class="fas fa-sliders-h text-primary me-2"></i>
-              紧急度评估规则（{{ rules.length }} 条）
+              {{ t('patches.urgency.rulesTitle', { count: rules.length }) }}
             </div>
             <div class="rule-header-actions">
               <span class="text-muted fs-7">
-                紧急程度 = f(资产网络区域 × 漏洞利用程度 × 漏洞风险等级)
+                {{ t('patches.urgency.ruleFormula') }}
               </span>
               <el-button
                 type="primary"
@@ -49,15 +49,15 @@
                 @click="handleRecomputeAll"
               >
                 <el-icon><Refresh /></el-icon>
-                {{ recomputing ? '后台重算中' : '全量重算紧急度' }}
+                {{ recomputing ? t('patches.urgency.recomputing') : t('patches.urgency.recomputeAll') }}
               </el-button>
               <el-button size="small" @click="downloadRuleTemplate">
                 <i class="fas fa-download me-1"></i>
-                下载导入模板
+                {{ t('patches.urgency.downloadRuleTemplate') }}
               </el-button>
               <el-button type="primary" size="small" @click="openRuleImportDialog">
                 <i class="fas fa-file-import me-1"></i>
-                导入规则
+                {{ t('patches.urgency.importRules') }}
               </el-button>
             </div>
           </div>
@@ -79,45 +79,45 @@
               size="small"
               style="margin-bottom: 0; display: flex; flex-wrap: wrap; gap: 12px; width: 100%"
             >
-              <el-form-item label="网络区域" style="margin-bottom: 0; margin-right: 0">
-                <el-select v-model="filterLocation" style="width: 140px" placeholder="全部">
-                  <el-option value="all" label="全部" />
-                  <el-option value="互联网" label="互联网" />
-                  <el-option value="外联网" label="外联网" />
-                  <el-option value="内网环境、孤岛环境" label="内网环境、孤岛环境" />
+              <el-form-item :label="t('patches.urgency.networkZone')" style="margin-bottom: 0; margin-right: 0">
+                <el-select v-model="filterLocation" :style="{ width: isEnglish ? '220px' : '140px' }" :placeholder="t('common.all')">
+                  <el-option value="all" :label="t('common.all')" />
+                  <el-option value="互联网" :label="getNetworkZoneLabel('互联网')" />
+                  <el-option value="外联网" :label="getNetworkZoneLabel('外联网')" />
+                  <el-option value="内网环境、孤岛环境" :label="getNetworkZoneLabel('内网环境、孤岛环境')" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="利用程度" style="margin-bottom: 0; margin-right: 0">
-                <el-select v-model="filterExploit" style="width: 120px" placeholder="全部">
-                  <el-option value="all" label="全部" />
-                  <el-option value="可利用" label="可利用" />
-                  <el-option value="可检测" label="可检测" />
-                  <el-option value="尚不可利用" label="尚不可利用" />
+              <el-form-item :label="t('patches.urgency.exploitability')" style="margin-bottom: 0; margin-right: 0">
+                <el-select v-model="filterExploit" :style="{ width: isEnglish ? '168px' : '120px' }" :placeholder="t('common.all')">
+                  <el-option value="all" :label="t('common.all')" />
+                  <el-option value="可利用" :label="getExploitabilityLabel('可利用')" />
+                  <el-option value="可检测" :label="getExploitabilityLabel('可检测')" />
+                  <el-option value="尚不可利用" :label="getExploitabilityLabel('尚不可利用')" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="风险等级" style="margin-bottom: 0; margin-right: 0">
-                <el-select v-model="filterRiskLevel" style="width: 110px" placeholder="全部">
-                  <el-option value="all" label="全部" />
-                  <el-option value="特高危" label="特高危" />
-                  <el-option value="高危" label="高危" />
-                  <el-option value="中危" label="中危" />
-                  <el-option value="低危" label="低危" />
+              <el-form-item :label="t('patches.urgency.riskLevel')" style="margin-bottom: 0; margin-right: 0">
+                <el-select v-model="filterRiskLevel" style="width: 110px" :placeholder="t('common.all')">
+                  <el-option value="all" :label="t('common.all')" />
+                  <el-option value="特高危" :label="getRiskLevelLabel('特高危')" />
+                  <el-option value="高危" :label="getRiskLevelLabel('高危')" />
+                  <el-option value="中危" :label="getRiskLevelLabel('中危')" />
+                  <el-option value="低危" :label="getRiskLevelLabel('低危')" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="评估紧急度" style="margin-bottom: 0; margin-right: 0">
-                <el-select v-model="filterUrgency" style="width: 110px" placeholder="全部">
-                  <el-option value="all" label="全部" />
-                  <el-option value="特急" label="特急" />
-                  <el-option value="紧急" label="紧急" />
-                  <el-option value="普通" label="普通" />
-                  <el-option value="一般" label="一般" />
+              <el-form-item :label="t('patches.urgency.assessedUrgency')" style="margin-bottom: 0; margin-right: 0">
+                <el-select v-model="filterUrgency" style="width: 110px" :placeholder="t('common.all')">
+                  <el-option value="all" :label="t('common.all')" />
+                  <el-option value="特急" :label="getUrgencyLabel('特急')" />
+                  <el-option value="紧急" :label="getUrgencyLabel('紧急')" />
+                  <el-option value="普通" :label="getUrgencyLabel('普通')" />
+                  <el-option value="一般" :label="getUrgencyLabel('一般')" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="规则状态" style="margin-bottom: 0; margin-right: 0">
-                <el-select v-model="filterEnabled" style="width: 110px" placeholder="全部">
-                  <el-option value="all" label="全部" />
-                  <el-option value="1" label="已启用" />
-                  <el-option value="0" label="已禁用" />
+              <el-form-item :label="t('patches.urgency.ruleStatus')" style="margin-bottom: 0; margin-right: 0">
+                <el-select v-model="filterEnabled" style="width: 110px" :placeholder="t('common.all')">
+                  <el-option value="all" :label="t('common.all')" />
+                  <el-option value="1" :label="t('patches.urgency.enabled')" />
+                  <el-option value="0" :label="t('patches.urgency.disabled')" />
                 </el-select>
               </el-form-item>
             </el-form>
@@ -131,15 +131,15 @@
               style="width: 100%"
             >
               <template #empty>
-                <el-empty description="当前租户尚未导入紧急程度规则，请先下载模板并导入" />
+                <el-empty :description="t('patches.urgency.noRules')" />
               </template>
-              <el-table-column prop="id" label="规则ID" width="90" />
-              <el-table-column prop="location" label="资产网络区域" min-width="160">
+              <el-table-column prop="id" :label="t('patches.urgency.ruleId')" width="90" />
+              <el-table-column prop="location" :label="t('patches.urgency.assetNetworkZone')" :min-width="isEnglish ? 196 : 160">
                 <template #default="{ row }">
-                  <el-tag size="small" effect="plain" type="info">{{ row.location }}</el-tag>
+                  <el-tag size="small" effect="plain" type="info">{{ getNetworkZoneLabel(row.location) }}</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="exploit" label="漏洞利用程度" width="130">
+              <el-table-column prop="exploit" :label="t('patches.urgency.cveExploitability')" :width="isEnglish ? 154 : 130">
                 <template #default="{ row }">
                   <el-tag
                     v-if="row.exploit"
@@ -147,19 +147,19 @@
                     effect="light"
                     :type="getExploitTagType(row.exploit)"
                   >
-                    {{ row.exploit }}
+                    {{ getExploitabilityLabel(row.exploit) }}
                   </el-tag>
-                  <el-tag v-else size="small" effect="plain" type="info">通配</el-tag>
+                  <el-tag v-else size="small" effect="plain" type="info">{{ t('patches.urgency.wildcard') }}</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="riskLevel" label="漏洞风险等级" width="130">
+              <el-table-column prop="riskLevel" :label="t('patches.urgency.cveRiskLevel')" width="130">
                 <template #default="{ row }">
                   <el-tag size="small" effect="light" :type="getRiskTagType(row.riskLevel)">
-                    {{ row.riskLevel }}
+                    {{ getRiskLevelLabel(row.riskLevel) }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="urgency" label="漏洞紧急程度" width="130">
+              <el-table-column prop="urgency" :label="t('patches.urgency.cveUrgency')" :width="isEnglish ? 168 : 130">
                 <template #default="{ row }">
                   <el-tag
                     v-if="row.urgency"
@@ -168,31 +168,31 @@
                     effect="dark"
                     :type="getUrgencyTagType(row.urgency)"
                   >
-                    {{ row.urgency }}
+                    {{ getUrgencyLabel(row.urgency) }}
                   </el-tag>
-                  <span v-else class="text-muted">未匹配规则</span>
+                  <span v-else class="text-muted">{{ t('patches.urgency.unmatched') }}</span>
                 </template>
               </el-table-column>
-              <el-table-column prop="enabled" label="启用状态" width="110">
+              <el-table-column prop="enabled" :label="t('patches.urgency.enabledStatus')" width="110">
                 <template #default="{ row }">
                   <el-tag :type="row.enabled === 1 ? 'success' : 'info'" size="small" round>
-                    {{ row.enabled === 1 ? '已启用' : '已禁用' }}
+                    {{ row.enabled === 1 ? t('patches.urgency.enabled') : t('patches.urgency.disabled') }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="updatedBy" label="更新人" width="120" show-overflow-tooltip>
+              <el-table-column prop="updatedBy" :label="t('patches.urgency.updatedBy')" width="120" show-overflow-tooltip>
                 <template #default="{ row }">
-                  <span class="text-muted">{{ row.updatedBy || 'system' }}</span>
+                  <span class="text-muted">{{ row.updatedBy || t('patches.cve.system') }}</span>
                 </template>
               </el-table-column>
-              <el-table-column prop="updatedAt" label="更新时间" width="180">
+              <el-table-column prop="updatedAt" :label="t('patches.urgency.updatedAt')" width="180">
                 <template #default="{ row }">
                   <span class="text-muted">{{ formatDateTime(row.updatedAt) }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="100" fixed="right">
+              <el-table-column :label="t('common.actions')" width="100" fixed="right">
                 <template #default="{ row }">
-                  <el-button link type="primary" @click="handleEditRule(row)">编辑</el-button>
+                  <el-button link type="primary" @click="handleEditRule(row)">{{ t('common.edit') }}</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -204,7 +204,7 @@
       <el-tab-pane name="lookup">
         <template #label>
           <i class="fas fa-search me-1"></i>
-          多 CVE 紧急度即时排查
+          {{ t('patches.urgency.lookupTab') }}
         </template>
 
         <!-- 输入区域 -->
@@ -212,19 +212,19 @@
           <div class="lookup-input-bar">
             <div class="lookup-input-title mb-2">
               <i class="fas fa-search-plus text-primary me-2"></i>
-              请输入待排查的漏洞编号或文本
+              {{ t('patches.urgency.lookupInput') }}
             </div>
             <el-input
               v-model="lookupText"
               type="textarea"
               :rows="3"
-              placeholder="粘贴包含一个或多个漏洞编号的排查文本（例如：CVE-2024-1234, CVE-2024-5678&#10;或者直接粘贴整篇通知正文，后台会自动正则提取漏洞编号并执行即时诊断，结果不落库）"
+              :placeholder="t('patches.urgency.lookupPlaceholder')"
               class="mb-2"
             />
             <div class="lookup-actions">
               <el-button type="primary" size="small" :loading="lookupLoading" @click="handleLookup">
                 <i class="fas fa-search me-1"></i>
-                即时排查
+                {{ t('patches.urgency.runLookup') }}
               </el-button>
               <el-button
                 type="success"
@@ -234,9 +234,9 @@
                 @click="handleExportLookup"
               >
                 <i class="fas fa-file-excel me-1"></i>
-                导出 Excel
+                {{ t('patches.windows.exportExcel') }}
               </el-button>
-              <el-button size="small" @click="handleClearLookup">清空输入</el-button>
+              <el-button size="small" @click="handleClearLookup">{{ t('patches.urgency.clearInput') }}</el-button>
             </div>
           </div>
         </div>
@@ -246,9 +246,9 @@
           <div class="table-header mb-2">
             <div class="table-title">
               <i class="fas fa-table text-primary me-2"></i>
-              即时排查诊断结果
+              {{ t('patches.urgency.lookupResults') }}
               <span v-if="lookupResults.length" class="text-muted fs-7">
-                (已匹配 {{ lookupResults.length }} 项关联，涉及 {{ totalInputCves }} 个漏洞编号)
+                {{ t('patches.urgency.lookupSummary', { matches: lookupResults.length, cves: totalInputCves }) }}
               </span>
             </div>
           </div>
@@ -271,42 +271,42 @@
               size="small"
               style="margin-bottom: 0; display: flex; flex-wrap: wrap; gap: 12px; width: 100%"
             >
-              <el-form-item label="模糊匹配" style="margin-bottom: 0; margin-right: 0">
+              <el-form-item :label="t('patches.urgency.keywordMatch')" style="margin-bottom: 0; margin-right: 0">
                 <el-input
                   v-model="lookupSearchQuery"
-                  placeholder="搜索漏洞编号 / 主机 IP"
+                  :placeholder="t('patches.urgency.searchCvesOrHosts')"
                   clearable
                   style="width: 220px"
                 />
               </el-form-item>
-              <el-form-item label="紧急程度" style="margin-bottom: 0; margin-right: 0">
-                <el-select v-model="lookupUrgencyFilter" style="width: 110px" placeholder="全部">
-                  <el-option value="all" label="全部" />
-                  <el-option value="特急" label="特急" />
-                  <el-option value="紧急" label="紧急" />
-                  <el-option value="普通" label="普通" />
-                  <el-option value="一般" label="一般" />
+              <el-form-item :label="t('patches.urgency.urgency')" style="margin-bottom: 0; margin-right: 0">
+                <el-select v-model="lookupUrgencyFilter" style="width: 110px" :placeholder="t('common.all')">
+                  <el-option value="all" :label="t('common.all')" />
+                  <el-option value="特急" :label="getUrgencyLabel('特急')" />
+                  <el-option value="紧急" :label="getUrgencyLabel('紧急')" />
+                  <el-option value="普通" :label="getUrgencyLabel('普通')" />
+                  <el-option value="一般" :label="getUrgencyLabel('一般')" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="所处区域" style="margin-bottom: 0; margin-right: 0">
-                <el-select v-model="lookupLocationFilter" style="width: 140px" placeholder="全部">
-                  <el-option value="all" label="全部" />
-                  <el-option value="互联网" label="互联网" />
-                  <el-option value="外联网" label="外联网" />
-                  <el-option value="内网环境、孤岛环境" label="内网环境、孤岛环境" />
+              <el-form-item :label="t('patches.urgency.location')" style="margin-bottom: 0; margin-right: 0">
+                <el-select v-model="lookupLocationFilter" :style="{ width: isEnglish ? '220px' : '140px' }" :placeholder="t('common.all')">
+                  <el-option value="all" :label="t('common.all')" />
+                  <el-option value="互联网" :label="getNetworkZoneLabel('互联网')" />
+                  <el-option value="外联网" :label="getNetworkZoneLabel('外联网')" />
+                  <el-option value="内网环境、孤岛环境" :label="getNetworkZoneLabel('内网环境、孤岛环境')" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="补丁状态" style="margin-bottom: 0; margin-right: 0">
+              <el-form-item :label="t('patches.linux.patchStatus')" style="margin-bottom: 0; margin-right: 0">
                 <el-select
                   v-model="lookupPatchStatusFilter"
                   style="width: 130px"
-                  placeholder="全部"
+                  :placeholder="t('common.all')"
                 >
-                  <el-option value="all" label="全部" />
-                  <el-option value="no_repair" label="未修复" />
-                  <el-option value="is_repair" label="已修复" />
-                  <el-option value="repairing" label="正在修复" />
-                  <el-option value="repair_faild" label="修复失败" />
+                  <el-option value="all" :label="t('common.all')" />
+                  <el-option value="no_repair" :label="getPatchStatusLabel('no_repair')" />
+                  <el-option value="is_repair" :label="getPatchStatusLabel('is_repair')" />
+                  <el-option value="repairing" :label="t('patches.urgency.repairFilterInProgress')" />
+                  <el-option value="repair_faild" :label="getPatchStatusLabel('repair_faild')" />
                 </el-select>
               </el-form-item>
             </el-form>
@@ -319,7 +319,7 @@
               :data="filteredLookupResults"
               style="width: 100%"
             >
-              <el-table-column prop="cveId" label="漏洞编号" width="160">
+              <el-table-column prop="cveId" :label="t('patches.linux.vulnId')" width="160">
                 <template #default="{ row }">
                   <el-link
                     type="primary"
@@ -331,34 +331,34 @@
                   </el-link>
                 </template>
               </el-table-column>
-              <el-table-column prop="hostKey" label="主机 IP" width="150">
+              <el-table-column prop="hostKey" :label="t('patches.urgency.hostIp')" width="150">
                 <template #default="{ row }">
                   <el-link type="primary" underline="never" @click="goToHostDetail(row)">
                     {{ row.hostKey }}
                   </el-link>
                 </template>
               </el-table-column>
-              <el-table-column prop="osDistro" label="操作系统" min-width="180" show-overflow-tooltip>
+              <el-table-column prop="osDistro" :label="t('selection.operatingSystem')" min-width="180" show-overflow-tooltip>
                 <template #default="{ row }">
                   {{ row.osDistro }} {{ row.osVersion }} ({{ row.osArch }})
                 </template>
               </el-table-column>
-              <el-table-column prop="location" label="所处区域" min-width="150" show-overflow-tooltip>
+              <el-table-column prop="location" :label="t('patches.urgency.location')" min-width="150" show-overflow-tooltip>
                 <template #default="{ row }">
                   <el-tag v-if="row.location" size="small" effect="plain" type="info">
-                    {{ row.location }}
+                    {{ getNetworkZoneLabel(row.location) }}
                   </el-tag>
-                  <span v-else class="text-muted">未标记</span>
+                  <span v-else class="text-muted">{{ t('patches.urgency.untagged') }}</span>
                 </template>
               </el-table-column>
-              <el-table-column prop="riskLevel" label="风险等级" width="100" align="center">
+              <el-table-column prop="riskLevel" :label="t('patches.urgency.riskLevel')" width="100" align="center">
                 <template #default="{ row }">
                   <el-tag size="small" effect="light" :type="getRiskTagType(row.riskLevel)">
-                    {{ row.riskLevel }}
+                    {{ getRiskLevelLabel(row.riskLevel) }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="urgency" label="漏洞紧急程度" width="120" align="center">
+              <el-table-column prop="urgency" :label="t('patches.urgency.cveUrgency')" :width="isEnglish ? 168 : 120" align="center">
                 <template #default="{ row }">
                   <el-tag
                     v-if="row.urgency"
@@ -367,9 +367,9 @@
                     effect="dark"
                     :type="getUrgencyTagType(row.urgency)"
                   >
-                    {{ row.urgency }}
+                    {{ getUrgencyLabel(row.urgency) }}
                   </el-tag>
-                  <span v-else class="text-muted">未匹配规则</span>
+                  <span v-else class="text-muted">{{ t('patches.urgency.unmatched') }}</span>
                 </template>
               </el-table-column>
               <el-table-column prop="cvss" label="CVSS" width="80" align="center">
@@ -379,7 +379,7 @@
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column prop="patchId" label="补丁编号" width="160" show-overflow-tooltip>
+              <el-table-column prop="patchId" :label="t('patches.catalog.patchId')" width="160" show-overflow-tooltip>
                 <template #default="{ row }">
                   <div v-if="row.patchId" style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                     <template v-for="(pId, index) in getPatchIds(row.patchId)" :key="pId">
@@ -397,7 +397,7 @@
                   <span v-else>-</span>
                 </template>
               </el-table-column>
-              <el-table-column prop="patchStatus" label="补丁状态" width="110" align="center">
+              <el-table-column prop="patchStatus" :label="t('patches.linux.patchStatus')" :width="isEnglish ? 140 : 110" align="center">
                 <template #default="{ row }">
                   <el-tag size="small" round :type="getPatchStatusTagType(row.patchStatus)">
                     {{ getPatchStatusLabel(row.patchStatus) }}
@@ -406,7 +406,7 @@
               </el-table-column>
               <el-table-column
                 prop="affectedPkgs"
-                label="受影响包"
+                :label="t('patches.cve.affectedPackages')"
                 min-width="200"
                 show-overflow-tooltip
               >
@@ -414,7 +414,7 @@
                   <span>{{ row.affectedPkgs || '-' }}</span>
                 </template>
               </el-table-column>
-              <el-table-column prop="scanDate" label="扫描时间" width="180">
+              <el-table-column prop="scanDate" :label="t('patches.linux.scanTime')" width="180">
                 <template #default="{ row }">
                   <span class="text-muted">{{ formatDateTime(row.scanDate) }}</span>
                 </template>
@@ -428,7 +428,7 @@
       <el-tab-pane name="urgencyList">
         <template #label>
           <i class="fas fa-list me-1"></i>
-          漏洞紧急度明细
+          {{ t('patches.urgency.detailsTab') }}
         </template>
 
         <!-- 列表页过滤栏 -->
@@ -448,13 +448,13 @@
             size="small"
             style="margin-bottom: 0; display: flex; flex-wrap: wrap; gap: 12px; width: 100%"
           >
-            <el-form-item label="漏洞紧急程度" style="margin-bottom: 0; margin-right: 0">
+            <el-form-item :label="t('patches.urgency.cveUrgency')" style="margin-bottom: 0; margin-right: 0">
               <el-select v-model="listUrgency" style="width: 110px" @change="handleListUrgencyChange">
-                <el-option value="all" label="全部" />
-                <el-option value="特急" label="特急" />
-                <el-option value="紧急" label="紧急" />
-                <el-option value="普通" label="普通" />
-                <el-option value="一般" label="一般" />
+                <el-option value="all" :label="t('common.all')" />
+                <el-option value="特急" :label="getUrgencyLabel('特急')" />
+                <el-option value="紧急" :label="getUrgencyLabel('紧急')" />
+                <el-option value="普通" :label="getUrgencyLabel('普通')" />
+                <el-option value="一般" :label="getUrgencyLabel('一般')" />
               </el-select>
             </el-form-item>
           </el-form>
@@ -468,7 +468,7 @@
               :data="listResults"
               style="width: 100%"
             >
-              <el-table-column prop="cveId" label="漏洞编号" min-width="160">
+              <el-table-column prop="cveId" :label="t('patches.linux.vulnId')" min-width="160">
                 <template #default="{ row }">
                   <el-link
                     type="primary"
@@ -481,7 +481,7 @@
                 </template>
               </el-table-column>
 
-              <el-table-column prop="hostKey" label="主机 IP" width="150">
+              <el-table-column prop="hostKey" :label="t('patches.urgency.hostIp')" width="150">
                 <template #default="{ row }">
                   <el-link type="primary" underline="never" @click="goToHostDetail(row)">
                     {{ row.hostKey }}
@@ -489,30 +489,30 @@
                 </template>
               </el-table-column>
 
-              <el-table-column prop="osDistro" label="操作系统" min-width="180" show-overflow-tooltip>
+              <el-table-column prop="osDistro" :label="t('selection.operatingSystem')" min-width="180" show-overflow-tooltip>
                 <template #default="{ row }">
                   {{ row.osDistro }} {{ row.osVersion }} ({{ row.osArch }})
                 </template>
               </el-table-column>
 
-              <el-table-column prop="location" label="所处区域" min-width="150" show-overflow-tooltip>
+              <el-table-column prop="location" :label="t('patches.urgency.location')" min-width="150" show-overflow-tooltip>
                 <template #default="{ row }">
                   <el-tag v-if="row.location" size="small" effect="plain" type="info">
-                    {{ row.location }}
+                    {{ getNetworkZoneLabel(row.location) }}
                   </el-tag>
-                  <span v-else class="text-muted">未标记</span>
+                  <span v-else class="text-muted">{{ t('patches.urgency.untagged') }}</span>
                 </template>
               </el-table-column>
 
-              <el-table-column prop="riskLevel" label="风险等级" width="100" align="center">
+              <el-table-column prop="riskLevel" :label="t('patches.urgency.riskLevel')" width="100" align="center">
                 <template #default="{ row }">
                   <el-tag size="small" effect="light" :type="getRiskTagType(row.riskLevel)">
-                    {{ row.riskLevel }}
+                    {{ getRiskLevelLabel(row.riskLevel) }}
                   </el-tag>
                 </template>
               </el-table-column>
 
-              <el-table-column prop="urgency" label="紧急程度" width="120" align="center">
+              <el-table-column prop="urgency" :label="t('patches.urgency.urgency')" width="120" align="center">
                 <template #default="{ row }">
                   <el-tag
                     v-if="row.urgency"
@@ -521,13 +521,13 @@
                     effect="dark"
                     :type="getUrgencyTagType(row.urgency)"
                   >
-                    {{ row.urgency }}
+                    {{ getUrgencyLabel(row.urgency) }}
                   </el-tag>
-                  <span v-else class="text-muted">未匹配规则</span>
+                  <span v-else class="text-muted">{{ t('patches.urgency.unmatched') }}</span>
                 </template>
               </el-table-column>
 
-              <el-table-column prop="patchStatus" label="补丁状态" width="130" align="center">
+              <el-table-column prop="patchStatus" :label="t('patches.linux.patchStatus')" :width="isEnglish ? 140 : 130" align="center">
                 <template #default="{ row }">
                   <el-tag size="small" round :type="getPatchStatusTagType(row.patchStatus)">
                     {{ getPatchStatusLabel(row.patchStatus) }}
@@ -535,7 +535,7 @@
                 </template>
               </el-table-column>
 
-              <el-table-column prop="patchId" label="补丁编号" min-width="180" show-overflow-tooltip>
+              <el-table-column prop="patchId" :label="t('patches.catalog.patchId')" min-width="180" show-overflow-tooltip>
                 <template #default="{ row }">
                   <div v-if="row.patchId" style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                     <template v-for="(pId, index) in getPatchIds(row.patchId)" :key="pId">
@@ -554,7 +554,7 @@
                 </template>
               </el-table-column>
 
-              <el-table-column prop="scanDate" label="扫描时间" width="170">
+              <el-table-column prop="scanDate" :label="t('patches.linux.scanTime')" width="170">
                 <template #default="{ row }">
                   <span class="text-muted">{{ formatDateTime(row.scanDate) }}</span>
                 </template>
@@ -581,7 +581,7 @@
       <el-tab-pane name="cveImport" lazy>
         <template #label>
           <i class="fas fa-file-import me-1"></i>
-          漏洞导入比对
+          {{ t('patches.urgency.importTab') }}
         </template>
 
         <CveImportPage />
@@ -591,24 +591,24 @@
     <!-- 全量重算对话框 -->
     <el-dialog
       v-model="recomputeDialogVisible"
-      title="全量重算漏洞紧急程度"
+      :title="t('patches.urgency.recomputeTitle')"
       width="460px"
       :close-on-click-modal="false"
       :close-on-press-escape="false"
     >
       <div class="recompute-warning mb-3">
         <el-alert
-          title="重算影响提示"
+          :title="t('patches.urgency.recomputeWarning')"
           type="warning"
-          :description="`系统将按照当前租户导入的 ${rules.length} 条规则，在后台重新评估全部漏洞紧急程度。未命中规则的数据会被清空为“未匹配规则”；规则表为空时，全部紧急程度都会被清空。`"
+          :description="t('patches.urgency.recomputeDescription', { count: rules.length })"
           :closable="false"
           show-icon
         />
       </div>
       <template #footer>
-        <el-button @click="recomputeDialogVisible = false">取消</el-button>
+        <el-button @click="recomputeDialogVisible = false">{{ t('common.cancel') }}</el-button>
         <el-button type="primary" :loading="recomputing" @click="executeRecompute">
-          开始计算
+          {{ t('patches.urgency.startRecompute') }}
         </el-button>
       </template>
     </el-dialog>
@@ -616,7 +616,7 @@
     <!-- 规则导入对话框 -->
     <el-dialog
       v-model="ruleImportDialogVisible"
-      title="导入漏洞紧急程度规则"
+      :title="t('patches.urgency.importTitle')"
       width="560px"
       destroy-on-close
       @closed="resetRuleImport"
@@ -624,8 +624,8 @@
       :close-on-press-escape="false"
     >
       <el-alert
-        title="导入将全量覆盖当前租户的已有规则"
-        description="文件列固定为：所处环境、利用程度、风险等级、紧急程度。任一数据行存在非法取值时，整次导入都会失败且不会写入。"
+        :title="t('patches.urgency.importWarning')"
+        :description="t('patches.urgency.importDescription')"
         type="warning"
         :closable="false"
         show-icon
@@ -644,24 +644,24 @@
       >
         <i class="fas fa-file-excel rule-upload-icon"></i>
         <div class="el-upload__text">
-          将规则文件拖到此处，或
-          <em>点击选择</em>
+          {{ t('patches.urgency.dropRuleFile') }}
+          <em>{{ t('patches.urgency.chooseFile') }}</em>
         </div>
         <template #tip>
           <div class="el-upload__tip">
-            仅支持 .xlsx / .xls 文件。导入模板由本页面提供，不包含任何默认规则数据。
+            {{ t('patches.urgency.ruleFileHint') }}
           </div>
         </template>
       </el-upload>
       <template #footer>
-        <el-button @click="ruleImportDialogVisible = false">取消</el-button>
+        <el-button @click="ruleImportDialogVisible = false">{{ t('common.cancel') }}</el-button>
         <el-button
           type="primary"
           :loading="ruleImporting"
           :disabled="!ruleImportFile"
           @click="submitRuleImport"
         >
-          确认覆盖并导入
+          {{ t('patches.urgency.confirmReplaceImport') }}
         </el-button>
       </template>
     </el-dialog>
@@ -669,50 +669,50 @@
     <!-- 规则编辑对话框 -->
     <el-dialog
       v-model="editDialogVisible"
-      title="编辑评估规则"
-      width="480px"
+      :title="t('patches.urgency.editRule')"
+      :width="isEnglish ? 'min(560px, calc(100vw - 32px))' : '480px'"
       destroy-on-close
       :close-on-click-modal="false"
       :close-on-press-escape="false"
     >
-      <el-form :model="editForm" label-width="120px">
-        <el-form-item label="资产网络区域">
-          <el-tag type="info" effect="plain" style="filter: grayscale(100%);">{{ editForm.location }}</el-tag>
+      <el-form :model="editForm" :label-width="isEnglish ? '156px' : '120px'">
+        <el-form-item :label="t('patches.urgency.assetNetworkZone')">
+          <el-tag type="info" effect="plain" style="filter: grayscale(100%);">{{ getNetworkZoneLabel(editForm.location) }}</el-tag>
         </el-form-item>
-        <el-form-item label="漏洞利用程度">
-          <el-tag type="info" effect="plain" style="filter: grayscale(100%);">{{ editForm.exploit }}</el-tag>
+        <el-form-item :label="t('patches.urgency.cveExploitability')">
+          <el-tag type="info" effect="plain" style="filter: grayscale(100%);">{{ getExploitabilityLabel(editForm.exploit) }}</el-tag>
         </el-form-item>
-        <el-form-item label="漏洞风险等级">
-          <el-tag type="info" effect="plain" style="filter: grayscale(100%);">{{ editForm.riskLevel }}</el-tag>
+        <el-form-item :label="t('patches.urgency.cveRiskLevel')">
+          <el-tag type="info" effect="plain" style="filter: grayscale(100%);">{{ getRiskLevelLabel(editForm.riskLevel) }}</el-tag>
         </el-form-item>
-        <el-form-item label="漏洞紧急程度">
+        <el-form-item :label="t('patches.urgency.cveUrgency')">
           <el-select v-model="editForm.urgency" style="width: 100%">
-            <el-option value="特急" label="特急" />
-            <el-option value="紧急" label="紧急" />
-            <el-option value="普通" label="普通" />
-            <el-option value="一般" label="一般" />
+            <el-option value="特急" :label="getUrgencyLabel('特急')" />
+            <el-option value="紧急" :label="getUrgencyLabel('紧急')" />
+            <el-option value="普通" :label="getUrgencyLabel('普通')" />
+            <el-option value="一般" :label="getUrgencyLabel('一般')" />
           </el-select>
         </el-form-item>
-        <el-form-item label="启用状态">
+        <el-form-item :label="t('patches.urgency.enabledStatus')">
           <el-switch
             v-model="editForm.enabled"
             :active-value="1"
             :inactive-value="0"
-            active-text="启用"
-            inactive-text="禁用"
+            :active-text="t('patches.urgency.enable')"
+            :inactive-text="t('patches.urgency.disable')"
           />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="editDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="saveRule">保存配置</el-button>
+        <el-button @click="editDialogVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="saveRule">{{ t('patches.urgency.saveRule') }}</el-button>
       </template>
     </el-dialog>
 
     <!-- CVE 详情弹窗 -->
     <el-dialog
       v-model="cveDetailVisible"
-      title="漏洞详情"
+      :title="t('patches.cve.vulnerabilityDetails')"
       width="90%"
       destroy-on-close
       :close-on-click-modal="true"
@@ -728,7 +728,7 @@
         <CveDetail
           :cve-id="selectedCveId"
           :hide-breadcrumb="true"
-          host-back-label="漏洞紧急程度查询"
+          :host-back-label="t('patches.urgency.hostBack')"
           host-back-route-name="patches-urgencyDashboard"
           :host-back-route-query="cveDetailHostBackRouteQuery"
         />
@@ -746,6 +746,7 @@
 </template>
 
 <script setup>
+import { currentLocale, t } from '@/core/i18n'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { formatDateTime } from '@/utils/date'
@@ -756,10 +757,12 @@ import { downloadUrgencyRuleTemplate } from '../utils/urgencyRuleTemplate'
 import CveImportPage from './CveImportPage.vue'
 import CveDetail from '../components/cve/details/CveDetail.vue'
 import PatchDetailDialog from '../components/host-detail/dialogs/PatchDetailDialog.vue'
+import { getExploitabilityLabel, getNetworkZoneLabel, getRiskLevelLabel, getUrgencyLabel, getUrgencyTagType } from '../utils/urgencyPresentation'
 
 const router = useRouter()
 const route = useRoute()
 const pageScrollRef = ref()
+const isEnglish = computed(() => currentLocale.value === 'en-US')
 
 // 标签页状态
 const activeViewTab = ref('dashboard') // dashboard | lookup | urgencyList | cveImport
@@ -778,31 +781,31 @@ const statistics = ref({
 const statCards = [
   {
     key: '特急',
-    label: '特急漏洞',
+    labelKey: 'patches.urgency.cards.immediate',
     type: 'danger',
     icon: 'fas fa-radiation text-danger',
-    desc: '紧急程度标记为「特急」的漏洞'
+    descriptionKey: 'patches.urgency.cards.immediateDescription'
   },
   {
     key: '紧急',
-    label: '紧急漏洞',
+    labelKey: 'patches.urgency.cards.urgent',
     type: 'warning',
     icon: 'fas fa-exclamation-triangle text-warning',
-    desc: '紧急程度标记为「紧急」的漏洞'
+    descriptionKey: 'patches.urgency.cards.urgentDescription'
   },
   {
     key: '普通',
-    label: '普通漏洞',
+    labelKey: 'patches.urgency.cards.standard',
     type: 'primary',
     icon: 'fas fa-shield-alt text-primary',
-    desc: '紧急程度标记为「普通」的漏洞'
+    descriptionKey: 'patches.urgency.cards.standardDescription'
   },
   {
     key: '一般',
-    label: '一般漏洞',
+    labelKey: 'patches.urgency.cards.routine',
     type: 'info',
     icon: 'fas fa-info-circle text-info',
-    desc: '紧急程度标记为「一般」的漏洞'
+    descriptionKey: 'patches.urgency.cards.routineDescription'
   }
 ]
 
@@ -911,12 +914,12 @@ async function showPatchDetail(rowOrPatchId, optionalOsDistro = null) {
     if (records.length > 0) {
       patchDetailData.value = records[0]
     } else {
-      ElMessage.warning('未找到补丁详情')
+      ElMessage.warning(t('patches.urgency.patchMissing'))
       patchDetailVisible.value = false
     }
   } catch (error) {
     console.error('Failed to load patch detail:', error)
-    ElMessage.error('获取补丁详情失败')
+    ElMessage.error(t('patches.urgency.patchReadFailed'))
     patchDetailVisible.value = false
   } finally {
     patchDetailLoading.value = false
@@ -1087,14 +1090,14 @@ async function loadRules() {
     rules.value = res?.data || res || []
   } catch (error) {
     console.error('加载规则列表失败:', error)
-    ElMessage.error('加载规则列表失败')
+    ElMessage.error(t('patches.urgency.rulesLoadFailed'))
   } finally {
     rulesLoading.value = false
   }
 }
 
 function downloadRuleTemplate() {
-  downloadUrgencyRuleTemplate()
+  downloadUrgencyRuleTemplate(t('patches.urgency.ruleTemplateFilename'))
 }
 
 function openRuleImportDialog() {
@@ -1104,7 +1107,7 @@ function openRuleImportDialog() {
 
 function handleRuleFileChange(uploadFile, uploadFiles) {
   if (!/\.(xlsx|xls)$/i.test(uploadFile.name || '')) {
-    ElMessage.warning('仅支持 .xlsx / .xls 格式的规则文件')
+    ElMessage.warning(t('patches.urgency.invalidRuleFile'))
     ruleUploadRef.value?.clearFiles()
     ruleFileList.value = []
     ruleImportFile.value = null
@@ -1129,19 +1132,19 @@ function resetRuleImport() {
 
 async function submitRuleImport() {
   if (!ruleImportFile.value) {
-    ElMessage.warning('请先选择规则 Excel 文件')
+    ElMessage.warning(t('patches.urgency.selectRuleFile'))
     return
   }
 
   try {
     await ElMessageBox.confirm(
-      `导入后将覆盖当前租户已有的 ${rules.value.length} 条规则，是否继续？`,
-      '确认全量覆盖',
+      t('patches.urgency.replaceConfirm', { count: rules.value.length }),
+      t('patches.urgency.replaceTitle'),
       {
         closeOnClickModal: false,
         closeOnPressEscape: false,
-        confirmButtonText: '确认导入',
-        cancelButtonText: '取消',
+        confirmButtonText: t('patches.urgency.confirmImport'),
+        cancelButtonText: t('common.cancel'),
         type: 'warning'
       }
     )
@@ -1156,14 +1159,14 @@ async function submitRuleImport() {
     ruleImportDialogVisible.value = false
     await loadRules()
     ElMessage.success(
-      `规则导入成功：写入 ${result.imported || 0} 条，覆盖 ${result.replaced || 0} 条。规则已即时生效。`
+      t('patches.urgency.importSuccess', { imported: result.imported || 0, replaced: result.replaced || 0 })
     )
   } catch (error) {
     console.error('导入紧急程度规则失败:', error)
     ElMessage.error(
       error?.response?.data?.error ||
         error?.response?.data?.message ||
-        '规则导入失败，请检查文件内容'
+        t('patches.urgency.importFailed')
     )
   } finally {
     ruleImporting.value = false
@@ -1172,7 +1175,7 @@ async function submitRuleImport() {
 
 // 格式化数字
 function formatNumber(val) {
-  return typeof val === 'number' ? val.toLocaleString() : val || 0
+  return typeof val === 'number' ? val.toLocaleString(currentLocale.value) : val || 0
 }
 
 
@@ -1192,27 +1195,20 @@ function getRiskTagType(riskLevel) {
   return 'info'
 }
 
-// 漏洞紧急度颜色映射
-function getUrgencyTagType(urgency) {
-  if (urgency === '特急') return 'danger'
-  if (urgency === '紧急') return 'warning'
-  if (urgency === '普通') return 'primary'
-  return 'info'
-}
+const patchStatusLabelKeys = new Map([
+  ['no_repair', 'patches.urgency.patchStatuses.notRepaired'],
+  ['is_repair', 'patches.urgency.patchStatuses.repaired'],
+  ['repairing', 'patches.urgency.patchStatuses.repairing'],
+  ['repair_faild', 'patches.urgency.patchStatuses.repairFailed'],
+  ['rolling_back', 'patches.urgency.patchStatuses.rollingBack'],
+  ['rolling_back_faild', 'patches.urgency.patchStatuses.rollbackFailed'],
+  ['rolling_back_success', 'patches.urgency.patchStatuses.rollbackSucceeded'],
+  ['is_repair_artificial', 'patches.urgency.patchStatuses.manuallyRepaired']
+])
 
-// 补丁状态中文翻译与色彩映射
 function getPatchStatusLabel(status) {
-  const map = {
-    is_repair: '已修复',
-    no_repair: '未修复',
-    repairing: '修复中',
-    repair_faild: '修复失败',
-    rolling_back: '回滚中',
-    rolling_back_faild: '回滚失败',
-    rolling_back_success: '回滚成功',
-    is_repair_artificial: '人工已修复'
-  }
-  return map[status] || status || '-'
+  const key = patchStatusLabelKeys.get(status)
+  return key ? t(key) : status || '-'
 }
 
 function getPatchStatusTagType(status) {
@@ -1270,18 +1266,18 @@ async function pollRecomputeStatus({ notifyCompletion = false } = {}) {
     if (!notifyCompletion || !data.startedAt) return
 
     if (data.error) {
-      ElMessage.error(`紧急程度重算失败：${data.error}`)
+      ElMessage.error(t('patches.urgency.recomputeError', { error: data.error }))
       return
     }
 
-    ElMessage.success(`紧急程度已更新 ${formatNumber(data.changed || 0)} 条`)
+    ElMessage.success(t('patches.urgency.recomputeSuccess', { count: formatNumber(data.changed || 0) }))
     refreshUrgencyResults()
   } catch (error) {
     console.error('获取紧急程度重算进度失败:', error)
     stopRecomputeStatusPolling()
     recomputing.value = false
     if (notifyCompletion) {
-      ElMessage.error('获取紧急程度重算进度失败')
+      ElMessage.error(t('patches.urgency.recomputeStatusFailed'))
     }
   }
 }
@@ -1294,14 +1290,14 @@ async function executeRecompute() {
     const res = await urgencyApi.recompute()
     const data = res?.data || res || {}
     if (data.accepted === false) {
-      ElMessage.warning(data.message || '已有一轮重算正在后台运行')
+      ElMessage.warning(data.message || t('patches.urgency.alreadyRecomputing'))
     } else {
-      ElMessage.success(data.message || '重算已在后台开始')
+      ElMessage.success(data.message || t('patches.urgency.recomputeStarted'))
     }
     scheduleRecomputeStatusPolling()
   } catch (error) {
     console.error('全量重算失败:', error)
-    ElMessage.error('紧急度评估全量重算失败')
+    ElMessage.error(t('patches.urgency.recomputeFailed'))
     recomputing.value = false
   }
 }
@@ -1325,14 +1321,14 @@ async function saveRule() {
       urgency: editForm.urgency,
       enabled: editForm.enabled
     })
-    ElMessage.success('规则配置已更新，后台内存缓存已同步生效！')
+    ElMessage.success(t('patches.urgency.saveSuccess'))
     editDialogVisible.value = false
     loadRules()
     // 规则变化可能影响统计，同时更新一下统计卡片
     loadStatistics()
   } catch (error) {
     console.error('保存规则失败:', error)
-    ElMessage.error('保存规则配置失败')
+    ElMessage.error(t('patches.urgency.saveFailed'))
   } finally {
     saving.value = false
   }
@@ -1341,7 +1337,7 @@ async function saveRule() {
 // 多 CVE 即时诊断排查
 async function handleLookup(preventReset = false) {
   if (!lookupText.value || !lookupText.value.trim()) {
-    ElMessage.warning('请输入待排查的漏洞编号或文本')
+    ElMessage.warning(t('patches.urgency.lookupInput'))
     return
   }
 
@@ -1362,10 +1358,10 @@ async function handleLookup(preventReset = false) {
       lookupPatchStatusFilter.value = 'all'
     }
 
-    ElMessage.success(`排查诊断完成！成功获取 ${lookupResults.value.length} 条关联主机排查记录`)
+    ElMessage.success(t('patches.urgency.lookupSuccess', { count: lookupResults.value.length }))
   } catch (error) {
     console.error('即时排查失败:', error)
-    ElMessage.error('即时诊断排查失败，请检查输入后重试')
+    ElMessage.error(t('patches.urgency.lookupFailed'))
   } finally {
     lookupLoading.value = false
   }
@@ -1374,13 +1370,13 @@ async function handleLookup(preventReset = false) {
 // 导出即时排查结果为 Excel
 async function handleExportLookup() {
   if (!lookupText.value || !lookupText.value.trim()) {
-    ElMessage.warning('请先输入要排查的漏洞文本并进行诊断')
+    ElMessage.warning(t('patches.urgency.exportRequiresLookup'))
     return
   }
 
   exportLoading.value = true
   try {
-    ElMessage.info('正在生成排查报告 Excel，请稍候...')
+    ElMessage.info(t('patches.urgency.exportPreparing'))
     const res = await urgencyApi.exportLookupUrgency({
       text: lookupText.value.trim()
     })
@@ -1389,13 +1385,13 @@ async function handleExportLookup() {
     })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `CVE紧急程度_${new Date().toISOString().slice(0, 10)}.xlsx`
+    a.download = `${t('patches.urgency.lookupFilename')}_${new Date().toISOString().slice(0, 10)}.xlsx`
     a.click()
     URL.revokeObjectURL(a.href)
-    ElMessage.success('排查报告 Excel 导出成功！')
+    ElMessage.success(t('patches.urgency.exportSuccess'))
   } catch (error) {
     console.error('导出排查报告失败:', error)
-    ElMessage.error('导出排查报告 Excel 失败')
+    ElMessage.error(t('patches.urgency.exportFailed'))
   } finally {
     exportLoading.value = false
   }
@@ -1410,7 +1406,7 @@ function handleClearLookup() {
   lookupUrgencyFilter.value = 'all'
   lookupLocationFilter.value = 'all'
   lookupPatchStatusFilter.value = 'all'
-  ElMessage.info('输入及排查结果已清空')
+  ElMessage.info(t('patches.urgency.lookupCleared'))
 }
 
 // 获取漏洞紧急度明细列表数据
@@ -1427,7 +1423,7 @@ async function fetchUrgencyPageData() {
     listTotal.value = data.total || 0
   } catch (error) {
     console.error('加载漏洞紧急度明细失败:', error)
-    ElMessage.error('加载漏洞紧急度明细失败')
+    ElMessage.error(t('patches.urgency.detailsLoadFailed'))
   } finally {
     listLoading.value = false
   }
@@ -1471,7 +1467,7 @@ function goToHostDetail(row) {
       hostId: row.hostId,
       hostKey: row.hostKey,
       patchId: row.patchId,
-      fromLabel: '漏洞紧急程度查询',
+      fromLabel: t('patches.urgency.hostBack'),
       fromRouteName: 'patches-urgencyDashboard',
       fromRouteQuery: snapshotHostBackRouteQuery()
     }
@@ -1495,6 +1491,15 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
+.urgency-dashboard--english .rule-header-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
+}
+
 .dashboard-tabs {
   display: flex;
   flex-direction: column;

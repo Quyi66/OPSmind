@@ -83,6 +83,7 @@
       "linuxYumManage": "Linux YUM管理",
       "patchLibrary": "补丁仓库",
       "cveList": "漏洞详情",
+      "urgencyDashboard": "紧急度评估",
       "linuxMachinePackageList": "机器包清单",
       "rpmPackageList": "软件包查询",
       "middlewareCveList": "中间件CVE",

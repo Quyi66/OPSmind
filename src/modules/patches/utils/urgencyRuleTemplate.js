@@ -13,7 +13,7 @@ const TEMPLATE_INSTRUCTIONS = [
   ['注意事项', '导入会全量覆盖当前租户的旧规则；请勿修改“规则”工作表的列名。']
 ]
 
-export function downloadUrgencyRuleTemplate() {
+export function downloadUrgencyRuleTemplate(filename = URGENCY_RULE_TEMPLATE_FILENAME) {
   const workbook = XLSX.utils.book_new()
   const ruleSheet = XLSX.utils.aoa_to_sheet([URGENCY_RULE_TEMPLATE_HEADERS])
   const instructionSheet = XLSX.utils.aoa_to_sheet(TEMPLATE_INSTRUCTIONS)
@@ -23,5 +23,5 @@ export function downloadUrgencyRuleTemplate() {
 
   XLSX.utils.book_append_sheet(workbook, ruleSheet, '规则')
   XLSX.utils.book_append_sheet(workbook, instructionSheet, '填写说明')
-  XLSX.writeFile(workbook, URGENCY_RULE_TEMPLATE_FILENAME)
+  XLSX.writeFile(workbook, filename)
 }

@@ -243,6 +243,11 @@ const hostOsArch = computed(
 
 const fromLabel = computed(() => {
   const label = route.query.fromLabel
+  if (route.query.fromRouteName === 'patches-urgencyDashboard') {
+    return fromRouteQuery.value?.activeViewTab === 'cveImport'
+      ? t('patches.cveImport.hostBack')
+      : t('patches.urgency.hostBack')
+  }
   if (label === '漏洞详情' || label === 'Vulnerability details') return t('patches.cve.vulnerabilityDetails')
   return !label || label === '主机概览' || label === 'Host overview'
     ? t('patches.linux.hostOverview')

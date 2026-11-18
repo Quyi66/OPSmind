@@ -16,14 +16,14 @@
                 style="color: var(--el-color-primary); font-weight: 500"
                 @click="backToList"
               >
-                CVE文件比对导入
+                {{ t('patches.cveImport.breadcrumb') }}
               </el-link>
             </el-breadcrumb-item>
-            <el-breadcrumb-item>比对结果分析</el-breadcrumb-item>
+            <el-breadcrumb-item>{{ t('patches.cveImport.comparisonAnalysis') }}</el-breadcrumb-item>
           </el-breadcrumb>
           <el-button size="small" @click="backToList">
             <i class="fa fa-chevron-left me-1" />
-            返回列表
+            {{ t('patches.cveImport.backToList') }}
           </el-button>
         </div>
         <div
@@ -40,7 +40,7 @@
           "
         >
           <div class="batch-meta-item" style="display: flex; align-items: center">
-            <span class="meta-label" style="color: var(--el-text-color-regular)">批次编号：</span>
+            <span class="meta-label" style="color: var(--el-text-color-regular)">{{ t('patches.cveImport.batchNumberMeta') }}</span>
             <strong
               class="meta-value"
               style="color: var(--el-text-color-primary); font-weight: 600"
@@ -49,7 +49,7 @@
             </strong>
           </div>
           <div class="batch-meta-item" style="display: flex; align-items: center">
-            <span class="meta-label" style="color: var(--el-text-color-regular)">文件名称：</span>
+            <span class="meta-label" style="color: var(--el-text-color-regular)">{{ t('patches.cveImport.fileNameMeta') }}</span>
             <span
               class="meta-value text-truncate"
               :title="activeBatch.originalName"
@@ -66,33 +66,25 @@
             </span>
           </div>
           <div class="batch-meta-item" style="display: flex; align-items: center">
-            <span class="meta-label" style="color: var(--el-text-color-regular)">文件来源：</span>
+            <span class="meta-label" style="color: var(--el-text-color-regular)">{{ t('patches.cveImport.sourceMeta') }}</span>
             <span class="meta-value" style="color: var(--el-text-color-primary)">
-              {{ activeBatch.bugSource || '未识别' }}
+              {{ activeBatch.bugSource || t('patches.cveImport.unrecognized') }}
             </span>
           </div>
           <div class="batch-meta-item" style="display: flex; align-items: center">
-            <span class="meta-label" style="color: var(--el-text-color-regular)">比对汇总：</span>
+            <span class="meta-label" style="color: var(--el-text-color-regular)">{{ t('patches.cveImport.summaryMeta') }}</span>
             <span class="meta-value" style="color: var(--el-text-color-primary)">
-              导入漏洞数
-              <strong style="color: var(--el-color-primary); font-weight: 600">
-                {{ activeBatch.totalInput }}
-              </strong>
-              ， 成功匹配
-              <strong style="color: var(--el-color-primary); font-weight: 600">
-                {{ activeBatch.matchedCount }}
-              </strong>
-              ， 波及主机
-              <strong style="color: var(--el-color-primary); font-weight: 600">
-                {{ activeBatch.affectedHosts }}
-              </strong>
-              台
+              <i18n-t keypath="patches.cveImport.summary" tag="span">
+                <template #imported><strong class="batch-summary-count">{{ activeBatch.totalInput }}</strong></template>
+                <template #matched><strong class="batch-summary-count">{{ activeBatch.matchedCount }}</strong></template>
+                <template #hosts><strong class="batch-summary-count">{{ activeBatch.affectedHosts }}</strong></template>
+              </i18n-t>
             </span>
           </div>
           <div class="batch-meta-actions" style="margin-left: auto">
             <el-button type="primary" size="small" @click="downloadFeedback(activeBatch)">
               <i class="fa fa-download me-1" />
-              导出漏洞排查反馈表
+              {{ t('patches.cveImport.exportFeedback') }}
             </el-button>
           </div>
         </div>
@@ -101,10 +93,10 @@
       <!-- 比对穿透 Tab -->
       <div class="ops-section flex-detail-container">
         <el-tabs v-model="activeDetailTab" class="detail-tabs">
-          <el-tab-pane label="漏洞整改比对列表" name="cve">
+          <el-tab-pane :label="t('patches.cveImport.cveTab')" name="cve">
             <template #label>
               <i class="fas fa-bug me-1"></i>
-              漏洞整改比对
+              {{ t('patches.cveImport.cveTab') }}
             </template>
             <div style="display: flex; flex-direction: column; height: 100%">
               <!-- 模糊匹配与筛选工具栏 -->
@@ -117,22 +109,22 @@
                   size="small"
                   style="margin-bottom: 0; display: flex; flex-wrap: wrap; gap: 12px"
                 >
-                  <el-form-item label="模糊匹配" style="margin-bottom: 0; margin-right: 0">
+                  <el-form-item :label="t('patches.urgency.keywordMatch')" style="margin-bottom: 0; margin-right: 0">
                     <el-input
                       v-model="cveFilterQuery"
-                      placeholder="搜索 漏洞编号 / 漏洞名称 / 分类 / 威胁等级"
+                      :placeholder="t('patches.cveImport.searchCves')"
                       clearable
-                      style="width: 320px"
+                      :style="{ width: isEnglish ? '388px' : '320px' }"
                     />
                   </el-form-item>
-                  <el-form-item label="等级(规范化)" style="margin-bottom: 0; margin-right: 0">
-                    <el-select v-model="cveSeverityFilter" style="width: 140px" placeholder="全部">
-                      <el-option value="all" label="全部" />
+                  <el-form-item :label="t('patches.cveImport.normalizedSeverity')" style="margin-bottom: 0; margin-right: 0">
+                    <el-select v-model="cveSeverityFilter" :style="{ width: isEnglish ? '164px' : '140px' }" :placeholder="t('common.all')">
+                      <el-option value="all" :label="t('common.all')" />
                       <el-option
                         v-for="opt in cveSeverityOptions.filter(o => o !== 'all')"
                         :key="opt"
                         :value="opt"
-                        :label="opt"
+                        :label="getImportSeverityLabel(opt)"
                       />
                     </el-select>
                   </el-form-item>
@@ -144,9 +136,9 @@
                 style="flex: 1; min-height: 0"
               >
                 <el-table :data="filteredCveItems" height="100%" style="width: 100%">
-                  <el-table-column type="index" label="序号" width="60" align="center" />
-                  <el-table-column prop="rawRowNo" label="Excel行号" width="90" align="center" />
-                  <el-table-column prop="cveId" label="漏洞编号" width="180">
+                  <el-table-column type="index" :label="t('patches.cveImport.rowNumber')" width="60" align="center" />
+                  <el-table-column prop="rawRowNo" :label="t('patches.cveImport.excelRow')" :width="isEnglish ? 120 : 90" align="center" />
+                  <el-table-column prop="cveId" :label="t('patches.linux.vulnId')" width="180">
                     <template #default="{ row }">
                       <el-link type="primary" underline="never" @click="showCveDetail(row.cveId)">
                         {{ row.cveId }}
@@ -155,14 +147,14 @@
                   </el-table-column>
                   <el-table-column
                     prop="bugName"
-                    label="漏洞名称"
+                    :label="t('patches.cveImport.vulnerabilityName')"
                     min-width="240"
                     show-overflow-tooltip
                   />
-                  <el-table-column prop="category" label="分类" width="120" show-overflow-tooltip />
+                  <el-table-column prop="category" :label="t('patches.cveImport.category')" width="120" show-overflow-tooltip />
                   <el-table-column
                     prop="threatLevel"
-                    label="威胁等级(原文)"
+                    :label="t('patches.cveImport.originalThreatLevel')"
                     width="180"
                     show-overflow-tooltip
                   >
@@ -170,7 +162,7 @@
                       <span class="text-muted">{{ row.threatLevel || '-' }}</span>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="severity" label="等级(规范化)" width="110" align="center">
+                  <el-table-column prop="severity" :label="t('patches.cveImport.normalizedSeverity')" :width="isEnglish ? 164 : 110" align="center">
                     <template #default="{ row }">
                       <el-tag
                         v-if="row.severity"
@@ -178,12 +170,12 @@
                         effect="light"
                         :type="getSeverityTagType(row.severity)"
                       >
-                        {{ row.severity }}
+                        {{ getImportSeverityLabel(row.severity) }}
                       </el-tag>
                       <span v-else class="text-muted">-</span>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="affectedHosts" label="影响主机" width="100" align="center">
+                  <el-table-column prop="affectedHosts" :label="t('patches.cveImport.affectedHosts')" :width="isEnglish ? 124 : 100" align="center">
                     <template #default="{ row }">
                       <el-link
                         v-if="row.affectedHosts > 0"
@@ -197,7 +189,7 @@
                       <span v-else class="text-muted">0</span>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="fixedHosts" label="已修复主机" width="100" align="center">
+                  <el-table-column prop="fixedHosts" :label="t('patches.cveImport.fixedHosts')" :width="isEnglish ? 124 : 100" align="center">
                     <template #default="{ row }">
                       <span :class="{ 'text-success': row.fixedHosts > 0 }">
                         {{ row.fixedHosts }}
@@ -209,10 +201,10 @@
             </div>
           </el-tab-pane>
 
-          <el-tab-pane label="涉及主机清单 (Affected Hosts View)" name="hosts">
+          <el-tab-pane :label="t('patches.cveImport.hostsTab')" name="hosts">
             <template #label>
               <i class="fas fa-desktop me-1"></i>
-              涉及主机清单
+              {{ t('patches.cveImport.hostsTab') }}
             </template>
             <div style="display: flex; flex-direction: column; height: 100%">
               <!-- 模糊匹配与筛选工具栏 -->
@@ -225,22 +217,22 @@
                   size="small"
                   style="margin-bottom: 0; display: flex; flex-wrap: wrap; gap: 12px"
                 >
-                  <el-form-item label="模糊匹配" style="margin-bottom: 0; margin-right: 0">
+                  <el-form-item :label="t('patches.urgency.keywordMatch')" style="margin-bottom: 0; margin-right: 0">
                     <el-input
                       v-model="hostFilterQuery"
-                      placeholder="搜索 主机 IP / 操作系统"
+                      :placeholder="t('patches.cveImport.searchHosts')"
                       clearable
                       style="width: 260px"
                     />
                   </el-form-item>
-                  <el-form-item label="漏洞紧急程度" style="margin-bottom: 0; margin-right: 0">
-                    <el-select v-model="hostUrgencyFilter" style="width: 140px" placeholder="全部">
-                      <el-option value="all" label="全部" />
+                  <el-form-item :label="t('patches.urgency.cveUrgency')" style="margin-bottom: 0; margin-right: 0">
+                    <el-select v-model="hostUrgencyFilter" style="width: 140px" :placeholder="t('common.all')">
+                      <el-option value="all" :label="t('common.all')" />
                       <el-option
                         v-for="opt in hostUrgencyOptions.filter(o => o !== 'all')"
                         :key="opt"
                         :value="opt"
-                        :label="opt"
+                        :label="getUrgencyLabel(opt)"
                       />
                     </el-select>
                   </el-form-item>
@@ -252,18 +244,18 @@
                 style="flex: 1; min-height: 0"
               >
                 <el-table :data="filteredAffectedHosts" height="100%" style="width: 100%">
-                  <el-table-column type="index" label="序号" width="60" align="center" />
-                  <el-table-column prop="hostKey" label="主机 IP" width="150">
+                  <el-table-column type="index" :label="t('patches.cveImport.rowNumber')" width="60" align="center" />
+                  <el-table-column prop="hostKey" :label="t('patches.urgency.hostIp')" width="150">
                     <template #default="{ row }">
                       <el-link type="primary" underline="never" @click="goToHostDetail(row)">
                         {{ row.hostKey }}
                       </el-link>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="osDistro" label="操作系统" width="140">
+                  <el-table-column prop="osDistro" :label="t('selection.operatingSystem')" width="140">
                     <template #default="{ row }">{{ row.osDistro }} {{ row.osVersion }}</template>
                   </el-table-column>
-                  <el-table-column label="关联漏洞" min-width="240">
+                  <el-table-column :label="t('patches.cveImport.relatedCves')" min-width="240">
                     <template #default="{ row }">
                       <div class="cve-link-group">
                         <template v-if="row.cveIds && row.cveIds.length > 0">
@@ -296,7 +288,7 @@
                               class="fw-bold"
                               @click="showCvesForHostDialog(row)"
                             >
-                              +{{ row.cveIds.length - 2 }} 个
+                              {{ t('patches.cveImport.moreCves', { count: row.cveIds.length - 2 }) }}
                             </el-link>
                           </template>
                         </template>
@@ -304,7 +296,7 @@
                       </div>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="urgencies" label="漏洞紧急程度" min-width="200">
+                  <el-table-column prop="urgencies" :label="t('patches.urgency.cveUrgency')" min-width="200">
                     <template #default="{ row }">
                       <template v-if="row.urgencies && row.urgencies.length > 0">
                         <el-tag
@@ -316,20 +308,20 @@
                           :type="getUrgencyTagType(urg)"
                           style="margin-right: 4px"
                         >
-                          {{ urg || '未匹配规则' }}
+                          {{ urg ? getUrgencyLabel(urg) : t('patches.urgency.unmatched') }}
                         </el-tag>
                       </template>
-                      <span v-else class="text-muted">未重算评估</span>
+                      <span v-else class="text-muted">{{ t('patches.cveImport.notRecalculated') }}</span>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="rebootNeeded" label="需要重启" width="100" align="center">
+                  <el-table-column prop="rebootNeeded" :label="t('patches.cveImport.rebootNeeded')" :width="isEnglish ? 124 : 100" align="center">
                     <template #default="{ row }">
                       <el-tag :type="row.rebootNeeded ? 'danger' : 'success'" size="small" round>
-                        {{ row.rebootNeeded ? '是' : '否' }}
+                        {{ row.rebootNeeded ? t('patches.catalog.yes') : t('patches.catalog.no') }}
                       </el-tag>
                     </template>
                   </el-table-column>
-                  <!-- <el-table-column label="操作" width="100" align="center">
+                  <!-- <el-table-column :label="t('common.actions')" width="100" align="center">
                     <template #default="{ row }">
                       <el-button link type="primary" @click="goToHostDetail(row)">管理</el-button>
                     </template>
@@ -347,15 +339,15 @@
       <!-- 操作栏 -->
       <div class="ops-section mb-3">
         <div class="toolbar-wrapper">
-          <h3 class="toolbar-title">漏洞文件比对导入批次</h3>
+          <h3 class="toolbar-title">{{ t('patches.cveImport.batchesTitle') }}</h3>
           <div class="toolbar-actions">
             <el-button @click="downloadTemplate">
               <el-icon><Download /></el-icon>
-              下载模板
+              {{ t('patches.cveImport.downloadTemplate') }}
             </el-button>
             <el-button type="primary" @click="openUploadDialog">
               <el-icon><Upload /></el-icon>
-              导入漏洞排查模板 (.xlsx)
+              {{ t('patches.cveImport.importTemplate') }}
             </el-button>
           </div>
         </div>
@@ -365,36 +357,36 @@
       <div class="ops-section flex-table-container">
         <div class="ops-table-wrapper" v-loading="loading">
           <el-table :data="batches" height="100%" style="width: 100%">
-            <el-table-column prop="batchNo" label="批次编号" width="160" />
+            <el-table-column prop="batchNo" :label="t('patches.cveImport.batchNumber')" width="160" />
             <el-table-column
               prop="originalName"
-              label="漏洞模板文件名"
+              :label="t('patches.cveImport.templateFileName')"
               min-width="220"
               show-overflow-tooltip
             />
-            <el-table-column prop="bugSource" label="漏洞来源" width="160" show-overflow-tooltip />
+            <el-table-column prop="bugSource" :label="t('patches.cveImport.vulnerabilitySource')" width="160" show-overflow-tooltip />
             <el-table-column
               prop="projectBatch"
-              label="项目批次"
+              :label="t('patches.cveImport.projectBatch')"
               width="180"
               show-overflow-tooltip
             />
-            <el-table-column prop="totalInput" label="导入漏洞数" width="100" align="center" />
-            <el-table-column prop="matchedCount" label="成功匹配" width="90" align="center" />
-            <el-table-column prop="affectedHosts" label="影响主机" width="90" align="center" />
-            <el-table-column prop="status" label="批次状态" width="110" align="center">
+            <el-table-column prop="totalInput" :label="t('patches.cveImport.importedCount')" :width="isEnglish ? 124 : 100" align="center" />
+            <el-table-column prop="matchedCount" :label="t('patches.cveImport.matchedCount')" :width="isEnglish ? 132 : 90" align="center" />
+            <el-table-column prop="affectedHosts" :label="t('patches.cveImport.affectedHosts')" :width="isEnglish ? 120 : 90" align="center" />
+            <el-table-column prop="status" :label="t('patches.cveImport.batchStatus')" :width="isEnglish ? 150 : 110" align="center">
               <template #default="{ row }">
                 <el-tag :type="getStatusTagType(row.status)" size="small" round>
                   {{ getStatusLabel(row.status) }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="createdAt" label="导入时间" width="170">
+            <el-table-column prop="createdAt" :label="t('patches.cveImport.importedAt')" width="170">
               <template #default="{ row }">
                 <span class="text-muted">{{ formatDateTime(row.createdAt) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="260" fixed="right">
+            <el-table-column :label="t('common.actions')" :width="isEnglish ? 326 : 260" fixed="right">
               <template #default="{ row }">
                 <el-button
                   link
@@ -402,7 +394,7 @@
                   :disabled="row.status === 'parsed'"
                   @click="viewDetail(row)"
                 >
-                  比对详情
+                  {{ t('patches.cveImport.comparisonDetails') }}
                 </el-button>
                 <el-button
                   link
@@ -410,7 +402,7 @@
                   :loading="comparingId === row.id"
                   @click="handleCompare(row)"
                 >
-                  开始比对
+                  {{ t('patches.cveImport.compare') }}
                 </el-button>
                 <el-button
                   link
@@ -418,9 +410,9 @@
                   :disabled="row.status === 'parsed'"
                   @click="downloadFeedback(row)"
                 >
-                  导出
+                  {{ t('patches.catalog.export') }}
                 </el-button>
-                <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
+                <el-button link type="danger" @click="handleDelete(row)">{{ t('common.delete') }}</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -445,7 +437,7 @@
     <!-- 导入上传对话框 -->
     <el-dialog
       v-model="uploadDialogVisible"
-      title="导入威胁排查文件"
+      :title="t('patches.cveImport.uploadTitle')"
       width="520px"
       destroy-on-close
       :close-on-press-escape="false"
@@ -463,26 +455,25 @@
         >
           <el-icon class="el-icon--upload"><upload-filled /></el-icon>
           <div class="el-upload__text">
-            将文件拖到此处，或
-            <em>点击上传</em>
+            {{ t('patches.cveImport.dropFile') }}
+            <em>{{ t('patches.cveImport.clickUpload') }}</em>
           </div>
           <template #tip>
             <div class="el-upload__tip text-center mt-2">
-              仅支持 .xlsx / .xls，文件不超过 10
-              MB。可选“利用程度”列，合法值为：可利用、可检测、尚不可利用。
+              {{ t('patches.cveImport.uploadHint') }}
             </div>
           </template>
         </el-upload>
       </div>
       <template #footer>
-        <el-button @click="uploadDialogVisible = false">取消</el-button>
+        <el-button @click="uploadDialogVisible = false">{{ t('common.cancel') }}</el-button>
         <el-button
           type="primary"
           :loading="uploading"
           :disabled="fileList.length === 0"
           @click="submitUpload"
         >
-          确认上传并触发比对
+          {{ t('patches.cveImport.confirmUpload') }}
         </el-button>
       </template>
     </el-dialog>
@@ -490,7 +481,7 @@
     <!-- CVE 详情对话框 -->
     <el-dialog
       v-model="cveDetailVisible"
-      :title="`漏洞详情 - ${selectedCveId}`"
+      :title="t('patches.cveImport.vulnerabilityTitle', { cve: selectedCveId })"
       width="90%"
       destroy-on-close
       :close-on-click-modal="true"
@@ -506,7 +497,7 @@
         <CveDetail
           :cve-id="selectedCveId"
           :hide-breadcrumb="true"
-          host-back-label="漏洞比对详情"
+          :host-back-label="t('patches.cveImport.hostBack')"
           host-back-route-name="patches-urgencyDashboard"
           :host-back-route-query="cveDetailHostBackRouteQuery"
           @back="cveDetailVisible = false"
@@ -517,7 +508,7 @@
     <!-- CVE 影响主机清单对话框 -->
     <el-dialog
       v-model="affectedHostsDialogVisible"
-      :title="`漏洞影响主机清单 - ${selectedCveIdForHosts}`"
+      :title="t('patches.cveImport.affectedHostsTitle', { cve: selectedCveIdForHosts })"
       width="680px"
       destroy-on-close
       :close-on-click-modal="true"
@@ -531,24 +522,24 @@
         "
       >
         <el-table :data="hostsForSelectedCve" style="width: 100%">
-          <el-table-column prop="hostKey" label="主机 IP" width="180">
+          <el-table-column prop="hostKey" :label="t('patches.urgency.hostIp')" width="180">
             <template #default="{ row }">
               <el-link type="primary" underline="never" @click="goToHostDetail(row)">
                 {{ row.hostKey }}
               </el-link>
             </template>
           </el-table-column>
-          <el-table-column prop="osDistro" label="操作系统" min-width="160">
+          <el-table-column prop="osDistro" :label="t('selection.operatingSystem')" min-width="160">
             <template #default="{ row }">{{ row.osDistro }} {{ row.osVersion }}</template>
           </el-table-column>
-          <el-table-column prop="rebootNeeded" label="需要重启" width="100" align="center">
+          <el-table-column prop="rebootNeeded" :label="t('patches.cveImport.rebootNeeded')" :width="isEnglish ? 124 : 100" align="center">
             <template #default="{ row }">
               <el-tag :type="row.rebootNeeded ? 'danger' : 'success'" size="small" round>
-                {{ row.rebootNeeded ? '是' : '否' }}
+                {{ row.rebootNeeded ? t('patches.catalog.yes') : t('patches.catalog.no') }}
               </el-tag>
             </template>
           </el-table-column>
-          <!-- <el-table-column label="操作" width="100" align="center">
+          <!-- <el-table-column :label="t('common.actions')" width="100" align="center">
             <template #default="{ row }">
               <el-button link type="primary" @click="goToHostDetail(row)">管理</el-button>
             </template>
@@ -560,7 +551,7 @@
     <!-- 主机波及 CVE 详情对话框 -->
     <el-dialog
       v-model="cvesForHostDialogVisible"
-      :title="`主机漏洞清单 - ${selectedHostKeyForCves}`"
+      :title="t('patches.cveImport.hostCvesTitle', { host: selectedHostKeyForCves })"
       width="780px"
       destroy-on-close
       :close-on-click-modal="true"
@@ -574,8 +565,8 @@
         "
       >
         <el-table :data="cvesForSelectedHost" style="width: 100%">
-          <el-table-column type="index" label="序号" width="60" align="center" />
-          <el-table-column prop="cveId" label="漏洞编号" width="180">
+          <el-table-column type="index" :label="t('patches.cveImport.rowNumber')" width="60" align="center" />
+          <el-table-column prop="cveId" :label="t('patches.linux.vulnId')" width="180">
             <template #default="{ row }">
               <el-link
                 type="primary"
@@ -586,9 +577,9 @@
               </el-link>
             </template>
           </el-table-column>
-          <el-table-column prop="bugName" label="漏洞名称" min-width="200" show-overflow-tooltip />
-          <el-table-column prop="category" label="分类" width="120" show-overflow-tooltip />
-          <el-table-column prop="severity" label="等级(规范化)" width="110" align="center">
+          <el-table-column prop="bugName" :label="t('patches.cveImport.vulnerabilityName')" min-width="200" show-overflow-tooltip />
+          <el-table-column prop="category" :label="t('patches.cveImport.category')" width="120" show-overflow-tooltip />
+          <el-table-column prop="severity" :label="t('patches.cveImport.normalizedSeverity')" :width="isEnglish ? 164 : 110" align="center">
             <template #default="{ row }">
               <el-tag
                 v-if="row.severity"
@@ -596,7 +587,7 @@
                 effect="light"
                 :type="getSeverityTagType(row.severity)"
               >
-                {{ row.severity }}
+                {{ getImportSeverityLabel(row.severity) }}
               </el-tag>
               <span v-else class="text-muted">-</span>
             </template>
@@ -608,6 +599,7 @@
 </template>
 
 <script setup>
+import { currentLocale, t } from '@/core/i18n'
 import { ref, reactive, computed, onMounted, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { formatDateTime } from '@/utils/date'
@@ -615,9 +607,12 @@ import { Upload, UploadFilled, Download } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { cveImportApi } from '../api'
 import CveDetail from '../components/cve/details/CveDetail.vue'
+import { getSeverityLabel } from '../composables/useFormatters'
+import { getRiskLevelLabel, getUrgencyLabel, getUrgencyTagType } from '../utils/urgencyPresentation'
 
 const router = useRouter()
 const route = useRoute()
+const isEnglish = computed(() => currentLocale.value === 'en-US')
 
 // 视图切换
 const currentView = ref('list') // list | detail
@@ -802,8 +797,8 @@ function handleCveClickFromHostDialog(cveId) {
 // 下载漏洞排查模板
 function downloadTemplate() {
   const link = document.createElement('a')
-  link.href = `${import.meta.env.BASE_URL}templates/${encodeURIComponent('漏洞排查模版.xlsx')}`
-  link.download = '漏洞排查模版.xlsx'
+  link.href = `${import.meta.env.BASE_URL}templates/${encodeURIComponent(t('patches.cveImport.templateDownloadName'))}`
+  link.download = t('patches.cveImport.templateDownloadName')
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
@@ -827,7 +822,7 @@ async function loadBatches() {
     pagination.totalElements = result.totalElements || 0
   } catch (error) {
     console.error('加载批次列表失败:', error)
-    ElMessage.error('加载批次历史记录失败')
+    ElMessage.error(t('patches.cveImport.batchesLoadFailed'))
   } finally {
     loading.value = false
   }
@@ -856,9 +851,9 @@ function getStatusTagType(status) {
 }
 
 function getStatusLabel(status) {
-  if (status === 'parsed') return '已解析'
-  if (status === 'compared') return '已比对'
-  if (status === 'exported') return '已导出'
+  if (status === 'parsed') return t('patches.cveImport.parsed')
+  if (status === 'compared') return t('patches.cveImport.compared')
+  if (status === 'exported') return t('patches.cveImport.exported')
   return status
 }
 
@@ -869,11 +864,9 @@ function getSeverityTagType(severity) {
   return 'info'
 }
 
-function getUrgencyTagType(urgency) {
-  if (urgency === '特急') return 'danger'
-  if (urgency === '紧急') return 'warning'
-  if (urgency === '普通') return 'primary'
-  return 'info'
+function getImportSeverityLabel(severity) {
+  if (['特高危', '高危', '中危', '低危'].includes(severity)) return getRiskLevelLabel(severity)
+  return getSeverityLabel(severity)
 }
 
 // 触发比对
@@ -881,11 +874,11 @@ async function handleCompare(row) {
   comparingId.value = row.id
   try {
     await cveImportApi.compareBatch(row.id)
-    ElMessage.success(`批次 [${row.batchNo}] 漏洞比对计算完成！`)
+    ElMessage.success(t('patches.cveImport.compareSuccess', { batch: row.batchNo }))
     loadBatches()
   } catch (error) {
     console.error('触发比对失败:', error)
-    ElMessage.error('比对分析触发失败，请稍后重试')
+    ElMessage.error(t('patches.cveImport.compareFailed'))
   } finally {
     comparingId.value = null
   }
@@ -928,7 +921,7 @@ async function loadBatchCves(batchId) {
     cveItems.value = res?.items || res?.data?.items || []
   } catch (error) {
     console.error('加载CVE详情失败:', error)
-    ElMessage.error('获取漏洞比对分析记录失败')
+    ElMessage.error(t('patches.cveImport.detailsLoadFailed'))
   } finally {
     detailLoading.value = false
   }
@@ -942,7 +935,7 @@ async function loadBatchHosts(batchId) {
     affectedHosts.value = res?.hosts || res?.data?.hosts || []
   } catch (error) {
     console.error('加载涉及主机失败:', error)
-    ElMessage.error('获取涉及主机清单失败')
+    ElMessage.error(t('patches.cveImport.hostsLoadFailed'))
   } finally {
     hostsLoading.value = false
   }
@@ -965,17 +958,17 @@ function backToList() {
 // 导出漏洞排查反馈表
 async function downloadFeedback(row) {
   try {
-    ElMessage.info('正在生成反馈表，请稍候...')
+    ElMessage.info(t('patches.cveImport.exportPreparing'))
     const res = await cveImportApi.exportReport(row.id)
     const blob = new Blob([res.data], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `漏洞排查结果反馈表_${row.batchNo}.xlsx`
+    a.download = `${t('patches.cveImport.feedbackFilename')}_${row.batchNo}.xlsx`
     a.click()
     URL.revokeObjectURL(a.href)
-    ElMessage.success('反馈表生成并下载成功！')
+    ElMessage.success(t('patches.cveImport.exportSuccess'))
 
     // 如果是列表状态，刷新一下，因为导出后状态会变为 exported
     if (currentView.value === 'list') {
@@ -988,30 +981,30 @@ async function downloadFeedback(row) {
     }
   } catch (error) {
     console.error('导出反馈表失败:', error)
-    ElMessage.error('反馈表格导出失败')
+    ElMessage.error(t('patches.cveImport.exportFailed'))
   }
 }
 
 // 删除批次
 function handleDelete(row) {
   ElMessageBox.confirm(
-    `确定要彻底删除导入批次 [${row.batchNo}] (${row.originalName}) 吗？此操作将同时清除其所有比对分析明细且不可恢复。`,
-    '提示',
+    t('patches.cveImport.deleteDescription', { batch: row.batchNo, file: row.originalName }),
+    t('patches.cveImport.deleteTitle'),
     {
       closeOnClickModal: false,
       closeOnPressEscape: false,
-      confirmButtonText: '确定删除',
-      cancelButtonText: '取消',
+      confirmButtonText: t('patches.cveImport.confirmDelete'),
+      cancelButtonText: t('common.cancel'),
       type: 'warning'
     }
   ).then(async () => {
     try {
       await cveImportApi.deleteBatch(row.id)
-      ElMessage.success('批次删除成功')
+      ElMessage.success(t('patches.cveImport.deleteSuccess'))
       loadBatches()
     } catch (error) {
       console.error('删除批次失败:', error)
-      ElMessage.error('删除批次失败')
+      ElMessage.error(t('patches.cveImport.deleteFailed'))
     }
   })
 }
@@ -1030,13 +1023,13 @@ function handleFileChange(uploadFile, uploadFiles) {
 // 提交上传并触发比对
 async function submitUpload() {
   if (fileList.value.length === 0) {
-    ElMessage.warning('请先选择需要上传的漏洞模板 Excel 文件')
+    ElMessage.warning(t('patches.cveImport.selectFile'))
     return
   }
 
   const rawFile = fileList.value[0].raw
   if (rawFile.size > 10 * 1024 * 1024) {
-    ElMessage.warning('文件大小不能超过 10 MB')
+    ElMessage.warning(t('patches.cveImport.fileTooLarge'))
     return
   }
 
@@ -1045,21 +1038,21 @@ async function submitUpload() {
     // 1. 上传文件得到解析结果
     const uploadRes = await cveImportApi.uploadExcel(rawFile)
     const batch = uploadRes?.data || uploadRes
-    ElMessage.success('文件上传解析成功！正在后台为您自动执行漏洞比对，请稍候...')
+    ElMessage.success(t('patches.cveImport.uploadParsed'))
 
     uploadDialogVisible.value = false
 
     // 2. 自动触发比对
     if (batch && batch.id) {
       await cveImportApi.compareBatch(batch.id)
-      ElMessage.success(`比对计算完成！已生成漏洞排查批次 [${batch.batchNo}]`)
+      ElMessage.success(t('patches.cveImport.uploadCompared', { batch: batch.batchNo }))
     }
 
     // 3. 刷新列表
     loadBatches()
   } catch (error) {
     console.error('上传比对失败:', error)
-    ElMessage.error(error?.response?.data?.error || '漏洞文件比对导入失败')
+    ElMessage.error(error?.response?.data?.error || t('patches.cveImport.uploadFailed'))
   } finally {
     uploading.value = false
   }
@@ -1072,7 +1065,7 @@ function goToHostDetail(row) {
     query: {
       hostId: row.hostId,
       hostKey: row.hostKey,
-      fromLabel: '漏洞比对详情',
+      fromLabel: t('patches.cveImport.hostBack'),
       fromRouteName: 'patches-urgencyDashboard',
       fromRouteQuery: snapshotHostBackRouteQuery()
     }
@@ -1120,12 +1113,12 @@ watch(
               })
             }
           } else {
-            ElMessage.error('获取批次详情失败')
+            ElMessage.error(t('patches.cveImport.batchUnavailable'))
             backToList()
           }
         } catch (error) {
           console.error('加载批次详情失败:', error)
-          ElMessage.error('加载批次详情失败')
+          ElMessage.error(t('patches.cveImport.batchDetailFailed'))
           backToList()
         } finally {
           detailLoading.value = false
@@ -1168,6 +1161,11 @@ onMounted(() => {
 </script>
 
 <style scoped lang="scss">
+.batch-summary-count {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
 .toolbar-wrapper {
   display: flex;
   justify-content: space-between;

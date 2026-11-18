@@ -83,6 +83,7 @@
       "linuxYumManage": "Linux YUM management",
       "patchLibrary": "Patch repository",
       "cveList": "Vulnerability details",
+      "urgencyDashboard": "Urgency assessment",
       "linuxMachinePackageList": "Host packages",
       "rpmPackageList": "Package search",
       "middlewareCveList": "Middleware CVEs",

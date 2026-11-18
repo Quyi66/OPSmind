@@ -32,8 +32,7 @@ export function getViewTitle(view, router) {
       ? router.resolve(view.fullPath || view.path)
       : undefined
   const routeKey = current?.meta?.titleKey
-  // A former branch exposed this page. Translate its cached tab only; do not
-  // register or reactivate the removed feature.
+  // Older cached urgency tabs may lack the current route metadata.
   if (
     currentLocale.value === 'en-US' &&
     !routeKey &&

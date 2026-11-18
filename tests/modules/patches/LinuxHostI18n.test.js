@@ -123,6 +123,25 @@ describe('Linux host detail language changes', () => {
     })
   })
 
+  it.each([
+    ['urgencyList', '漏洞紧急程度查询', 'Vulnerability urgency lookup'],
+    ['cveImport', '漏洞比对详情', 'Vulnerability comparison details']
+  ])('localizes the return breadcrumb for %s without changing the return query', async (tab, zh, en) => {
+    const query = { activeViewTab: tab, listUrgency: '特急', batchId: 'raw-batch' }
+    Object.assign(api.route.query, {
+      fromLabel: zh,
+      fromRouteName: 'patches-urgencyDashboard',
+      fromRouteQuery: JSON.stringify(query)
+    })
+    const { vm } = await open(Host)
+    expect(vm.fromLabel).toBe(zh)
+    await setLocale('en-US', { persist: false })
+    await flushPromises()
+    expect(vm.fromLabel).toBe(en)
+    vm.handleBack()
+    expect(api.push).toHaveBeenCalledWith({ name: 'patches-urgencyDashboard', query })
+  })
+
   it('retains raw severity values and selected patch identities while rendering translated labels', async () => {
     const { vm, wrapper } = await open(Patches, { hostId: 'raw-host', hostKey: '192.0.2.20' })
     vm.selectedPatches = [vm.patchTableData[0]]
