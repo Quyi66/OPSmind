@@ -268,10 +268,11 @@ const detailPipelineItems = computed(() => isRejected.value
 )
 
 useActiveTaskListPolling({
-  records: () => (detailTask.value ? [detailTask.value] : []),
+  records: () => (detailTask.value ? [detailTask.value, ...detailPipelineItems.value] : []),
+  getStatus: record => record.status ?? record.state,
   refresh,
   enabled: () => props.modelValue && !loading.value,
-  activeStatuses: ['PENDING_APPROVAL', 'CREATED', 'PRE_CHECKING', 'INSTALLING', 'ROLLING_BACK', 'RESTARTING', 'VALIDATING']
+  activeStatuses: ['PENDING_APPROVAL', 'CREATED', 'PRE_CHECKING', 'INSTALLING', 'ROLLING_BACK', 'RESTARTING', 'VALIDATING', 'RUNNING']
 })
 
 function openExecuteResult(runId, jobTitle = '', titleKey = '') {

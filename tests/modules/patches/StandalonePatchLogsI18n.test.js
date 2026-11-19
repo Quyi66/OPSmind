@@ -32,6 +32,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())
+  vi.useRealTimers()
   await setLocale('zh-CN', { persist: false })
 })
 
@@ -109,6 +110,27 @@ describe('Standalone patch log language changes', () => {
     await setLocale('en-US', { persist: false })
     expect(vm.loadError).toBe(english)
     expect(api[request]).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes the open detail while an audit step is running even if the main task is between steps', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const task = { id: 'raw-task', status: 'PRE_CHECK_DONE', taskType: 'install' }
+    api.getAuditDetail.mockResolvedValueOnce({ data: {
+      task, steps: [{ step: 'INSTALL', status: 'RUNNING' }]
+    } }).mockResolvedValueOnce({ data: {
+      task: { ...task, status: 'INSTALL_DONE' }, steps: [{ step: 'INSTALL', status: 'SUCCESS' }]
+    } })
+    const { vm } = await open(Detail, { modelValue: true, task })
+    await vm.load()
+    vm.currentStep = 4
+    expect(vm.detailPipelineItems.find(item => item.key === 'execute').state).toBe('running')
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(api.getAuditDetail.mock.calls).toEqual([[task.id], [task.id]])
+    expect(vm.detailPipelineItems.find(item => item.key === 'execute').state).toBe('success')
+    expect(vm.currentStep).toBe(4)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.getAuditDetail).toHaveBeenCalledTimes(2)
   })
 
   it('updates the open pipeline result title without resetting the chosen step or fetching again', async () => {
