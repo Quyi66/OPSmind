@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed, h } from 'vue'
+import { computed, h, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -12,14 +12,14 @@ import Menu from '@/modules/shared/components/ModuleSideMenu.vue'
 
 vi.mock('@/core/auth', () => ({ authService: { hasPermission: () => true, getCurrentUser: () => ({ id: 'layout-user' }) } }))
 let wrapper, router, store
-async function open() {
+async function open(badgeCounts = ref({ 'patches::installManage': 3 })) {
   const pinia = createPinia()
   router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
   await router.push('/patches/machineScan')
   store = useMenuStore(pinia)
   wrapper = mount({ setup() {
     const groups = computed(() => getGroupMenuConfig('patch-testing', MENU_CONFIG))
-    return () => h(Menu, { menuGroups: groups.value, badgeCounts: { 'patches::installManage': 3 } })
+    return () => h(Menu, { menuGroups: groups.value, badgeCounts: badgeCounts.value })
   } }, { global: { plugins: [pinia, router], components: { ElMenu, ElMenuItem, ElSubMenu, ElIcon }, stubs: { transition: true } } })
   await flushPromises()
   return wrapper.findComponent(Menu)
@@ -74,5 +74,26 @@ describe('公共侧栏英文长标题与菜单状态', () => {
     expect(menu.classes()).not.toContain('is-collapsed')
     expect(menu.text()).toContain('软件与仓库')
     expect(router.currentRoute.value.path).toBe('/patches/machineScan')
+  })
+
+  it('三级入口及其上级菜单复用现有数字徽标，并汇总子项数量', async () => {
+    const badgeCounts = ref({})
+    const menu = await open(badgeCounts)
+    expect(menu.find('.menu-badge-pill').exists()).toBe(false)
+    badgeCounts.value = { 'patches::installManage::installTasks': 3 }
+    await flushPromises()
+    const item = menu.findAllComponents(ElMenuItem).find(
+      entry => entry.props('index') === 'patches::installManage::installTasks'
+    )
+    expect(item.get('.menu-badge-pill').text()).toBe('3')
+    expect(menu.findAll('.menu-badge-pill').map(badge => badge.text())).toEqual(['3', '3', '3'])
+
+    badgeCounts.value = { ...badgeCounts.value, 'patches::machineScan': 2 }
+    await flushPromises()
+    expect(menu.findAll('.menu-badge-pill').map(badge => badge.text())).toEqual(['5', '2', '3', '3'])
+
+    badgeCounts.value = {}
+    await flushPromises()
+    expect(menu.find('.menu-badge-pill').exists()).toBe(false)
   })
 })

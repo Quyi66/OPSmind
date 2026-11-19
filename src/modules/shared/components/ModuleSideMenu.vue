@@ -61,6 +61,13 @@
                 <template #title>
                   <el-icon v-if="item.icon"><i :class="item.icon" /></el-icon>
                   <span :class="isEnglish ? 'menu-label' : undefined">{{ item.label }}</span>
+                  <span
+                    v-if="getItemBadgeCount(item, `${group.code}::${item.key}`) > 0"
+                    class="menu-badge-pill"
+                    style="margin-left: 4px"
+                  >
+                    {{ getItemBadgeCount(item, `${group.code}::${item.key}`) }}
+                  </span>
                 </template>
                 <el-menu-item
                   v-for="sub in item.children"
@@ -70,6 +77,12 @@
                   <template #title>
                     <span v-if="isEnglish" class="menu-label">{{ sub.label }}</span>
                     <template v-else>{{ sub.label }}</template>
+                    <span
+                      v-if="badgeCounts[`${group.code}::${item.key}::${sub.key}`] > 0"
+                      class="menu-badge-pill"
+                    >
+                      {{ badgeCounts[`${group.code}::${item.key}::${sub.key}`] }}
+                    </span>
                   </template>
                 </el-menu-item>
               </el-sub-menu>
@@ -122,7 +135,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
 import { useMenuStore } from '@/stores/menu.js'
@@ -149,7 +162,7 @@ const props = defineProps({
     type: Array,
     default: () => []
   },
-  // badge 计数映射：key 为 "groupCode::itemKey"，值为待处理数量
+  // badge 计数映射：key 为菜单 index，值为待处理数量
   badgeCounts: {
     type: Object,
     default: () => ({})
@@ -290,8 +303,14 @@ function handleHomeClick() {
 function getGroupBadgeCount(group) {
   if (!group.children) return 0
   return group.children.reduce((sum, item) => {
-    return sum + (props.badgeCounts[`${group.code}::${item.key}`] || 0)
+    return sum + getItemBadgeCount(item, `${group.code}::${item.key}`)
   }, 0)
+}
+
+function getItemBadgeCount(item, index) {
+  return (item.children || []).reduce((sum, child) => {
+    return sum + getItemBadgeCount(child, `${index}::${child.key}`)
+  }, props.badgeCounts[index] || 0)
 }
 </script>
 

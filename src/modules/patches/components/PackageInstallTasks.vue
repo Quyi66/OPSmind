@@ -136,9 +136,11 @@ import PatchTaskFailedHostsDialog from './patch-task/dialogs/PatchTaskFailedHost
 import PatchChangeControlDialog from './change-control/PatchChangeControlDialog.vue'
 import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
 import { useSecopsMessages } from '../utils/secopsMessages'
+import { usePatchApprovalBadgeRefresh } from '../composables/usePatchApprovalBadge'
 
 const props = defineProps({ isAdmin: Boolean })
 useSecopsMessages()
+const refreshApprovalBadge = usePatchApprovalBadgeRefresh()
 defineEmits(['detail'])
 const status = ref('PENDING_APPROVAL')
 const statuses = [
@@ -220,6 +222,7 @@ async function submitReview() {
     ElMessage.error(error?.response?.data?.message || error?.response?.data?.error || error?.message || t('patches.linux.approvalFailed'))
   } finally {
     approving.value = false
+    refreshApprovalBadge()
   }
 }
 

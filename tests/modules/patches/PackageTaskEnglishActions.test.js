@@ -4,8 +4,11 @@ import { setLocale, t } from '@/core/i18n'
 import Tasks from '@/modules/patches/components/PackageInstallTasks.vue'
 import FailedHosts from '@/modules/patches/components/patch-task/dialogs/PatchTaskFailedHostsDialog.vue'
 
-const api = vi.hoisted(() => ({ listTasks: vi.fn(), approveTask: vi.fn() }))
+const api = vi.hoisted(() => ({ listTasks: vi.fn(), approveTask: vi.fn(), refreshApprovalBadge: vi.fn() }))
 vi.mock('@/modules/patches/api', () => ({ patchInstallApi: api }))
+vi.mock('@/modules/patches/composables/usePatchApprovalBadge', () => ({
+  usePatchApprovalBadgeRefresh: () => api.refreshApprovalBadge
+}))
 vi.mock('element-plus', () => ({
   ElMessage: { success: vi.fn(), error: vi.fn() }
 }))
@@ -134,6 +137,7 @@ describe('compact package task actions', () => {
       comment: '原审批备注',
       inspectionHostIds: ['asset-1', 'asset-2']
     })
+    expect(api.refreshApprovalBadge).toHaveBeenCalledTimes(1)
     await button(actions(1), 'Reject').trigger('click')
     expect(deviceSelector().exists()).toBe(false)
     await reviewDialog().get('textarea').setValue('驳回原因')
@@ -143,6 +147,7 @@ describe('compact package task actions', () => {
       approved: false,
       comment: '驳回原因'
     })
+    expect(api.refreshApprovalBadge).toHaveBeenCalledTimes(2)
   })
 
   it.each(['Linux', 'Windows'])('supports approving a %s task without preset hosts', async osType => {
