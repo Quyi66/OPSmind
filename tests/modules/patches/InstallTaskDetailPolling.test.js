@@ -92,6 +92,24 @@ it('仅向管理员显示待审批详情的操作，并限制过期申请的通�
   expect(findButton(reject)).toBeUndefined()
 })
 
+describe('任务详情重启策略', () => {
+  it.each([
+    [true, 'system', '系统重启', 'System restart'],
+    [true, 'service', '服务重启', 'Service restart'],
+    [false, 'none', '跳过重启', 'Skip restart'],
+    [undefined, undefined, '-', '-']
+  ])('按接口中的确认状态 %s 和动作 %s 显示策略', async (restartConfirmed, restartAction, zh, en) => {
+    Object.assign(task, { status: 'PENDING_APPROVAL', restartConfirmed, restartAction, restartType: 'system' })
+    mountDialog()
+    await flushPromises()
+
+    const policy = wrapper.get('.task-restart-policy')
+    expect(policy.text()).toBe(`重启策略 ${zh}`)
+    await setLocale('en-US', { persist: false })
+    expect(policy.text()).toBe(`Restart policy ${en}`)
+  })
+})
+
 describe('任务详情待更新软件包', () => {
   it.each([
     ['定时任务', {}],
@@ -345,10 +363,16 @@ describe('获批的普通安装申请', () => {
     await flushPromises()
     expect(wrapper.text()).toContain(t('patches.changeControl.plan'))
     expect(wrapper.text()).not.toContain(t('patches.linux.scheduledTimeLabel'))
+    const approvalLabels = ['approverLabel', 'approvalTimeLabel', 'approvalCommentLabel']
+      .map(key => t(`patches.linux.${key}`))
+    approvalLabels.forEach(label => expect(wrapper.text()).not.toContain(label))
 
-    task.status = 'CREATED'
-    task.approvedBy = 'admin'
+    Object.assign(task, {
+      status: 'CREATED', approvedBy: 'admin', approvedTime: '2026-10-28 10:00:02', approvalComment: '同意安装'
+    })
     await vi.advanceTimersByTimeAsync(5000)
+    approvalLabels.forEach(label => expect(wrapper.text()).toContain(label))
+    expect(wrapper.text()).toContain('同意安装')
     expect(wrapper.text()).toContain(t('patches.changeControl.awaitImplementation'))
     expect(wrapper.text()).not.toContain(t('patches.changeControl.actions.precheck'))
     expect(wrapper.text()).not.toContain(t('patches.changeControl.actions.skipPrecheck'))

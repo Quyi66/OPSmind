@@ -90,10 +90,13 @@ export const winPatchApi = {
 
   // 安装：复用 Linux 流程化向导 POST /api/vap/v2/patch/task/create，仅以 osType=windows 区分
   createInstallTask(payload = {}, options) {
+    const restartRequired = payload.reboot === true
     return patchInstallApi.createTask({
       osType: 'windows',
       hostIds: normalizeIdList(payload.hostIds),
       patchStatusIds: normalizeIdList(payload.patchStatusIds),
+      restartRequired,
+      restartAction: restartRequired ? 'system' : 'none',
       ...implementationPlan(payload)
     }, options)
   },

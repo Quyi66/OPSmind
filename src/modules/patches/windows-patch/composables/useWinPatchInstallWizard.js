@@ -660,7 +660,7 @@ export function useWinPatchInstallWizard({
     const response = await winPatchApi.createInstallTask({
       hostIds: selectedHostIds.value,
       patchStatusIds: selectedPatchStatusIds.value,
-      reboot: installOptions.value.reboot,
+      reboot: !skippedSteps.value.restart && installOptions.value.reboot,
       rescanAfter: installOptions.value.rescanAfter,
       ...planDraft.value
     })

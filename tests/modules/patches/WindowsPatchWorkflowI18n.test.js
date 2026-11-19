@@ -153,6 +153,20 @@ describe('Windows patch workflow language changes', () => {
     expect(api.skipTaskStep).not.toHaveBeenCalled()
   })
 
+  it('honors skipping the restart step after confirming a restart', async () => {
+    const task = { id: 'pending-task', taskType: 'INSTALL', status: 'PENDING_APPROVAL' }
+    api.createInstallTask.mockResolvedValue({ data: task })
+    api.getTaskDetail.mockResolvedValue({ data: { task, steps: [] } })
+    const state = wizard(useWinPatchInstallWizard)
+    state.updateInstallOptions({ reboot: true })
+    state.activeStep.value = WIN_PATCH_INSTALL_WIZARD_STEPS.findIndex(step => step.key === 'restart')
+    state.skipCurrentStep()
+
+    await state.startExecution()
+
+    expect(api.createInstallTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reboot: false }))
+  })
+
   it.each([
     ['INSTALL', useWinPatchInstallWizard, 'updateInstallOptions', 'createInstallTask'],
     ['ROLLBACK', useWinPatchRollbackWizard, 'updateRollbackOptions', 'createRollbackTask']

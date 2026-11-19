@@ -132,6 +132,34 @@ describe('Linux task wizard language changes', () => {
     expect(api.getPatchRebootOnHost).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['system', true, false, 'system'],
+    ['service', true, false, 'service'],
+    ['system', true, true, 'none'],
+    ['service', false, false, 'none'],
+    ['none', false, false, 'none']
+  ])('submits restart policy %s with confirmed=%s and skipped=%s', async (policy, confirmed, skipped, restartAction) => {
+    api.createTask.mockResolvedValueOnce({ data: { id: 'pending-task', status: 'PENDING_APPROVAL' } })
+    api.updateScript.mockResolvedValue({})
+    const { vm } = await open()
+    vm.confirmedHosts = [{ hostId: 'raw-host' }]
+    vm.installConfig.restartPolicy = policy
+    vm.restartConfirmText = confirmed ? vm.restartConfirmKeyword : ''
+    vm.isSkipped.restart = skipped
+    vm.planDraft.planStartTime = '2026-11-21 22:00:00'
+
+    await vm.executeStep()
+
+    expect(api.createTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      hostIds: ['raw-host'],
+      planStartTime: Date.parse('2026-11-21T22:00:00+08:00'),
+      restartRequired: restartAction !== 'none',
+      restartAction
+    }), expect.any(Object))
+    expect(api.createTask.mock.lastCall[0]).not.toHaveProperty('restartConfirmed')
+    expect(api.confirmRestart).not.toHaveBeenCalled()
+  })
+
   it('translates cached restart advice without querying again or changing the selected host and patch', async () => {
     const { vm } = await open(Wizard, { patchesToInstall: [{ patch_id: 'raw-patch' }] })
     vm.confirmedHosts = [{ hostId: 'host-id', hostKey: '192.0.2.4', hostname: '后端主机名' }]

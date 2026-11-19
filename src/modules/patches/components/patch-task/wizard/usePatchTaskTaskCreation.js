@@ -2,6 +2,7 @@ import { t } from '@/core/i18n'
 import { patchInstallApi } from '../../../api'
 import { createPatchTaskError } from '../../../utils/patchTaskFeedback'
 import { implementationPlan, isChangeControlCancelled } from '../../../utils/changeControl'
+import { normalizeRestartType } from './patchTaskWizardUtils'
 
 function getPatchStatusIds(patches) {
   return patches.flatMap(patch => {
@@ -46,6 +47,8 @@ export function usePatchTaskTaskCreation({
   createdTaskId,
   taskDetailData,
   installConfig,
+  isSkipped,
+  restartConfirmationValid,
   backendRestartReason,
   resolveApiErrorMessage
 }) {
@@ -61,6 +64,9 @@ export function usePatchTaskTaskCreation({
     try {
       const requestPayload = buildTaskRequestPayload()
       const plan = implementationPlan(planDraft?.value)
+      const restartAction = !isSkipped.restart && restartConfirmationValid.value
+        ? normalizeRestartType(installConfig.restartPolicy)
+        : 'none'
       const options = { isCurrent }
       const res = isRollbackTask.value
         ? await patchInstallApi.createRollbackTask({
@@ -84,6 +90,8 @@ export function usePatchTaskTaskCreation({
             : await patchInstallApi.createTask({
                 ...requestPayload,
                 osType: 'linux',
+                restartRequired: restartAction !== 'none',
+                restartAction,
                 ...plan
               }, options)
 

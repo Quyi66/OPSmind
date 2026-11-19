@@ -709,6 +709,8 @@ const { createExecutionTask } = usePatchTaskTaskCreation({
   createdTaskId,
   taskDetailData,
   installConfig,
+  isSkipped,
+  restartConfirmationValid,
   backendRestartReason,
   resolveApiErrorMessage
 })

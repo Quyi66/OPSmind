@@ -40,6 +40,17 @@ describe('Windows patch API', () => {
     expect(apiMocks.get).toHaveBeenCalledWith('/secops/api/secops/win-patch/hosts?page=0&size=20')
   })
 
+  it.each([[true, 'system'], [false, 'none']])('sends the restart selection when reboot is %s', async (reboot, restartAction) => {
+    apiMocks.post.mockResolvedValueOnce({ data: { decision: 'PASS' } })
+      .mockResolvedValueOnce({ data: { id: 'pending-task', status: 'PENDING_APPROVAL' } })
+
+    await winPatchApi.createInstallTask({ hostIds: ['host'], patchStatusIds: ['patch'], reboot })
+
+    expect(apiMocks.post).toHaveBeenLastCalledWith('/secops/api/secops/v2/patch/task/create', {
+      osType: 'windows', hostIds: ['host'], patchStatusIds: ['patch'], restartRequired: reboot, restartAction
+    })
+  })
+
   it('loads task detail without calling deprecated /win-patch/tasks/{id} endpoint', async () => {
     apiMocks.get.mockImplementation(url => {
       if (url.includes('/secops/v2/patch/task/task-123/audit/detail')) {

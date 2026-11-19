@@ -99,6 +99,9 @@
             <strong>{{ t('patches.changeControl.plan') }}</strong>
             {{ formatDateTime(taskDetail.planStartTime) }} – {{ formatDateTime(taskDetail.planEndTime) }}
           </div>
+          <div class="task-restart-policy">
+            <strong>{{ t('patches.linux.restartPolicy') }}</strong> {{ restartPolicyLabel }}
+          </div>
           <div v-if="taskDetail.applyReason" class="task-summary__full">
             <strong>{{ t('patches.changeControl.reason') }}</strong> {{ taskDetail.applyReason }}
           </div>
@@ -111,18 +114,20 @@
             <span v-if="taskDetail.nonWindowConfirmedBy"> {{ taskDetail.nonWindowConfirmedBy }}
               {{ formatDateTime(taskDetail.nonWindowConfirmedTime) }}</span>
           </div>
-          <div>
-            <strong>{{ t('patches.linux.approverLabel') }}</strong>
-            {{ taskDetail.approvedBy || '-' }}
-          </div>
-          <div>
-            <strong>{{ t('patches.linux.approvalTimeLabel') }}</strong>
-            {{ formatDateTime(taskDetail.approvedTime) }}
-          </div>
-          <div class="task-summary__full">
-            <strong>{{ t('patches.linux.approvalCommentLabel') }}</strong>
-            {{ taskDetail.approvalComment || '-' }}
-          </div>
+          <template v-if="hasApprovalDetails">
+            <div>
+              <strong>{{ t('patches.linux.approverLabel') }}</strong>
+              {{ taskDetail.approvedBy || '-' }}
+            </div>
+            <div>
+              <strong>{{ t('patches.linux.approvalTimeLabel') }}</strong>
+              {{ formatDateTime(taskDetail.approvedTime) }}
+            </div>
+            <div class="task-summary__full">
+              <strong>{{ t('patches.linux.approvalCommentLabel') }}</strong>
+              {{ taskDetail.approvalComment || '-' }}
+            </div>
+          </template>
           <div class="task-summary__full task-package-upgrades">
             <strong>{{ t('patches.linux.packagesToUpdate') }}</strong>
             <PatchTaskPackageList :items="packagesToUpdate" empty-text="-" />
@@ -301,6 +306,14 @@ let requestId = 0
 let actionContext = 0
 useSecopsMessages()
 
+const restartPolicyLabel = computed(() => {
+  const { restartConfirmed, restartAction } = taskDetail.value || {}
+  if (restartConfirmed === false && restartAction === 'none') return t('patches.changeControl.actions.skipRestart')
+  if (restartConfirmed === true && restartAction === 'system') return t('patches.linux.systemRestart')
+  if (restartConfirmed === true && restartAction === 'service') return t('patches.linux.serviceRestart')
+  return '-'
+})
+
 const packagesToUpdate = computed(() => {
   const task = taskDetail.value
   if (String(task?.taskType || '').toLowerCase() === 'pkg_update') {
@@ -313,6 +326,11 @@ const packagesToUpdate = computed(() => {
   return upgrades.map(upgrade => upgrade?.text).filter(text => typeof text === 'string' && text.trim())
 })
 
+const hasApprovalDetails = computed(() => {
+  const task = taskDetail.value
+  return Boolean(task && task.status !== 'PENDING_APPROVAL' &&
+    (task.approvedBy || task.approvedTime || task.approvalComment))
+})
 const canReview = computed(() => props.isAdmin && props.visible && !loadError.value &&
   taskDetail.value?.status === 'PENDING_APPROVAL')
 const canInspect = computed(() => canInspectPatchTask(taskDetail.value))
