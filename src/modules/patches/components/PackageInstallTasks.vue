@@ -27,7 +27,7 @@
         <template #default="{ row }">{{ formatTaskType(row.taskType) }}</template>
       </el-table-column>
       <el-table-column :label="t('patches.linux.package')" min-width="220" show-overflow-tooltip>
-        <template #default="{ row }">{{ formatJsonArray(row.packages) || '-' }}</template>
+        <template #default="{ row }">{{ formatApplicationPackages(row) }}</template>
       </el-table-column>
       <el-table-column :label="t('execution.ui.targetHost')" min-width="180" show-overflow-tooltip>
         <template #default="{ row }">{{ formatJsonArray(row.hostIds) || '-' }}</template>
@@ -38,15 +38,28 @@
       <el-table-column :label="t('patches.changeControl.plan')" min-width="205" show-overflow-tooltip>
         <template #default="{ row }">
           <div v-if="row.planStartTime || row.planEndTime">{{ formatDateTime(row.planStartTime) }} – {{ formatDateTime(row.planEndTime) }}</div>
+          <div v-if="canReview(row) && isImmediateInstallApplication(row)">
+            <el-tag class="patch-immediate-approval-tag" size="small" type="warning" effect="light">
+              {{ t('patches.changeControl.runsOnApproval') }}
+            </el-tag>
+          </div>
           <div v-if="row.applyReason">{{ row.applyReason }}</div>
-          <el-tag v-if="row.nonWindowConfirmed" size="small" type="warning" effect="plain">
+          <el-tag v-if="row.nonWindowConfirmed" size="small" type="info" effect="plain">
             {{ t('patches.changeControl.nonWindow') }}
           </el-tag>
         </template>
       </el-table-column>
       <el-table-column :label="t('common.status')" width="140">
         <template #default="{ row }">
-          <el-tag :type="getTaskStatusTagType(row.status)" :style="getTaskStatusTagStyle(row.status)" size="small" effect="light" round>{{ row.status === 'CREATED' && row.scheduledTime ? t('patches.linux.waitingScheduledExecution') : formatTaskStatus(row.status) }}</el-tag>
+          <el-tag
+            :type="row.status === 'PENDING_APPROVAL' ? 'info' : getTaskStatusTagType(row.status)"
+            :style="getTaskStatusTagStyle(row.status)"
+            size="small"
+            effect="light"
+            round
+          >
+            {{ row.status === 'CREATED' && row.scheduledTime ? t('patches.linux.waitingScheduledExecution') : formatTaskStatus(row.status) }}
+          </el-tag>
         </template>
       </el-table-column>
       <el-table-column prop="errorMessage" :label="t('patches.linux.errorReason')" min-width="160" show-overflow-tooltip />
@@ -100,6 +113,14 @@
         <strong>{{ t('patches.changeControl.plan') }}</strong>
         {{ formatDateTime(review.task.planStartTime) }} – {{ formatDateTime(review.task.planEndTime) }}
       </p>
+      <el-alert
+        v-if="review.approved && isImmediateInstallApplication(review.task)"
+        class="patch-approval-context patch-immediate-approval-warning"
+        :title="t('patches.changeControl.immediateApprovalWarning')"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
       <p v-if="canPresetInspection && review.task.applyReason" class="patch-approval-context">
         {{ review.task.applyReason }}
       </p>
@@ -130,8 +151,22 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh, Setting } from '@element-plus/icons-vue'
 import { patchInstallApi } from '../api'
-import { formatDateTime, formatJsonArray, formatTaskStatus, formatTaskType, getTaskStatusTagType, getTaskStatusTagStyle } from '../utils/patchProcessLogs'
-import { canViewPatchTaskFailedHosts, isApprovalExpired, isFutureSchedule, isPackageInstallFinished } from '../utils/patchInstallSchedule'
+import {
+  formatDateTime,
+  formatJsonArray,
+  formatTaskStatus,
+  formatTaskType,
+  getTaskStatusTagStyle,
+  getTaskStatusTagType,
+  toDisplayArray
+} from '../utils/patchProcessLogs'
+import {
+  canViewPatchTaskFailedHosts,
+  isApprovalExpired,
+  isFutureSchedule,
+  isImmediateInstallApplication,
+  isPackageInstallFinished
+} from '../utils/patchInstallSchedule'
 import PatchTaskFailedHostsDialog from './patch-task/dialogs/PatchTaskFailedHostsDialog.vue'
 import PatchChangeControlDialog from './change-control/PatchChangeControlDialog.vue'
 import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
@@ -141,7 +176,7 @@ import { usePatchApprovalBadgeRefresh } from '../composables/usePatchApprovalBad
 const props = defineProps({ isAdmin: Boolean })
 useSecopsMessages()
 const refreshApprovalBadge = usePatchApprovalBadgeRefresh()
-defineEmits(['detail'])
+const emit = defineEmits(['detail', 'reviewed'])
 const status = ref('PENDING_APPROVAL')
 const statuses = [
   { value: 'PENDING_APPROVAL', get label() { return t('patches.linux.pendingApproval') } },
@@ -170,6 +205,17 @@ const failedHostsVisible = ref(false)
 const failedHostsTaskId = ref('')
 let requestId = 0
 let timer
+
+function formatApplicationPackages(task) {
+  const packages = toDisplayArray(task.packages)
+  if (packages.length) return packages.join(', ')
+  if (!Array.isArray(task.packageUpgrades)) return '-'
+
+  return task.packageUpgrades
+    .map(upgrade => upgrade?.targetPkg)
+    .filter(pkg => typeof pkg === 'string' && pkg.trim())
+    .join(', ') || '-'
+}
 
 function canReview(task) {
   return props.isAdmin && task.status === 'PENDING_APPROVAL'
@@ -217,6 +263,7 @@ async function submitReview() {
     })
     ElMessage.success(approved ? t('patches.linux.approvalSucceeded') : t('patches.linux.installRejected'))
     reviewVisible.value = false
+    emit('reviewed', task.id)
     await load()
   } catch (error) {
     ElMessage.error(error?.response?.data?.message || error?.response?.data?.error || error?.message || t('patches.linux.approvalFailed'))
@@ -225,6 +272,8 @@ async function submitReview() {
     refreshApprovalBadge()
   }
 }
+
+defineExpose({ openReview })
 
 onMounted(() => {
   load()

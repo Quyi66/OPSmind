@@ -222,7 +222,12 @@
 
       <!-- Step 5/6: 执行汇总 -->
       <div v-show="currentStepKey === 'execute'" class="task-step-content">
-        <PatchImplementationPlan v-if="!createdTaskId" v-model="planDraft" :disabled="executionSubmitting" />
+        <PatchImplementationPlan
+          v-if="!createdTaskId"
+          v-model="planDraft"
+          :disabled="executionSubmitting"
+          :show-immediate-approval-hint="!isRollbackTask && user?.login !== 'admin'"
+        />
         <el-alert v-if="taskDetailData?.status === 'PENDING_APPROVAL'"
           :title="t('patches.linux.awaitApprovalHint')" :closable="false" type="info" />
         <div class="task-step-editor">

@@ -8,7 +8,7 @@
 
     <!-- 一键分批安装 Tab -->
     <template v-if="activeTab === 'install'">
-      <div class="package-install-layout" :class="{ 'is-english': currentLocale === 'en-US' }" style="display: flex; gap: 20px; height: calc(100vh - 180px); overflow: hidden;">
+      <div style="display: flex; gap: 20px; height: calc(100vh - 180px); overflow: hidden;">
         <!-- 左侧配置区 -->
         <div class="package-install-config" style="display: flex; flex-direction: column; gap: 16px; background: var(--el-bg-color); border: 1px solid var(--el-border-color-light); border-radius: 8px; padding: 20px; min-width: 0;">
           <h3 class="m-0 mb-3" style="font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px;">
@@ -610,21 +610,11 @@ onMounted(() => {
 
 <style scoped lang="scss">
 .package-install-config {
-  flex: 2;
+  flex: 11;
 }
 
 .package-install-targets {
-  flex: 3;
-}
-
-.package-install-layout.is-english {
-  .package-install-config {
-    flex: 11;
-  }
-
-  .package-install-targets {
-    flex: 9;
-  }
+  flex: 9;
 }
 
 .package-host-selector {

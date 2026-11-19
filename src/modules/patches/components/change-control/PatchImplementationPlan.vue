@@ -3,6 +3,9 @@
     <header class="implementation-plan__header">
       <h3 :id="`${id}-title`">{{ t('patches.changeControl.plan') }}</h3>
       <p>{{ t('patches.changeControl.serverTime') }}</p>
+      <p v-if="showImmediateApprovalHint && !scheduled" class="implementation-plan__approval-hint">
+        {{ t('patches.changeControl.immediateApprovalPlanHint') }}
+      </p>
     </header>
     <div class="implementation-plan__dates">
       <div v-if="!scheduled" class="implementation-plan__field">
@@ -47,7 +50,7 @@ import { t } from '@/core/i18n'
 
 const id = useId()
 const model = defineModel({ type: Object, required: true })
-defineProps({ scheduled: Boolean, disabled: Boolean })
+defineProps({ scheduled: Boolean, disabled: Boolean, showImmediateApprovalHint: Boolean })
 </script>
 
 <style scoped>
@@ -78,6 +81,16 @@ defineProps({ scheduled: Boolean, disabled: Boolean })
   margin: 0;
   color: var(--el-text-color-secondary);
   font-size: 13px;
+}
+
+.implementation-plan__header .implementation-plan__approval-hint {
+  justify-self: start;
+  margin-block-start: 2px;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--el-color-warning);
+  border-radius: 4px;
+  background: var(--el-color-warning-light-9);
+  color: var(--el-text-color-regular);
 }
 
 .implementation-plan__dates {

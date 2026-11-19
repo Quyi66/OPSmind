@@ -123,9 +123,9 @@
             <strong>{{ t('patches.linux.approvalCommentLabel') }}</strong>
             {{ taskDetail.approvalComment || '-' }}
           </div>
-          <div class="task-summary__full">
-            <strong>{{ t('patches.linux.packagesLabel') }}</strong>
-            {{ formatJsonArray(taskDetail.packages) || '-' }}
+          <div class="task-summary__full task-package-upgrades">
+            <strong>{{ t('patches.linux.packagesToUpdate') }}</strong>
+            <PatchTaskPackageList :items="packagesToUpdate" empty-text="-" />
           </div>
           <div class="task-summary__full">
             <strong>{{ t('patches.linux.targetHostsLabel') }}</strong>
@@ -212,7 +212,15 @@
       </template>
     </div>
 
-    <template v-if="canHandlePreCheckFailure || manualActions.length || canInspect" #footer>
+    <template v-if="canReview || canHandlePreCheckFailure || manualActions.length || canInspect" #footer>
+      <template v-if="canReview">
+        <el-button type="danger" plain :disabled="requestPending" @click="requestReview(false)">
+          {{ t('patches.linux.reject') }}
+        </el-button>
+        <el-button type="success" :disabled="requestPending || isApprovalExpired(taskDetail)" @click="requestReview(true)">
+          {{ t('automation.workbench.approve') }}
+        </el-button>
+      </template>
       <el-button v-if="canInspect" @click="inspectionVisible = true">{{ t('patches.changeControl.inspection') }}</el-button>
       <el-button v-for="action in manualActions" :key="action" :loading="actionLoading" :disabled="requestPending"
         @click="runManualStep(action)">{{ t(`patches.changeControl.actions.${action}`) }}</el-button>
@@ -245,6 +253,7 @@ import { Loading } from '@element-plus/icons-vue'
 import ExecuteResultDialog from '@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue'
 import { patchInstallApi } from '../api'
 import TaskInspectionDialog from './change-control/TaskInspectionDialog.vue'
+import PatchTaskPackageList from './patch-task/PatchTaskPackageList.vue'
 import { apiErrorText, isChangeControlCancelled, requestConfirmationPhrase } from '../utils/changeControl'
 import { secopsText, useSecopsMessages } from '../utils/secopsMessages'
 import {
@@ -257,8 +266,10 @@ import {
 } from '../utils/patchProcessLogs'
 import {
   canInspectPatchTask,
+  isApprovalExpired,
   isApprovedInstallApplication,
   isFutureSchedule,
+  isImmediateInstallApplication,
   isPackageInstallFinished,
   isTaskExecutionBlocked
 } from '../utils/patchInstallSchedule'
@@ -271,7 +282,7 @@ const props = defineProps({
     default: ''
   }
 })
-const emit = defineEmits(['update:visible'])
+const emit = defineEmits(['update:visible', 'review'])
 
 const dialogVisible = computed({
   get: () => props.visible,
@@ -290,6 +301,20 @@ let requestId = 0
 let actionContext = 0
 useSecopsMessages()
 
+const packagesToUpdate = computed(() => {
+  const task = taskDetail.value
+  if (String(task?.taskType || '').toLowerCase() === 'pkg_update') {
+    return toDisplayArray(task.packages)
+  }
+
+  const upgrades = task?.packageUpgrades
+  if (!Array.isArray(upgrades)) return []
+
+  return upgrades.map(upgrade => upgrade?.text).filter(text => typeof text === 'string' && text.trim())
+})
+
+const canReview = computed(() => props.isAdmin && props.visible && !loadError.value &&
+  taskDetail.value?.status === 'PENDING_APPROVAL')
 const canInspect = computed(() => canInspectPatchTask(taskDetail.value))
 const isRollback = computed(() => String(taskDetail.value?.taskType || '').toLowerCase() === 'rollback')
 const isAutomaticApplication = computed(() => isApprovedInstallApplication(taskDetail.value))
@@ -394,7 +419,11 @@ const statusDescription = computed(() => {
   const status = taskDetail.value?.status
   if (status === 'PENDING_APPROVAL') return t('patches.linux.awaitApprovalHint')
   if (status === 'CREATED') {
-    if (isAutomaticApplication.value) return t('patches.changeControl.awaitImplementation')
+    if (isAutomaticApplication.value) {
+      return isImmediateInstallApplication(taskDetail.value)
+        ? t('patches.changeControl.approvedImmediateExecution')
+        : t('patches.changeControl.awaitImplementation')
+    }
     if (taskDetail.value.scheduledTime) return t('patches.linux.awaitScheduleHint')
     return t('patches.changeControl.ready')
   }
@@ -493,6 +522,11 @@ async function loadTask({ silent = false } = {}) {
 
 async function retryLoadTask() {
   if (await loadTask() && !isPackageInstallFinished(taskDetail.value?.status)) startPolling()
+}
+
+function requestReview(approved) {
+  if (!canReview.value || requestPending.value || (approved && isApprovalExpired(taskDetail.value))) return
+  emit('review', { ...taskDetail.value, id: props.taskId }, approved)
 }
 
 function startPolling() {
@@ -624,6 +658,17 @@ onUnmounted(() => {
 }
 .task-summary__full {
   grid-column: 1 / -1;
+}
+.task-package-upgrades {
+  min-width: 0;
+}
+.task-package-upgrades strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.task-package-upgrades :deep(.patch-task-package-list__item) {
+  color: inherit;
+  font: inherit;
 }
 .task-error {
   color: var(--el-color-danger);

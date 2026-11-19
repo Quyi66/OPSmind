@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { t } from '@/core/i18n'
+import { setLocale, t } from '@/core/i18n'
 import InstallTaskDetailDialog from '@/modules/patches/components/InstallTaskDetailDialog.vue'
 
 const api = vi.hoisted(() => ({
@@ -19,10 +19,11 @@ vi.mock('@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue
 let wrapper
 let task
 
-function mountDialog() {
+function mountDialog(isAdmin = false) {
   wrapper = shallowMount(InstallTaskDetailDialog, {
     props: {
       visible: true,
+      isAdmin,
       taskId: task.id,
       'onUpdate:visible': visible => wrapper.setProps({ visible })
     },
@@ -41,7 +42,8 @@ function mountDialog() {
         'el-tag': { template: '<span><slot /></span>' },
         'el-icon': true,
         'el-collapse': true,
-        'el-collapse-item': true
+        'el-collapse-item': true,
+        PatchTaskPackageList: false
       },
       directives: { loading() {} }
     }
@@ -61,11 +63,97 @@ beforeEach(() => {
   api.getTask.mockImplementation(async () => ({ data: { ...task } }))
 })
 
-afterEach(() => {
+afterEach(async () => {
   wrapper?.unmount()
   wrapper = null
   vi.restoreAllMocks()
   vi.useRealTimers()
+  await setLocale('zh-CN', { persist: false })
+})
+
+it('仅向管理员显示待审批详情的操作，并限制过期申请的通过操作', async () => {
+  task = {
+    id: 'pending-application',
+    taskType: 'install',
+    status: 'PENDING_APPROVAL',
+    planEndTime: '2026-10-27 22:00:00'
+  }
+  mountDialog(true)
+  await flushPromises()
+
+  const findButton = key => wrapper.findAll('button').find(button => button.text() === t(key))
+  const approve = 'automation.workbench.approve'
+  const reject = 'patches.linux.reject'
+  expect(findButton(approve).attributes('disabled')).toBeDefined()
+  expect(findButton(reject).attributes('disabled')).toBeUndefined()
+
+  await wrapper.setProps({ isAdmin: false })
+  expect(findButton(approve)).toBeUndefined()
+  expect(findButton(reject)).toBeUndefined()
+})
+
+describe('任务详情待更新软件包', () => {
+  it.each([
+    ['定时任务', {}],
+    ['实施计划', { status: 'PENDING_APPROVAL', scheduledTime: null, planStartTime: '2026-10-29 22:00:00' }]
+  ])('%s逐条显示接口提供的升级说明，切换语言只更新字段名称', async (_, overrides) => {
+    const upgradeTexts = ['kernel-modules-4.18.rpm → kernel-modules-4.19', 'kernel-core-4.18.rpm → kernel-core-4.19']
+    Object.assign(task, overrides, {
+      taskType: 'install',
+      packages: ['原始软件包参数'],
+      packageUpgrades: [
+        { hostId: 'internal-host-1', text: upgradeTexts[0] },
+        { hostId: 'internal-host-1', text: upgradeTexts[1] },
+        { hostId: 'internal-host-2', text: upgradeTexts[0] },
+        { pkgName: 'missing-text' }
+      ]
+    })
+    mountDialog()
+    await flushPromises()
+
+    const section = wrapper.get('.task-package-upgrades')
+    const renderedUpgrades = () => section.findAll('.patch-task-package-list__item').map(row => row.text())
+    expect(section.get('strong').text()).toBe('待更新软件包')
+    expect(renderedUpgrades()).toEqual([...upgradeTexts, upgradeTexts[0]])
+    expect(section.text()).not.toContain('internal-host')
+    expect(section.text()).not.toContain('原始软件包参数')
+
+    await setLocale('en-US', { persist: false })
+    expect(section.get('strong').text()).toBe('Packages to update')
+    expect(renderedUpgrades()).toEqual([...upgradeTexts, upgradeTexts[0]])
+  })
+
+  it.each([
+    ['定时任务', String.raw`["kernel-core\u003d\u003d4.19.90-89.45.v2401.ky10", "kernel-modules"]`, {}],
+    ['实施计划', ['kernel-core==4.19.90-89.45.v2401.ky10', 'kernel-modules'], {
+      status: 'PENDING_APPROVAL', scheduledTime: null, planStartTime: '2026-10-29 22:00:00'
+    }]
+  ])('软件包更新%s按接口顺序显示软件包和版本', async (_, packages, overrides) => {
+    Object.assign(task, overrides, {
+      taskType: 'pkg_update',
+      packages,
+      packageUpgrades: [{ text: 'kernel-core-old → kernel-core-new' }]
+    })
+    mountDialog()
+    await flushPromises()
+
+    const section = wrapper.get('.task-package-upgrades')
+    expect(section.findAll('.patch-task-package-list__item').map(row => row.text())).toEqual([
+      'kernel-core==4.19.90-89.45.v2401.ky10', 'kernel-modules'
+    ])
+  })
+
+  it.each([
+    ['字段缺失', undefined],
+    ['空数组', []]
+  ])('升级说明%s时显示占位符', async (_, packageUpgrades) => {
+    Object.assign(task, { packages: ['legacy-package'], packageUpgrades })
+    mountDialog()
+    await flushPromises()
+    const section = wrapper.get('.task-package-upgrades')
+    expect(section.get('.patch-task-package-list__empty').text()).toBe('-')
+    expect(section.text()).not.toContain('legacy-package')
+  })
 })
 
 describe('任务详情预检查操作的上下文保护', () => {
@@ -234,6 +322,17 @@ describe('定时安装详情轮询', () => {
 })
 
 describe('获批的普通安装申请', () => {
+  it('起止时间都为空时，审批通过后提示立即执行', async () => {
+    task = { id: 'immediate-application', taskType: 'install', status: 'CREATED', approvedBy: 'admin' }
+    mountDialog()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(t('patches.changeControl.approvedImmediateExecution'))
+    expect(wrapper.text()).not.toContain(t('patches.changeControl.awaitImplementation'))
+    expect(wrapper.text()).not.toContain(t('patches.changeControl.actions.precheck'))
+    expect(api.executePreCheck).not.toHaveBeenCalled()
+  })
+
   it('从待审批轮询至等待实施、预检查完成和正在安装，只读取后端状态', async () => {
     task = {
       id: 'install-application',

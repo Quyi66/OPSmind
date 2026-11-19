@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { ref } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { setLocale, t } from '@/core/i18n'
 import Tasks from '@/modules/patches/components/PackageInstallTasks.vue'
+import PatchImplementationPlan from '@/modules/patches/components/change-control/PatchImplementationPlan.vue'
 import FailedHosts from '@/modules/patches/components/patch-task/dialogs/PatchTaskFailedHostsDialog.vue'
+import InstallTasksPage from '@/modules/patches/views/InstallTasksPage.vue'
 
-const api = vi.hoisted(() => ({ listTasks: vi.fn(), approveTask: vi.fn(), refreshApprovalBadge: vi.fn() }))
+const api = vi.hoisted(() => ({ listTasks: vi.fn(), getTask: vi.fn(), approveTask: vi.fn(), refreshApprovalBadge: vi.fn() }))
 vi.mock('@/modules/patches/api', () => ({ patchInstallApi: api }))
+vi.mock('@/core/auth', async importOriginal => ({
+  ...await importOriginal(),
+  useAuth: () => ({ user: ref({ login: 'admin' }) })
+}))
 vi.mock('@/modules/patches/composables/usePatchApprovalBadge', () => ({
   usePatchApprovalBadgeRefresh: () => api.refreshApprovalBadge
 }))
@@ -40,10 +48,11 @@ const button = (root, text) => root.findAll('button').find(item => item.text() =
 const actionWidth = () => wrapper.get(`section[aria-label="${t('common.actions')}"]`).attributes('data-width')
 const reviewDialog = () => wrapper.get('.patch-approval-dialog')
 const deviceSelector = () => wrapper.findComponent({ name: 'AcmDeviceSelector' })
-async function open(isAdmin = true) {
-  wrapper = mount(Tasks, {
-    props: { isAdmin },
+async function open(isAdmin = true, router) {
+  wrapper = mount(router ? InstallTasksPage : Tasks, {
+    props: router ? {} : { isAdmin },
     global: {
+      plugins: router ? [router] : [],
       stubs: {
         'el-table': {
           props: ['data'],
@@ -60,8 +69,8 @@ async function open(isAdmin = true) {
         },
         'el-button': Button,
         'el-dialog': {
-          props: ['modelValue'],
-          template: '<section v-if="modelValue"><slot /><slot name="footer" /></section>'
+          props: ['modelValue', 'title'],
+          template: '<section v-if="modelValue" :aria-label="title"><slot /><slot name="footer" /></section>'
         },
         'el-form': Slot,
         'el-form-item': Slot,
@@ -71,10 +80,13 @@ async function open(isAdmin = true) {
           template: '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
         },
         'el-tag': Slot,
+        'el-alert': { props: ['title'], template: '<aside>{{ title }}</aside>' },
         'el-select': true,
         'el-option': true,
         'el-pagination': true,
-        'el-icon': true
+        'el-icon': true,
+        'el-collapse': true,
+        ExecuteResultDialog: true
       },
       directives: { loading() {} }
     }
@@ -93,6 +105,35 @@ afterEach(async () => {
 })
 
 describe('compact package task actions', () => {
+  it('marks only pending ordinary requests with neither planned time and warns before approving them', async () => {
+    const immediate = { ...rows[0], id: 'immediate', scheduledTime: null }
+    api.listTasks.mockResolvedValue({ data: { content: [
+      immediate,
+      rows[0],
+      { ...immediate, id: 'planned-start', planStartTime: '2099-01-01 22:00:00' },
+      { ...immediate, id: 'planned-end', planEndTime: '2099-01-01 23:00:00' },
+      { ...immediate, id: 'rollback', taskType: 'rollback' },
+      { ...immediate, id: 'created', status: 'CREATED' }
+    ] } })
+    await open()
+
+    const tags = () => wrapper.findAll('.patch-immediate-approval-tag').map(tag => tag.text())
+    expect(tags()).toEqual(['Runs immediately on approval'])
+    await setLocale('zh-CN', { persist: false })
+    expect(tags()).toEqual(['审批通过后立即执行'])
+
+    const warning = () => reviewDialog().find('.patch-immediate-approval-warning')
+    await button(actions(0), t('automation.workbench.approve')).trigger('click')
+    expect(warning().text()).toBe(t('patches.changeControl.immediateApprovalWarning'))
+    await button(reviewDialog(), t('common.cancel')).trigger('click')
+    await button(actions(0), t('patches.linux.reject')).trigger('click')
+    expect(warning().exists()).toBe(false)
+    await button(reviewDialog(), t('common.cancel')).trigger('click')
+    await button(actions(1), t('automation.workbench.approve')).trigger('click')
+    expect(warning().exists()).toBe(false)
+    expect(api.approveTask).not.toHaveBeenCalled()
+  })
+
   it('shows the implementation plan for an ordinary application and approves it with the existing payload', async () => {
     api.listTasks.mockResolvedValue({ data: { content: [{
       ...rows[0],
@@ -168,7 +209,9 @@ describe('compact package task actions', () => {
   })
 
   it('shows only details to a non-admin viewing pending applications in either language', async () => {
+    api.listTasks.mockResolvedValue({ data: { content: [{ ...rows[0], scheduledTime: null }] } })
     await open(false)
+    expect(wrapper.find('.patch-immediate-approval-tag').exists()).toBe(false)
     expect(button(actions(0), 'Approve')).toBeUndefined()
     expect(button(actions(0), 'Reject')).toBeUndefined()
     expect(button(actions(0), 'More')).toBeUndefined()
@@ -205,4 +248,94 @@ describe('compact package task actions', () => {
       taskId: 'PRE_CHECK_DONE'
     })
   })
+})
+
+describe('approval from installation request details', () => {
+  const task = { ...rows[0], scheduledTime: null }
+  const detailSelector = () => `section[aria-label="${t('patches.changeControl.applicationDetail')}"]`
+
+  async function openDetail() {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', component: InstallTasksPage }]
+    })
+    await router.push({ path: '/', query: { taskId: task.id, view: 'pending' } })
+    api.getTask.mockResolvedValue({ data: task })
+    await open(true, router)
+    return router
+  }
+
+  it.each([
+    [true, 'automation.workbench.approve', 'patches.linux.confirmApprove'],
+    [false, 'patches.linux.reject', 'patches.linux.confirmReject']
+  ])('reuses confirmation and closes the details after a successful review when approved is %s', async (approved, action, confirm) => {
+    const router = await openDetail()
+    const detail = wrapper.get(detailSelector())
+    await button(detail, t(action)).trigger('click')
+    expect(deviceSelector().exists()).toBe(approved)
+    expect(reviewDialog().find('.patch-immediate-approval-warning').exists()).toBe(approved)
+    await button(reviewDialog(), t('common.cancel')).trigger('click')
+    expect(wrapper.find('.patch-approval-dialog').exists()).toBe(false)
+    expect(wrapper.find(detailSelector()).exists()).toBe(true)
+    expect(api.approveTask).not.toHaveBeenCalled()
+    await button(detail, t(action)).trigger('click')
+    await reviewDialog().get('textarea').setValue('Reviewed from details')
+    await button(reviewDialog(), t(confirm)).trigger('click')
+    await flushPromises()
+
+    expect(api.approveTask).toHaveBeenCalledExactlyOnceWith(task.id, { approved, comment: 'Reviewed from details' })
+    expect(api.getTask).toHaveBeenCalledExactlyOnceWith(task.id)
+    expect(api.listTasks).toHaveBeenCalledTimes(2)
+    expect(api.refreshApprovalBadge).toHaveBeenCalledTimes(1)
+    expect(wrapper.find(detailSelector()).exists()).toBe(false)
+    expect(router.currentRoute.value.query).toEqual({ view: 'pending' })
+  })
+
+  it('keeps the detail and confirmation open if approval fails', async () => {
+    api.approveTask.mockRejectedValueOnce(new Error('Approval failed'))
+    const router = await openDetail()
+
+    await button(wrapper.get(detailSelector()), t('automation.workbench.approve')).trigger('click')
+    await button(reviewDialog(), t('patches.linux.confirmApprove')).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.patch-approval-dialog').exists()).toBe(true)
+    expect(wrapper.find(detailSelector()).exists()).toBe(true)
+    expect(router.currentRoute.value.query.taskId).toBe(task.id)
+  })
+})
+
+describe('installation request package column', () => {
+  const upgrades = [
+    { targetPkg: 'kernel-core-4.19', installedPkg: 'kernel-core-4.18' },
+    { installedPkg: 'package-without-target' },
+    { targetPkg: 'kernel-modules-4.19' }
+  ]
+
+  it.each([
+    ['populated packages', '["kernel-core==4.19"]', upgrades, 'kernel-core==4.19'],
+    ['missing packages', undefined, upgrades, 'kernel-core-4.19, kernel-modules-4.19'],
+    ['empty serialized array', '[]', upgrades, 'kernel-core-4.19, kernel-modules-4.19'],
+    ['empty array', [], upgrades, 'kernel-core-4.19, kernel-modules-4.19'],
+    ['no package information', null, undefined, '-']
+  ])('displays the expected packages for %s', async (_, packages, packageUpgrades, expected) => {
+    api.listTasks.mockResolvedValue({ data: { content: [{ ...rows[0], packages, packageUpgrades }] } })
+    await open()
+
+    const column = wrapper.get(`section[aria-label="${t('patches.linux.package')}"]`)
+    expect(column.text()).toBe(expected)
+  })
+})
+
+it('explains leaving both times blank in the implementation plan for ordinary applications', async () => {
+  wrapper = mount(PatchImplementationPlan, {
+    props: { modelValue: {}, showImmediateApprovalHint: true },
+    global: { stubs: { 'el-date-picker': true, 'el-input': true } }
+  })
+  const hint = () => t('patches.changeControl.immediateApprovalPlanHint')
+  expect(wrapper.text()).toContain(hint())
+  await setLocale('zh-CN', { persist: false })
+  expect(wrapper.text()).toContain(hint())
+  await wrapper.setProps({ scheduled: true })
+  expect(wrapper.text()).not.toContain(hint())
 })

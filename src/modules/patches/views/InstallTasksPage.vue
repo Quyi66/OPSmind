@@ -1,11 +1,17 @@
 <template>
   <div class="ops-page-layout">
-    <PackageInstallTasks :is-admin="isAdmin" @detail="openTaskDetail" />
+    <PackageInstallTasks
+      ref="taskList"
+      :is-admin="isAdmin"
+      @detail="openTaskDetail"
+      @reviewed="closeReviewedDetail"
+    />
     <InstallTaskDetailDialog
-      v-model:visible="detailVisible"
+      :visible="detailVisible"
       :task-id="selectedTaskId"
       :is-admin="isAdmin"
       @update:visible="handleDetailVisibleChange"
+      @review="reviewFromDetail"
     />
   </div>
 </template>
@@ -21,6 +27,7 @@ const route = useRoute()
 const router = useRouter()
 const { user } = useAuth()
 const isAdmin = computed(() => user.value?.login === 'admin')
+const taskList = ref(null)
 const detailVisible = ref(false)
 const selectedTaskId = ref('')
 
@@ -29,11 +36,20 @@ function openTaskDetail(task) {
   router.replace({ query: { ...route.query, taskId: String(task.id) } })
 }
 
+function reviewFromDetail(task, approved) {
+  taskList.value?.openReview(task, approved)
+}
+
 function handleDetailVisibleChange(visible) {
+  detailVisible.value = visible
   if (visible || !route.query.taskId) return
   const query = { ...route.query }
   delete query.taskId
   router.replace({ query })
+}
+
+function closeReviewedDetail(taskId) {
+  if (detailVisible.value && selectedTaskId.value === String(taskId)) handleDetailVisibleChange(false)
 }
 
 watch(

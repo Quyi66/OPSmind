@@ -22,10 +22,17 @@ export function isApprovalExpired(task, now = Date.now()) {
     .some(value => changeControlTimestamp(value) <= now)
 }
 
-export function isApprovedInstallApplication(task) {
+function isNonScheduledInstallTask(task) {
   return Boolean(task && !task.scheduledTime &&
-    String(task.taskType || '').toLowerCase() !== 'rollback' &&
-    (task.approvedBy || task.approvedTime))
+    String(task.taskType || '').toLowerCase() !== 'rollback')
+}
+
+export function isApprovedInstallApplication(task) {
+  return isNonScheduledInstallTask(task) && Boolean(task.approvedBy || task.approvedTime)
+}
+
+export function isImmediateInstallApplication(task) {
+  return isNonScheduledInstallTask(task) && !task.planStartTime && !task.planEndTime
 }
 
 export function isFutureSchedule(value, now = Date.now()) {

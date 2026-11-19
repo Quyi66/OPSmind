@@ -1,6 +1,6 @@
 <template>
   <div v-loading="loading" class="patch-task-package-list">
-    <div v-for="packageName in items" :key="packageName" class="patch-task-package-list__item">
+    <div v-for="(packageName, index) in items" :key="index" class="patch-task-package-list__item">
       {{ packageName }}
     </div>
     <div v-if="items.length === 0" class="patch-task-package-list__empty">

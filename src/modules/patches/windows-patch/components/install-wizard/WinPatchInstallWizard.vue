@@ -77,7 +77,7 @@
     />
 
     <PatchImplementationPlan v-if="currentStepKey === 'execute' && !currentTaskId"
-      v-model="planDraft" :disabled="dialogBusy" />
+      v-model="planDraft" :disabled="dialogBusy" :show-immediate-approval-hint="user?.login !== 'admin'" />
     <el-alert v-if="pendingApproval" :title="t('patches.linux.awaitApprovalHint')"
       type="info" :closable="false" />
 
@@ -133,6 +133,7 @@
 
 <script setup>
 import { t } from '@/core/i18n'
+import { useAuth } from '@/core/auth'
 import PatchImplementationPlan from '../../../components/change-control/PatchImplementationPlan.vue'
 import { computed, toRef } from 'vue'
 import ExecuteResultDialog from '@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue'
@@ -163,6 +164,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:modelValue', 'submitted', 'success'])
+const { user } = useAuth()
 
 const visibleModel = computed({
   get: () => props.modelValue,
