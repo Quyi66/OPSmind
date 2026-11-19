@@ -31,9 +31,10 @@
       append-to-body
       destroy-on-close
       :close-on-click-modal="true"
+      @closed="dialogPage = 1"
     >
-      <div class="cve-link-list cve-link-list--dialog">
-        <template v-for="cve in cveItems" :key="cve.text">
+      <div :key="dialogPage" class="cve-link-list cve-link-list--dialog">
+        <template v-for="cve in dialogCves" :key="cve.text">
           <a
             v-if="cve.url"
             :href="cve.url"
@@ -47,6 +48,15 @@
           <span v-else class="cve-link-list__text">{{ cve.text }}</span>
         </template>
       </div>
+      <el-pagination
+        v-if="cveList.length > dialogPageSize"
+        v-model:current-page="dialogPage"
+        class="cve-link-list__pagination"
+        :page-size="dialogPageSize"
+        :total="cveList.length"
+        layout="total, prev, pager, next"
+        size="small"
+      />
       <template #footer>
         <el-button @click="dialogVisible = false">{{ t('common.close') }}</el-button>
       </template>
@@ -89,6 +99,8 @@ const props = defineProps({
 })
 
 const dialogVisible = ref(false)
+const dialogPage = ref(1)
+const dialogPageSize = 100
 
 const cveList = computed(() => {
   const raw = props.cves
@@ -102,13 +114,14 @@ const cveList = computed(() => {
     .filter(Boolean)
 })
 
-const cveItems = computed(() => cveList.value.map(text => ({ text, url: resolveUrl(text) })))
-
 const visibleCves = computed(() => {
-  if (!props.max || props.max <= 0) {
-    return cveItems.value
-  }
-  return cveItems.value.slice(0, props.max)
+  const texts = props.max > 0 ? cveList.value.slice(0, props.max) : cveList.value
+  return texts.map(text => ({ text, url: resolveUrl(text) }))
+})
+
+const dialogCves = computed(() => {
+  const start = (dialogPage.value - 1) * dialogPageSize
+  return cveList.value.slice(start, start + dialogPageSize).map(text => ({ text, url: resolveUrl(text) }))
 })
 
 const overflowCount = computed(() => cveList.value.length - visibleCves.value.length)
@@ -135,6 +148,11 @@ function resolveUrl(cve) {
   max-width: 100%;
   max-height: 50vh;
   overflow: auto;
+}
+
+.cve-link-list__pagination {
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 
 .cve-link {

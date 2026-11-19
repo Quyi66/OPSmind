@@ -115,9 +115,45 @@ describe('rollback/install history update dimension', () => {
     ])
     expect(wrapper.findAll('a').map(link => link.text())).toEqual(['CVE-2024-30205'])
   })
+
+  it('filters the loaded rows without requesting the full history again and keeps the matching batch intact', async () => {
+    api.getHistUpdatePkgs.mockResolvedValue({ data: { records: [
+      { id: 'first', patch_id: 'RHSA-1', update_time: '2026-10-09', hosts: '192.0.2.1', update_id: 'CVE-2024-30205' },
+      { id: 'second', patch_id: 'RHSA-1', update_time: '2026-10-09', hosts: '192.0.2.2', update_id: 'CVE-2024-39331' },
+      { id: 'other', patch_id: 'RHSA-2', update_time: '2026-10-10', hosts: '192.0.2.3' }
+    ] } })
+    const wrapper = mount(LinuxPatchRollbackPage)
+    await flushPromises()
+
+    const vm = wrapper.vm.$.setupState
+    vm.filters.host_key = '192.0.2.2'
+    vm.filters.vul_id = 'cve-2024-39331'
+    vm.handleSearch()
+    await flushPromises()
+
+    expect(api.getHistUpdatePkgs).toHaveBeenCalledTimes(1)
+    expect(vm.totalCount).toBe(1)
+    vm.handleToggleSelectAll()
+    expect(vm.selectedIds).toEqual(['first', 'second'])
+  })
 })
 
 describe('CveLinkList text fallback', () => {
+  it('resolves only the inline links and renders one page at a time in the expanded list', async () => {
+    const cves = Array.from({ length: 251 }, (_, index) => `CVE-2026-${1000 + index}`)
+    const urlResolver = vi.fn(cve => `/cve/${cve}`)
+    const wrapper = mount(CveLinkList, { cves, urlResolver })
+    expect(urlResolver.mock.calls.flat()).toEqual(cves.slice(0, 3))
+
+    await wrapper.find('button').trigger('click')
+    const links = () => wrapper.get('.cve-link-list--dialog').findAll('a').map(link => link.text())
+    expect(links()).toEqual(cves.slice(0, 100))
+
+    wrapper.getComponent({ name: 'ElPagination' }).vm.$emit('update:current-page', 3)
+    await flushPromises()
+    expect(links()).toEqual(cves.slice(200))
+  })
+
   it('keeps non-link entries as text in the expanded list too', async () => {
     const wrapper = mount(CveLinkList, {
       cves: 'CVE-2024-30205,packages,CVE-2025-1244',
