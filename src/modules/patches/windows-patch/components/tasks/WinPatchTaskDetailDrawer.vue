@@ -240,6 +240,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import ExecuteResultDialog from '@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue'
 import { isSuccessfulRunStatus } from '@/utils/taskStatus'
+import { isAutomaticInstallApplication, isTaskExecutionBlocked } from '../../../utils/patchInstallSchedule'
 import WinPatchTaskScriptUploader from './WinPatchTaskScriptUploader.vue'
 import { winPatchApi } from '../../api'
 import { useWinPatchPolling } from '../../composables/useWinPatchPolling'
@@ -298,7 +299,15 @@ const taskRunId = computed(() =>
 )
 const currentStepValue = computed(() => getTaskStepValue(taskDetail.value))
 const currentTaskStatusValue = computed(() => getTaskStatusValue(taskDetail.value))
-const showStepActions = computed(() => isStepControlledTask(taskDetail.value))
+const automaticInstall = computed(() => isAutomaticInstallApplication(taskDetail.value))
+const showStepActions = computed(() =>
+  isStepControlledTask(taskDetail.value) && !automaticInstall.value &&
+  !isTaskExecutionBlocked(taskDetail.value)
+)
+const shouldPollTask = computed(() =>
+  isTaskRunning(taskDetail.value) || currentTaskStatusValue.value === 'PENDING_APPROVAL' ||
+  (currentTaskStatusValue.value === 'CREATED' && (automaticInstall.value || taskDetail.value?.scheduledTime))
+)
 const isExecutePhase = computed(() =>
   ['EXECUTE', 'INSTALL', 'ROLLBACK'].includes(currentStepValue.value)
 )
@@ -492,6 +501,7 @@ const availableExecuteRuns = computed(() => {
 const canExecuteCurrentStep = computed(() => {
   return (
     showStepActions.value &&
+    !stepSubmitting.value &&
     Boolean(currentStepValue.value) &&
     currentStepValue.value !== 'COMPLETED' &&
     ![
@@ -607,7 +617,7 @@ async function loadTaskDetail(options = {}) {
 
     taskDetail.value = mergeTaskDetail(baseTask, null, nextHosts, nextAuditSteps, nextAuditLogs)
 
-    if (!autoPollingEnabled.value || !isTaskRunning(taskDetail.value)) {
+    if (!autoPollingEnabled.value || !shouldPollTask.value) {
       stop()
     } else if (!isPolling.value) {
       start(() => loadTaskDetail({ silent: true }))
@@ -658,6 +668,8 @@ async function handleExecuteStep() {
 
 async function handleSkipStep() {
   if (!currentTaskId.value || !canSkipCurrentStep.value) return
+  const taskId = currentTaskId.value
+  const step = currentStepValue.value
 
   try {
     await ElMessageBox.confirm(
@@ -672,10 +684,12 @@ async function handleSkipStep() {
   } catch {
     return
   }
+  if (!visibleModel.value || currentTaskId.value !== taskId ||
+    currentStepValue.value !== step || !canSkipCurrentStep.value) return
 
   stepSubmitting.value = true
   try {
-    const response = await winPatchApi.skipTaskStep(currentTaskId.value, taskDetail.value)
+    const response = await winPatchApi.skipTaskStep(taskId, taskDetail.value)
     applyTaskSnapshot(unwrapResponse(response))
     ElMessage.success(t('patches.windows.stepSkipped', { p0: getTaskStepLabel(taskDetail.value) }))
 
@@ -735,7 +749,7 @@ watch(
       return
     }
 
-    if (visibleModel.value && currentTaskId.value && isTaskRunning(taskDetail.value)) {
+    if (visibleModel.value && currentTaskId.value && shouldPollTask.value) {
       start(() => loadTaskDetail({ silent: true }))
     }
   }

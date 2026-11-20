@@ -228,11 +228,16 @@
           :disabled="executionSubmitting"
           :show-immediate-approval-hint="!isRollbackTask && user?.login !== 'admin'"
           :show-immediate-install-hint="adminInstall"
+          :show-immediate-rollback-hint="adminRollback"
         />
         <el-alert v-if="taskDetailData?.status === 'PENDING_APPROVAL'"
           :title="t('patches.linux.awaitApprovalHint')" :closable="false" type="info" />
-        <el-alert v-else-if="pipelineStatus === 'submitted'"
-          :title="t('patches.changeControl.automaticInstallSubmitted')" :closable="false" type="info" />
+        <el-alert
+          v-else-if="pipelineStatus === 'submitted'"
+          :title="t(automaticSubmissionKey)"
+          :closable="false"
+          type="info"
+        />
         <div class="task-step-editor">
           <div class="task-step-editor__title">
             <i class="fa fa-download" style="margin-right: 6px"></i>
@@ -484,7 +489,7 @@ import PatchTaskFailedHostsDialog from '../dialogs/PatchTaskFailedHostsDialog.vu
 import PatchImplementationPlan from '../../change-control/PatchImplementationPlan.vue'
 import TaskInspectionDialog from '../../change-control/TaskInspectionDialog.vue'
 import { useAuth } from '@/core/auth'
-import { canInspectPatchTask, canViewPatchTaskFailedHosts, isImmediateInstallApplication } from '../../../utils/patchInstallSchedule'
+import { canInspectPatchTask, canViewPatchTaskFailedHosts } from '../../../utils/patchInstallSchedule'
 import { usePatchTaskTargetSelection } from './usePatchTaskTargetSelection'
 
 const props = defineProps({
@@ -518,8 +523,16 @@ const isPackageTask = computed(() => props.operationType === 'package')
 const isVulnerabilityTask = computed(() => props.operationType === 'vulnerability')
 const adminInstall = computed(() => user.value?.login === 'admin' &&
   !isRollbackTask.value && !isPackageTask.value && !isVulnerabilityTask.value)
-const startImmediately = computed(() => adminInstall.value && isImmediateInstallApplication(planDraft.value))
-const backendManagedInstall = computed(() => adminInstall.value && !startImmediately.value)
+const adminRollback = computed(() => user.value?.login === 'admin' && isRollbackTask.value)
+const hasImplementationTimes = computed(() =>
+  Boolean(planDraft.value.planStartTime || planDraft.value.planEndTime)
+)
+const startImmediately = computed(() => adminInstall.value && !hasImplementationTimes.value)
+const automaticSubmissionKey = computed(() => {
+  if (!hasImplementationTimes.value) return ''
+  if (adminRollback.value) return 'patches.changeControl.automaticRollbackSubmitted'
+  return adminInstall.value ? 'patches.changeControl.automaticInstallSubmitted' : ''
+})
 const resolvedFixedHosts = computed(() => {
   if (props.fixedHosts.length > 0) {
     return props.fixedHosts
@@ -658,15 +671,24 @@ const primaryButtonText = computed(() => {
   if (pipelineStatus.value === 'success') return t('execution.jobStatus.COMPLETED')
   if (pipelineStatus.value === 'paused') return t('patches.linux.resumeQuery')
   if (startImmediately.value) return t('patches.changeControl.startInstallNow')
-  return t(backendManagedInstall.value ? 'patches.changeControl.submitInstallTask' : 'patches.linux.startTask')
+  if (!automaticSubmissionKey.value) return t('patches.linux.startTask')
+  return t(
+    isRollbackTask.value
+      ? 'patches.changeControl.submitRollbackTask'
+      : 'patches.changeControl.submitInstallTask'
+  )
 })
 const dialogBusy = computed(
   () =>
     executionSubmitting.value || stepTransitionLoading.value || pipelineStatus.value === 'running'
 )
-const configurationLocked = computed(() => dialogBusy.value || pipelineStatus.value === 'paused' ||
-  (backendManagedInstall.value && Boolean(createdTaskId.value)) ||
-  taskDetailData.value?.status === 'PENDING_APPROVAL')
+const configurationLocked = computed(
+  () =>
+    dialogBusy.value ||
+    pipelineStatus.value === 'paused' ||
+    (automaticSubmissionKey.value && Boolean(createdTaskId.value)) ||
+    taskDetailData.value?.status === 'PENDING_APPROVAL'
+)
 
 function handleBeforeClose(done) {
   if (!dialogBusy.value) done()
@@ -816,7 +838,7 @@ const {
   resolveApiErrorMessage,
   stopPolling,
   backendRestartReason,
-  backendManagedInstall,
+  automaticSubmissionKey,
   installConfig,
   resetScriptState,
   hasFixedHosts,

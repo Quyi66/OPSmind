@@ -1,155 +1,151 @@
 <template>
-  <div class="task-step-content win-patch-execute-step">
-    <el-alert
-      v-if="!taskId"
-      :title="t('patches.windows.installReady')"
-      type="info"
-      :closable="false"
-      show-icon
-    />
-
-    <template v-else>
-      <div class="task-step-editor">
-        <div class="task-step-editor__title">
-          <i class="fa fa-download" style="margin-right: 6px"></i>
-          {{ t('patches.windows.executeInstall') }}
+  <div class="task-step-content">
+    <div class="task-step-editor">
+      <div class="task-step-editor__title">
+        <i class="fa fa-download" style="margin-right: 6px"></i>
+        {{ t('patches.windows.executeInstall') }}
+      </div>
+      <div class="install-summary-card">
+        <div class="install-summary-row">
+          <span class="install-summary-label">{{ t('patches.linux.patchesToInstall') }}</span>
+          <div class="install-summary-list">
+            <div v-if="selectedPatches.length === 0" class="install-summary-empty">{{ t('common.noData') }}</div>
+            <div
+              v-for="item in selectedPatches"
+              :key="item.id || item.kbNumber"
+              class="install-summary-item"
+            >
+              <div>{{ item.kbNumber || '-' }}</div>
+              <div v-if="item.title" class="install-summary-subtext">{{ item.title }}</div>
+            </div>
+          </div>
         </div>
-        <div class="install-summary-card">
-          <div class="install-summary-row">
-            <span class="install-summary-label">{{ t('patches.linux.patchesToInstall') }}</span>
-            <div class="install-summary-list">
-              <div v-if="selectedPatches.length === 0" class="install-summary-empty">{{ t('common.noData') }}</div>
-              <div
-                v-for="item in selectedPatches"
-                :key="item.id || item.kbNumber"
-                class="install-summary-item"
-              >
-                <div>{{ item.kbNumber || '-' }}</div>
-                <div v-if="item.title" class="install-summary-subtext">{{ item.title }}</div>
+        <div class="install-summary-row">
+          <span class="install-summary-label">{{ t('execution.ui.targetHost') }}</span>
+          <div class="install-summary-list">
+            <template v-if="isMultiHost">
+              <div class="install-summary-item">{{ t('patches.linux.totalPrefix') }} {{ hostSummaries.length }} {{ t('patches.windows.hostUnit') }}</div>
+              <div v-for="host in hostSummaries" :key="resolveHostId(host)" class="install-summary-subtext">
+                {{ resolveHostKey(host) }}（{{ resolveHostId(host) || '-' }}）
               </div>
+            </template>
+            <template v-else>
+              <div class="install-summary-item">{{ resolveHostKey(hostSummary) }}</div>
+              <div class="install-summary-subtext">
+                {{ t('patches.windows.hostIdLabel') }}{{ resolveHostId(hostSummary) || '-' }}
+              </div>
+              <div class="install-summary-subtext">
+                {{ pickValue(hostSummary, ['osDistro', 'os_distro'], '-') }} /
+                {{ pickValue(hostSummary, ['osVersion', 'os_version'], '-') }} /
+                {{ pickValue(hostSummary, ['osArch', 'os_arch'], '-') }}
+              </div>
+            </template>
+          </div>
+        </div>
+        <div class="install-summary-row">
+          <span class="install-summary-label">{{ t('patches.windows.scriptSettings') }}</span>
+          <div class="install-summary-list">
+            <div class="install-summary-item">
+              {{ t('patches.windows.preCheckLabel') }}{{ getScriptSummary(preScriptConfig, 'pre-check') }}
+            </div>
+            <div class="install-summary-item">
+              {{ t('patches.windows.validateLabel') }}{{ getScriptSummary(validateScriptConfig, 'validate') }}
             </div>
           </div>
-          <div class="install-summary-row">
-            <span class="install-summary-label">{{ t('execution.ui.targetHost') }}</span>
-            <div class="install-summary-list">
-              <template v-if="isMultiHost">
-                <div class="install-summary-item">{{ t('patches.linux.totalPrefix') }} {{ hostSummaries.length }} {{ t('patches.windows.hostUnit') }}</div>
-                <div v-for="host in hostSummaries" :key="resolveHostId(host)" class="install-summary-subtext">
-                  {{ resolveHostKey(host) }}（{{ resolveHostId(host) || '-' }}）
-                </div>
-              </template>
-              <template v-else>
-                <div class="install-summary-item">{{ resolveHostKey(hostSummary) }}</div>
-                <div class="install-summary-subtext">
-                  {{ t('patches.windows.hostIdLabel') }}{{ resolveHostId(hostSummary) || '-' }}
-                </div>
-                <div class="install-summary-subtext">
-                  {{ pickValue(hostSummary, ['osDistro', 'os_distro'], '-') }} /
-                  {{ pickValue(hostSummary, ['osVersion', 'os_version'], '-') }} /
-                  {{ pickValue(hostSummary, ['osArch', 'os_arch'], '-') }}
-                </div>
-              </template>
+        </div>
+        <div class="install-summary-row">
+          <span class="install-summary-label">{{ t('automation.approval.executionPolicy') }}</span>
+          <div class="install-summary-list">
+            <div class="install-summary-item">
+              {{ getInstallStrategySummary(installOptions, skippedSteps) }}
             </div>
           </div>
-          <div class="install-summary-row">
-            <span class="install-summary-label">{{ t('patches.windows.scriptSettings') }}</span>
-            <div class="install-summary-list">
-              <div class="install-summary-item">
-                {{ t('patches.windows.preCheckLabel') }}{{ getScriptSummary(preScriptConfig, 'pre-check') }}
-              </div>
-              <div class="install-summary-item">
-                {{ t('patches.windows.validateLabel') }}{{ getScriptSummary(validateScriptConfig, 'validate') }}
-              </div>
-            </div>
+        </div>
+        <div v-if="availableRunItems.length" class="install-summary-row">
+          <span class="install-summary-label">{{ t('patches.windows.executionResults') }}</span>
+          <div class="win-patch-execute-step__runs-list">
+            <el-tag
+              v-for="item in availableRunItems"
+              :key="`${item.label}-${item.runId}`"
+              size="small"
+              effect="plain"
+              class="clickable-tag"
+              @click="emit('view-run', item.runId, item.label, item.key)"
+            >
+              {{ item.label }}
+            </el-tag>
           </div>
-          <div class="install-summary-row">
-            <span class="install-summary-label">{{ t('automation.approval.executionPolicy') }}</span>
-            <div class="install-summary-list">
-              <div class="install-summary-item">
-                {{ getInstallStrategySummary(installOptions, skippedSteps) }}
-              </div>
-            </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="pipelineStatus !== 'idle'" class="task-step-action">
+      <div class="pipeline-timeline">
+        <div
+          v-for="(item, index) in pipelineItems"
+          :key="item.key"
+          class="timeline-item"
+          :class="{
+            'is-active': item.uiStatus === 'running',
+            'is-success': item.uiStatus === 'success' || item.uiStatus === 'skipped',
+            'is-failed': item.uiStatus === 'failed',
+            'is-skipped': item.uiStatus === 'skipped',
+            'is-pending': item.uiStatus === 'pending' || item.uiStatus === 'idle'
+          }"
+        >
+          <div class="timeline-node">
+            <i
+              v-if="item.uiStatus === 'success' || item.uiStatus === 'skipped'"
+              class="fa fa-check"
+            />
+            <i v-else-if="item.uiStatus === 'failed'" class="fa fa-times" />
+            <i v-else-if="item.uiStatus === 'running'" class="fa fa-spinner fa-spin" />
+            <span v-else>{{ index + 1 }}</span>
           </div>
-          <div v-if="availableRunItems.length" class="install-summary-row">
-            <span class="install-summary-label">{{ t('patches.windows.executionResults') }}</span>
-            <div class="win-patch-execute-step__runs-list">
-              <el-tag
-                v-for="item in availableRunItems"
-                :key="`${item.label}-${item.runId}`"
+          <div class="timeline-content">
+            <div class="timeline-info">
+              <div class="timeline-title">{{ item.label }}</div>
+              <div class="timeline-status-text">{{ resolveStatusText(item) }}</div>
+              <div v-if="item.remark" class="timeline-remark">{{ item.remark }}</div>
+            </div>
+            <div class="timeline-actions" v-if="item.runId">
+              <el-button
+                type="primary"
+                link
                 size="small"
-                effect="plain"
-                class="clickable-tag"
                 @click="emit('view-run', item.runId, item.label, item.key)"
               >
-                {{ item.label }}
-              </el-tag>
+                {{ t('automation.flow.details') }}
+              </el-button>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="task-step-action" v-if="!['idle', 'submitted'].includes(pipelineStatus)">
-        <div class="pipeline-timeline">
-          <div
-            v-for="(item, index) in pipelineItems"
-            :key="item.key"
-            class="timeline-item"
-            :class="{
-              'is-active': item.uiStatus === 'running',
-              'is-success': item.uiStatus === 'success' || item.uiStatus === 'skipped',
-              'is-failed': item.uiStatus === 'failed',
-              'is-skipped': item.uiStatus === 'skipped',
-              'is-pending': item.uiStatus === 'pending' || item.uiStatus === 'idle'
-            }"
-          >
-            <div class="timeline-node">
-              <i
-                v-if="item.uiStatus === 'success' || item.uiStatus === 'skipped'"
-                class="fa fa-check"
-              />
-              <i v-else-if="item.uiStatus === 'failed'" class="fa fa-times" />
-              <i v-else-if="item.uiStatus === 'running'" class="fa fa-spinner fa-spin" />
-              <span v-else>{{ index + 1 }}</span>
-            </div>
-            <div class="timeline-content">
-              <div class="timeline-info">
-                <div class="timeline-title">{{ item.label }}</div>
-                <div class="timeline-status-text">{{ resolveStatusText(item) }}</div>
-                <div v-if="item.remark" class="timeline-remark">{{ item.remark }}</div>
-              </div>
-              <div class="timeline-actions" v-if="item.runId">
-                <el-button
-                  type="primary"
-                  link
-                  size="small"
-                  @click="emit('view-run', item.runId, item.label, item.key)"
-                >
-                  {{ t('automation.flow.details') }}
-                </el-button>
-              </div>
-            </div>
+      <el-alert
+        v-if="pipelineFeedbackTitle"
+        :type="pipelineStatus === 'success' ? 'success' : pipelineStatus === 'paused' ? 'warning' : 'error'"
+        :closable="false"
+        show-icon
+        :title="pipelineFeedbackTitle"
+        class="task-step-alert"
+      >
+        <template #default>
+          <div v-if="pipelineStatus === 'success'" class="timeline-status-text">
+            {{ t('patches.windows.installCompletedDetail') }}
           </div>
-        </div>
-
-        <el-alert
-          v-if="pipelineFinished"
-          :type="pipelineStatus === 'success' ? 'success' : 'error'"
-          :closable="false"
-          show-icon
-          :title="pipelineStatus === 'success' ? t('patches.linux.allCompleted') : t('patches.linux.taskInterrupted')"
-          class="task-step-alert"
-        >
-          <template #default>
-            <div v-if="pipelineStatus === 'success'" class="timeline-status-text">
-              {{ t('patches.windows.installCompletedDetail') }}
-            </div>
-            <div v-else class="timeline-status-text">
-              {{ t('patches.windows.taskStopped', { error: errorMessage || t('patches.linux.unknownError') }) }}
-            </div>
-          </template>
-        </el-alert>
-      </div>
-    </template>
+          <div v-else-if="queryPaused" class="timeline-status-text">
+            {{ t('patches.linux.queryMayContinue', { error: errorMessage }) }}
+          </div>
+          <div v-else-if="pipelineStatus === 'paused'" class="timeline-status-text">
+            {{ errorMessage }}
+          </div>
+          <div v-else class="timeline-status-text">
+            {{ t('patches.windows.taskStopped', { error: errorMessage || t('patches.linux.unknownError') }) }}
+          </div>
+        </template>
+      </el-alert>
+    </div>
   </div>
 </template>
 
@@ -190,6 +186,7 @@ const props = defineProps({
     type: String,
     default: 'idle'
   },
+  queryPaused: Boolean,
   preScriptConfig: {
     type: Object,
     default: () => ({})
@@ -202,10 +199,6 @@ const props = defineProps({
     type: Object,
     default: () => ({})
   },
-  taskId: {
-    type: String,
-    default: ''
-  },
   validateScriptConfig: {
     type: Object,
     default: () => ({})
@@ -215,7 +208,14 @@ const props = defineProps({
 const emit = defineEmits(['view-run'])
 
 const isMultiHost = computed(() => props.hostSummaries.length > 0)
-const pipelineFinished = computed(() => ['success', 'failed'].includes(props.pipelineStatus))
+const pipelineFeedbackTitle = computed(() => {
+  if (props.pipelineStatus === 'success') return t('patches.linux.allCompleted')
+  if (props.queryPaused) return t('patches.linux.statusTemporarilyUnavailable')
+  if (props.pipelineStatus === 'failed' || (props.pipelineStatus === 'paused' && props.errorMessage)) {
+    return t('patches.linux.taskInterrupted')
+  }
+  return ''
+})
 
 function getScriptSummary(scriptConfig = {}, stepKey = '') {
   if (props.skippedSteps?.[stepKey]) {
@@ -252,10 +252,6 @@ function resolveStatusText(item) {
 </script>
 
 <style scoped lang="scss">
-.win-patch-execute-step {
-  min-height: 280px;
-}
-
 .task-step-content {
   display: flex;
   flex-direction: column;

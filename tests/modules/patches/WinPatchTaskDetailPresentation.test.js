@@ -110,6 +110,33 @@ afterEach(() => {
 })
 
 describe('Windows 补丁任务的主机筛选与执行结果', () => {
+  it.each([
+    { status: 'PENDING_APPROVAL' },
+    { createdBy: 'admin', planStartTime: '2099-11-21 22:00:00' },
+    { createdBy: 'admin', planEndTime: '2099-11-21 23:00:00' },
+    { createdBy: 'requester', approvedBy: 'admin' },
+    { scheduledTime: '2099-11-21 22:00:00' }
+  ])('仅查看待审批或自动执行的任务 %o', async approval => {
+    winPatchApi.getTaskDetail.mockResolvedValue(
+      response([], { status: 'CREATED', currentStep: 'PRE_CHECK', ...approval })
+    )
+    await open()
+
+    expect(wrapper.find('.win-patch-task-step').exists()).toBe(false)
+    expect(wrapper.find('.win-patch-task-scripts').exists()).toBe(false)
+    expect(polling.start).toHaveBeenCalledTimes(1)
+    expect(winPatchApi.executeTaskStep).not.toHaveBeenCalled()
+    expect(winPatchApi.skipTaskStep).not.toHaveBeenCalled()
+  })
+
+  it('保留留空计划的管理员任务手动步骤入口', async () => {
+    winPatchApi.getTaskDetail.mockResolvedValue(
+      response([], { status: 'CREATED', createdBy: 'admin', currentStep: 'PRE_CHECK' })
+    )
+    await open()
+    expect(wrapper.get('.win-patch-task-step button').attributes('disabled')).toBeUndefined()
+  })
+
   it('移除技术信息展示，执行结果入口仍使用原真实运行标识', async () => {
     await open()
     expect(winPatchApi.getTaskDetail).toHaveBeenCalledWith(task.id)

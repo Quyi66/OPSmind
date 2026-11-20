@@ -329,7 +329,8 @@ describe('installation request package column', () => {
 
 it.each([
   ['requests requiring approval', { showImmediateApprovalHint: true }, 'patches.changeControl.immediateApprovalPlanHint'],
-  ['administrator installations', { showImmediateInstallHint: true }, 'patches.changeControl.immediateInstallPlanHint']
+  ['administrator installations', { showImmediateInstallHint: true }, 'patches.changeControl.immediateInstallPlanHint'],
+  ['administrator rollbacks', { showImmediateRollbackHint: true }, 'patches.changeControl.immediateRollbackPlanHint']
 ])('explains leaving both times blank for %s', async (_, messageProps, messageKey) => {
   wrapper = mount(PatchImplementationPlan, {
     props: { modelValue: {}, ...messageProps },

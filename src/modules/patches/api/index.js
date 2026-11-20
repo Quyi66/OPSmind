@@ -41,8 +41,9 @@ function createControlledTask(action, params, options = {}) {
   ).then(normalizePatchTaskResponse)
 }
 
-function executeControlledStep(id, step, options) {
+function executeTaskStep(id, step, options) {
   const path = `${PATCH_TASK_API_PREFIX}/${id}/${step}/execute`
+  if (options?.osType === 'windows') return apiService.post(path).then(normalizePatchTaskResponse)
   return submitWithWindowConfirmation(
     payload => payload ? apiService.post(path, payload) : apiService.post(path),
     undefined,
@@ -463,6 +464,9 @@ export const patchInstallApi = {
    * POST /secops/api/secops/v2/patch/task/create
    */
   createTask(params, options) {
+    if (params.osType === 'windows') {
+      return apiService.post(`${PATCH_TASK_API_PREFIX}/create`, params).then(normalizePatchTaskResponse)
+    }
     return createControlledTask('create', params, options)
   },
 
@@ -666,7 +670,7 @@ export const patchInstallApi = {
   * POST /secops/api/secops/v2/patch/task/{id}/install/execute
   */
   executeInstallTask(id, options) {
-    return executeControlledStep(id, 'install', options)
+    return executeTaskStep(id, 'install', options)
   },
 
   /**
@@ -674,7 +678,7 @@ export const patchInstallApi = {
   * POST /secops/api/secops/v2/patch/task/{id}/rollback/execute
   */
   executeRollbackTask(id, options) {
-    return executeControlledStep(id, 'rollback', options)
+    return executeTaskStep(id, 'rollback', options)
   },
 
   /**
@@ -707,7 +711,7 @@ export const patchInstallApi = {
   * POST /secops/api/secops/v2/patch/task/{id}/restart/execute
   */
   executeRestart(id, options) {
-    return executeControlledStep(id, 'restart', options)
+    return executeTaskStep(id, 'restart', options)
   },
 
   /**

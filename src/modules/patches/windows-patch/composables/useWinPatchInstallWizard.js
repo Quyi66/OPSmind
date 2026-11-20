@@ -3,10 +3,8 @@ import { createPatchTaskError } from '@/modules/patches/utils/patchTaskFeedback'
 
 import { message as localMessage, messageRef } from '@/core/i18n/feedback'
 import { t } from '@/core/i18n'
-import { isChangeControlCancelled } from '../../utils/changeControl'
-import { isImmediateInstallApplication } from '../../utils/patchInstallSchedule'
 import { createWinPatchError, getWinPatchErrorFeedback, getWinPatchRunTitle } from '../feedback'
-import { computed, ref, unref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { winPatchApi } from '../api'
 import { WIN_PATCH_INSTALL_PIPELINE_STEPS, WIN_PATCH_INSTALL_WIZARD_STEPS } from '../constants'
@@ -193,6 +191,11 @@ function resolvePipelineCurrentStep(task = null) {
   }
 
   return currentStep
+}
+
+function hasStartedInstall(task, status) {
+  return ['INSTALLING', 'INSTALL_DONE', 'INSTALL_FAILED'].includes(status) ||
+    (['RUNNING', 'IN_PROGRESS'].includes(status) && resolvePipelineCurrentStep(task) === 'INSTALL')
 }
 
 function findLatestScriptContent(logs = [], scriptType) {
@@ -407,7 +410,6 @@ function resolvePipelineStepUiStatus({
 export function useWinPatchInstallWizard({
   hostSummary,
   selectedRows,
-  adminInstall,
   onSubmitted,
   onSuccess
 } = {}) {
@@ -419,22 +421,28 @@ export function useWinPatchInstallWizard({
   const executionSubmitting = ref(false)
   const runtimeLoading = ref(false)
   const createdTask = ref(null)
-  const planDraft = ref({})
-  const backendManagedInstall = computed(() => unref(adminInstall) && !isImmediateInstallApplication(planDraft.value))
-  const pendingApproval = computed(() =>
-    pickValue(taskDetail.value || createdTask.value, ['status'], '') === 'PENDING_APPROVAL'
-  )
+  const scriptsSynced = ref(false)
   const taskDetail = ref(null)
   const taskHosts = ref([])
   const taskAuditSteps = ref([])
   const taskAuditLogs = ref([])
   const taskErrorMessage = messageRef('')
   const pipelineStatus = ref('idle')
+  const queryPaused = ref(false)
+  const preCheckFailed = computed(() =>
+    ['failed', 'paused'].includes(pipelineStatus.value) && !queryPaused.value &&
+    getTaskStatusValue(taskDetail.value) === 'PRE_CHECK_FAILED'
+  )
   const showRunResultDialog = ref(false)
   const currentRunId = ref('')
   const currentRunTitle = messageRef('')
 
   const { start, stop } = useWinPatchPolling(3000)
+  let sessionId = 0
+  let cancelWait = null
+  let nextStep = 0
+  let resumePolling = false
+  let taskHostIds = []
 
   const wizardSteps = WIN_PATCH_INSTALL_WIZARD_STEPS
   const lastStepIndex = wizardSteps.length - 1
@@ -478,8 +486,6 @@ export function useWinPatchInstallWizard({
       cveIds: pickValue(row, ['cveIds', 'cve_ids'], '')
     }))
   })
-  const currentTaskStatus = computed(() => getTaskStatusValue(taskDetail.value))
-  const currentPipelineStep = computed(() => resolvePipelineCurrentStep(taskDetail.value))
   const stepKeyToSkipKeyMap = {
     PRE_CHECK: 'pre-check',
     INSTALL: 'execute',
@@ -584,12 +590,14 @@ export function useWinPatchInstallWizard({
       return null
     }
 
+    const session = sessionId
     runtimeLoading.value = !options.silent
 
     try {
       const detailResponse = await winPatchApi.getTaskDetail(currentTaskId.value)
+      if (session !== sessionId) return null
       const detailData = unwrapResponse(detailResponse)
-      const baseTask = detailData?.task || detailData || null
+      const baseTask = detailData?.task === undefined ? detailData : detailData.task
       const nextAuditSteps = Array.isArray(detailData?.steps) ? detailData.steps : []
       const nextAuditLogs = Array.isArray(detailData?.logs) ? detailData.logs : []
 
@@ -604,6 +612,7 @@ export function useWinPatchInstallWizard({
         nextAuditLogs,
         taskHosts.value
       )
+      if (!mergedTask) throw createPatchTaskError('patches.windows.installDetailLoadFailed')
 
       taskDetail.value = mergedTask
       if (mergedTask) {
@@ -618,12 +627,12 @@ export function useWinPatchInstallWizard({
 
       return mergedTask
     } catch (error) {
-      if (!options.silent) {
+      if (session === sessionId && !options.silent) {
         ElMessage.error(t('patches.windows.installDetailLoadFailed'))
       }
       throw error
     } finally {
-      runtimeLoading.value = false
+      if (session === sessionId) runtimeLoading.value = false
     }
   }
 
@@ -647,7 +656,7 @@ export function useWinPatchInstallWizard({
     ).trim()
   }
 
-  async function ensureTaskCreated() {
+  async function ensureTaskCreated(isCurrent) {
     if (currentTaskId.value) {
       return currentTaskId.value
     }
@@ -656,17 +665,20 @@ export function useWinPatchInstallWizard({
       throw createPatchTaskError('patches.windows.noInstallableSelection')
     }
 
-    if (!selectedHostIds.value.length) {
+    const hostIds = selectedHostIds.value
+    if (!hostIds.length) {
       throw createPatchTaskError('patches.windows.missingInstallHost')
     }
 
-    const response = await winPatchApi.createInstallTask({
-      hostIds: selectedHostIds.value,
-      patchStatusIds: selectedPatchStatusIds.value,
-      reboot: !skippedSteps.value.restart && installOptions.value.reboot,
-      rescanAfter: installOptions.value.rescanAfter,
-      ...planDraft.value
-    })
+    const response = await winPatchApi.createInstallTask(
+      {
+        hostIds,
+        patchStatusIds: selectedPatchStatusIds.value,
+        reboot: !skippedSteps.value.restart && installOptions.value.reboot
+      },
+      { isCurrent }
+    )
+    if (!isCurrent()) return
     const task = unwrapResponse(response)
     const taskId = String(pickValue(task, ['id'], '')).trim()
 
@@ -675,13 +687,13 @@ export function useWinPatchInstallWizard({
     }
 
     createdTask.value = task
+    taskHostIds = hostIds
     taskErrorMessage.value = ''
 
     if (typeof onSubmitted === 'function') {
       onSubmitted(task)
     }
 
-    if (!backendManagedInstall.value) await loadTaskRuntime({ silent: true })
     return taskId
   }
 
@@ -724,9 +736,11 @@ export function useWinPatchInstallWizard({
 
   function waitForStepCompletion(stepKey, actionLabel) {
     const normalizedStepKey = normalizeUpper(stepKey)
+    const session = sessionId
 
     return new Promise((resolve, reject) => {
       let settled = false
+      let queryFailures = 0
       const successStatuses = getStepSuccessStatuses(stepKey)
       const failedStatuses = getStepFailedStatuses(stepKey)
 
@@ -736,6 +750,7 @@ export function useWinPatchInstallWizard({
         }
 
         settled = true
+        cancelWait = null
         stopRuntimePolling()
 
         if (success) {
@@ -745,6 +760,7 @@ export function useWinPatchInstallWizard({
 
         reject(error || createWinPatchError(null, 'patches.windows.operationFailed', () => ({ p0: actionLabel() })))
       }
+      cancelWait = () => finalize(true)
 
       const evaluate = () => {
         const stepStatus = getAuditStepStatus(stepKey)
@@ -753,6 +769,10 @@ export function useWinPatchInstallWizard({
         )
         const taskStatus = getTaskStatusValue(taskDetail.value)
         const currentStep = normalizeUpper(resolvePipelineCurrentStep(taskDetail.value))
+        if (stepKey === 'PRE_CHECK' && hasStartedInstall(taskDetail.value, rawTaskStatus)) {
+          finalize(true)
+          return
+        }
         const runningStatuses = getStepRunningStatuses(stepKey)
         const isMainTaskRunningCurrentStep =
           currentStep === normalizedStepKey &&
@@ -800,7 +820,6 @@ export function useWinPatchInstallWizard({
           finalize(true)
           return
         }
-
         if (
           ['FAILED', 'ERROR'].includes(stepStatus) ||
           ['FAILED', 'ERROR'].includes(taskStatus) ||
@@ -817,9 +836,17 @@ export function useWinPatchInstallWizard({
         async () => {
           try {
             await loadTaskRuntime({ silent: true })
+            if (session !== sessionId) return
+            queryFailures = 0
             evaluate()
-          } catch (error) {
-            finalize(false, error)
+          } catch {
+            if (session !== sessionId || settled) return
+            queryFailures += 1
+            if (queryFailures >= 3) {
+              const error = createPatchTaskError('patches.windows.threeQueriesFailed')
+              error.queryInterrupted = true
+              finalize(false, error)
+            }
           }
         },
         { immediate: true }
@@ -827,36 +854,41 @@ export function useWinPatchInstallWizard({
     })
   }
 
-  async function triggerTaskStep(stepKey, action, executeOptions = {}) {
-    const normalizedStepKey = normalizeUpper(stepKey)
+  async function triggerTaskStep(stepKey, action, { isCurrent, retryPreCheck = false }) {
     const currentStatus = getAuditStepStatus(stepKey)
     const rawTaskStatus = normalizeUpper(
       pickValue(taskDetail.value, ['taskStatus', 'task_status', 'status'], '')
     )
-    if (normalizedStepKey === 'RESTART') {
-      if (rawTaskStatus === 'RESTART_DONE') {
-        return
-      }
-    } else if (['SUCCESS', 'SKIPPED'].includes(currentStatus)) {
+    if (getStepSuccessStatuses(stepKey).includes(rawTaskStatus) ||
+      (stepKey === 'PRE_CHECK' && hasStartedInstall(taskDetail.value, rawTaskStatus))) {
       return
     }
 
+    const stepLabel = () =>
+      WIN_PATCH_INSTALL_PIPELINE_STEPS.find(item => item.key === stepKey)?.label || stepKey
     if (
       ['RUNNING', 'IN_PROGRESS'].includes(currentStatus) ||
-      (normalizedStepKey === 'RESTART' && ['RESTARTING', 'RESTART_RUNNING'].includes(rawTaskStatus))
+      getStepRunningStatuses(stepKey).includes(rawTaskStatus) ||
+      (['RUNNING', 'IN_PROGRESS'].includes(rawTaskStatus) && resolvePipelineCurrentStep(taskDetail.value) === stepKey)
     ) {
-      const stepLabel = () =>
-        WIN_PATCH_INSTALL_PIPELINE_STEPS.find(item => item.key === stepKey)?.label || stepKey
       await waitForStepCompletion(stepKey, stepLabel)
       return
     }
+
+    if (!retryPreCheck &&
+      (getStepFailedStatuses(stepKey).includes(rawTaskStatus) || ['FAILED', 'ERROR'].includes(currentStatus))) {
+      throw createWinPatchError(
+        taskErrorMessage.value ? new Error(taskErrorMessage.value) : null,
+        'patches.windows.operationFailed',
+        () => ({ p0: stepLabel() })
+      )
+    }
+    if (stepKey !== 'RESTART' && ['SUCCESS', 'SKIPPED'].includes(currentStatus)) return
 
     if (!currentTaskId.value) {
       throw createPatchTaskError('patches.windows.installNotCreated')
     }
 
-    const stepLabel = () =>
-      WIN_PATCH_INSTALL_PIPELINE_STEPS.find(item => item.key === stepKey)?.label || stepKey
     const actionLabel = () => action === 'skip' ? t('patches.windows.skipNamedStep', { p0: stepLabel() }) : stepLabel()
 
     try {
@@ -869,13 +901,16 @@ export function useWinPatchInstallWizard({
           : await winPatchApi.executeTaskStep(currentTaskId.value, taskDetail.value, {
               stepKey,
               taskType: 'INSTALL',
-              ...executeOptions
+              confirmText: '确认重启',
+              isCurrent
             })
+      if (!isCurrent()) return
       applyTaskSnapshot(unwrapResponse(response))
 
-      if (action === 'skip' && normalizedStepKey !== 'RESTART') {
+      if (action === 'skip' && stepKey !== 'RESTART') {
+        if (retryPreCheck) skippedSteps.value['pre-check'] = true
         taskAuditSteps.value = taskAuditSteps.value.map(step => {
-          if (normalizeUpper(step?.step) !== normalizedStepKey) {
+          if (normalizeUpper(step?.step) !== stepKey) {
             return step
           }
 
@@ -887,58 +922,85 @@ export function useWinPatchInstallWizard({
       }
       await waitForStepCompletion(stepKey, actionLabel)
     } catch (error) {
+      if (error.queryInterrupted) throw error
       throw createWinPatchError(error, 'patches.windows.operationFailed', () => ({ p0: actionLabel() }))
     }
   }
 
-  async function startExecution() {
-    if (dialogBusy.value || pipelineStatus.value === 'submitted') {
+  function checkUnexpectedApproval(task) {
+    if (getTaskStatusValue(task) === 'PENDING_APPROVAL') {
+      pipelineStatus.value = 'failed'
+      throw createPatchTaskError('patches.windows.installApprovalUnexpected')
+    }
+  }
+
+  async function startExecution(preCheckAction) {
+    const retryPreCheck = preCheckFailed.value && ['execute', 'skip'].includes(preCheckAction)
+    if (dialogBusy.value || pipelineStatus.value === 'success' ||
+      (pipelineStatus.value === 'failed' && !retryPreCheck)) {
       return
     }
 
+    const session = sessionId
+    const isCurrent = () => session === sessionId
     executionSubmitting.value = true
-    pipelineStatus.value = 'running'
+    queryPaused.value = false
     taskErrorMessage.value = ''
     activeStep.value = lastStepIndex
 
     try {
-      await ensureTaskCreated()
-      if (!skippedSteps.value['pre-check']) {
-        await syncScriptConfig('pre-check', preScriptConfig.value, () => t('patches.windows.preCheckScript'))
-      }
-      if (!skippedSteps.value.validate) {
-        await syncScriptConfig('validate', validateScriptConfig.value, () => t('patches.linux.validationScript'))
+      await ensureTaskCreated(isCurrent)
+      if (!isCurrent()) return
+      checkUnexpectedApproval(createdTask.value)
+      if (!scriptsSynced.value) {
+        if (!skippedSteps.value['pre-check']) {
+          await syncScriptConfig('pre-check', preScriptConfig.value, () => t('patches.windows.preCheckScript'))
+          if (!isCurrent()) return
+        }
+        if (!skippedSteps.value.validate) {
+          await syncScriptConfig('validate', validateScriptConfig.value, () => t('patches.linux.validationScript'))
+          if (!isCurrent()) return
+        }
+        scriptsSynced.value = true
       }
 
-      if (pendingApproval.value) {
-        pipelineStatus.value = 'idle'
-        ElMessage.success(t('patches.linux.applicationSubmitted'))
-        return
+      if (!resumePolling) {
+        const task = await loadTaskRuntime({ silent: true })
+        if (!isCurrent()) return
+        checkUnexpectedApproval(task)
       }
-      if (backendManagedInstall.value) {
-        pipelineStatus.value = 'submitted'
-        ElMessage.success(t('patches.changeControl.automaticInstallSubmitted'))
-        return
+
+      pipelineStatus.value = 'running'
+      const skipPreCheck = skippedSteps.value['pre-check'] || !hasConfiguredScript(preScriptConfig.value)
+      const steps = [
+        ['PRE_CHECK', retryPreCheck ? preCheckAction : skipPreCheck ? 'skip' : 'execute'],
+        ['INSTALL', 'execute'],
+        ['RESTART', skippedSteps.value.restart || !installOptions.value.reboot ? 'skip' : 'execute'],
+        ['VALIDATE', skippedSteps.value.validate || !hasConfiguredScript(validateScriptConfig.value) ? 'skip' : 'execute']
+      ]
+      for (; nextStep < steps.length; nextStep += 1) {
+        const [stepKey, action] = steps[nextStep]
+        if (resumePolling) {
+          const step = WIN_PATCH_INSTALL_PIPELINE_STEPS.find(item => item.key === stepKey)
+          await waitForStepCompletion(stepKey, () => step.label)
+        } else {
+          await triggerTaskStep(stepKey, action, {
+            isCurrent,
+            retryPreCheck: retryPreCheck && stepKey === 'PRE_CHECK'
+          })
+        }
+        if (!isCurrent()) return
+        resumePolling = false
       }
-      await triggerTaskStep(
-        'PRE_CHECK',
-        skippedSteps.value['pre-check'] || !hasConfiguredScript(preScriptConfig.value)
-          ? 'skip'
-          : 'execute'
-      )
-      await triggerTaskStep('INSTALL', 'execute')
-      await triggerTaskStep(
-        'RESTART',
-        skippedSteps.value.restart || !installOptions.value.reboot ? 'skip' : 'execute',
-        { confirmText: '确认重启' }
-      )
-      await triggerTaskStep(
-        'VALIDATE',
-        skippedSteps.value.validate || !hasConfiguredScript(validateScriptConfig.value)
-          ? 'skip'
-          : 'execute'
-      )
-      await loadTaskRuntime({ silent: true })
+
+      if (installOptions.value.rescanAfter) {
+        try {
+          await winPatchApi.createScanTask(taskHostIds)
+        } catch {
+          if (isCurrent()) ElMessage.warning(t('patches.windows.installRescanFailed'))
+        }
+        if (!isCurrent()) return
+      }
 
       pipelineStatus.value = 'success'
       ElMessage.success(t('patches.windows.installCompleted'))
@@ -947,18 +1009,21 @@ export function useWinPatchInstallWizard({
         onSuccess(taskDetail.value || createdTask.value || null)
       }
     } catch (error) {
-      if (isChangeControlCancelled(error)) {
-        pipelineStatus.value = currentTaskId.value ? 'paused' : 'idle'
-        return
+      if (!isCurrent()) return
+      if (error.queryInterrupted) {
+        resumePolling = true
+        queryPaused.value = true
+        pipelineStatus.value = 'paused'
+      } else if (pipelineStatus.value === 'running') {
+        pipelineStatus.value = error?.response?.status === 400 ? 'paused' : 'failed'
       }
-      pipelineStatus.value = !currentTaskId.value || backendManagedInstall.value
-        ? 'idle'
-        : error?.response?.status === 400 ? 'paused' : 'failed'
       taskErrorMessage.value = getWinPatchErrorFeedback(error, localMessage('patches.windows.installFailed'))
       ElMessage.error(taskErrorMessage.value)
     } finally {
-      executionSubmitting.value = false
-      stopRuntimePolling()
+      if (isCurrent()) {
+        executionSubmitting.value = false
+        stopRuntimePolling()
+      }
     }
   }
 
@@ -1034,7 +1099,14 @@ export function useWinPatchInstallWizard({
   }
 
   function resetState() {
+    sessionId += 1
+    cancelWait?.()
     stopRuntimePolling()
+    nextStep = 0
+    resumePolling = false
+    taskHostIds = []
+    scriptsSynced.value = false
+    queryPaused.value = false
     activeStep.value = 0
     installOptions.value = createInstallOptions()
     preScriptConfig.value = createScriptConfig()
@@ -1043,7 +1115,6 @@ export function useWinPatchInstallWizard({
     executionSubmitting.value = false
     runtimeLoading.value = false
     createdTask.value = null
-    planDraft.value = {}
     taskDetail.value = null
     taskHosts.value = []
     taskAuditSteps.value = []
@@ -1052,6 +1123,8 @@ export function useWinPatchInstallWizard({
     pipelineStatus.value = 'idle'
     clearRunResult()
   }
+
+  onUnmounted(resetState)
 
   return {
     activeStep,
@@ -1074,7 +1147,9 @@ export function useWinPatchInstallWizard({
     pipelineItemMap,
     pipelineItems,
     pipelineStatus,
+    preCheckFailed,
     preScriptConfig,
+    queryPaused,
     resetState,
     runtimeLoading,
     selectedPatchItems,
@@ -1082,8 +1157,6 @@ export function useWinPatchInstallWizard({
     showRunResultDialog,
     skipCurrentStep,
     skippedSteps,
-    planDraft,
-    pendingApproval,
     startExecution,
     taskDetail,
     taskErrorMessage,

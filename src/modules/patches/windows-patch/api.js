@@ -54,18 +54,25 @@ function extractResponseData(result) {
   return result.value?.data ?? result.value ?? null
 }
 
-async function executeWindowsRestart(taskId, options) {
-  const response = await patchInstallApi.getRestartOptions(taskId)
-  if (options.isCurrent?.() === false) return
-  const data = response?.data
-  const confirmText = data?.confirmText
-    ? await requestConfirmationPhrase({
-      confirmText: data.confirmText, message: data.restartReason
-    }, t('patches.linux.confirmRestart'))
-    : String(options.confirmText || '确认重启').trim() || '确认重启'
+async function executeWindowsRestart(taskId, options, taskType) {
+  const isInstall = taskType === 'INSTALL'
+  let confirmText = String(options.confirmText || '确认重启').trim() || '确认重启'
+  if (!isInstall) {
+    const { data } = await patchInstallApi.getRestartOptions(taskId)
+    if (options.isCurrent?.() === false) return
+    if (data?.confirmText) {
+      confirmText = await requestConfirmationPhrase({
+        confirmText: data.confirmText, message: data.restartReason
+      }, t('patches.linux.confirmRestart'))
+    }
+  }
   if (options.isCurrent?.() === false) return
   await patchInstallApi.confirmRestart(taskId, true, confirmText)
-  return patchInstallApi.executeRestart(taskId, { isCurrent: options.isCurrent })
+  if (options.isCurrent?.() === false) return
+  return patchInstallApi.executeRestart(taskId, {
+    isCurrent: options.isCurrent,
+    ...(isInstall && { osType: 'windows' })
+  })
 }
 
 export const winPatchApi = {
@@ -88,7 +95,7 @@ export const winPatchApi = {
     return apiService.post(`${WIN_PATCH_API_PREFIX}/tasks/scan`, body)
   },
 
-  // 安装：复用 Linux 流程化向导 POST /api/vap/v2/patch/task/create，仅以 osType=windows 区分
+  // Windows 安装在向导内按步骤执行，使用 osType=windows 创建任务。
   createInstallTask(payload = {}, options) {
     const restartRequired = payload.reboot === true
     return patchInstallApi.createTask({
@@ -96,8 +103,7 @@ export const winPatchApi = {
       hostIds: normalizeIdList(payload.hostIds),
       patchStatusIds: normalizeIdList(payload.patchStatusIds),
       restartRequired,
-      restartAction: restartRequired ? 'system' : 'none',
-      ...implementationPlan(payload)
+      restartAction: restartRequired ? 'system' : 'none'
     }, options)
   },
 
@@ -139,7 +145,7 @@ export const winPatchApi = {
     }
 
     if (stepKey === 'INSTALL') {
-      return patchInstallApi.executeInstallTask(taskId, { isCurrent: options.isCurrent })
+      return patchInstallApi.executeInstallTask(taskId, { osType: 'windows' })
     }
 
     if (stepKey === 'ROLLBACK') {
@@ -147,7 +153,7 @@ export const winPatchApi = {
     }
 
     if (stepKey === 'RESTART') {
-      return executeWindowsRestart(taskId, options)
+      return executeWindowsRestart(taskId, options, taskType)
     }
 
     if (stepKey === 'VALIDATE') {
@@ -255,10 +261,14 @@ export const winPatchApi = {
 
       const taskData = extractResponseData(taskResult)
       const auditData = extractResponseData(auditResult)
+      const { status, currentStep, errorMessage } = taskData || {}
 
       const mergedTask = {
         ...(taskData && typeof taskData === 'object' ? taskData : {}),
-        ...(auditData?.task && typeof auditData.task === 'object' ? auditData.task : {})
+        ...(auditData?.task && typeof auditData.task === 'object' ? auditData.task : {}),
+        ...(status && { status }),
+        ...(currentStep && { currentStep }),
+        ...(errorMessage !== undefined && { errorMessage })
       }
 
       const steps = Array.isArray(auditData?.steps)

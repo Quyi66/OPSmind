@@ -39,7 +39,7 @@ export function usePatchTaskFlow({
   resolveApiErrorMessage,
   stopPolling,
   backendRestartReason,
-  backendManagedInstall,
+  automaticSubmissionKey,
   installConfig,
   resetScriptState,
   hasFixedHosts,
@@ -49,8 +49,10 @@ export function usePatchTaskFlow({
 }) {
   let session = 0
   const isBusy = () => executionSubmitting?.value || pipelineStatus.value === 'running'
-  const configurationLocked = () => isBusy() || pipelineStatus.value === 'paused' ||
-    (unref(backendManagedInstall) && Boolean(createdTaskId.value)) ||
+  const configurationLocked = () =>
+    isBusy() ||
+    pipelineStatus.value === 'paused' ||
+    (unref(automaticSubmissionKey) && Boolean(createdTaskId.value)) ||
     taskDetailData?.value?.status === 'PENDING_APPROVAL'
 
   function resetInstallState() {
@@ -110,9 +112,10 @@ export function usePatchTaskFlow({
       return false
     }
 
-    if (unref(backendManagedInstall)) {
+    const submissionKey = unref(automaticSubmissionKey)
+    if (submissionKey) {
       pipelineStatus.value = 'submitted'
-      ElMessage.success(t('patches.changeControl.automaticInstallSubmitted'))
+      ElMessage.success(t(submissionKey))
       return false
     }
 

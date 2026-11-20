@@ -13,10 +13,13 @@ const api = vi.hoisted(() => ({
   login: 'requester',
   getPatchRebootOnHost: vi.fn(),
   createTask: vi.fn(),
+  createRollbackTask: vi.fn(),
   createPkgUpdateTask: vi.fn(),
   getTask: vi.fn(),
+  getRollbackInfo: vi.fn(),
   executePreCheck: vi.fn(),
   executeInstallTask: vi.fn(),
+  executeRollbackTask: vi.fn(),
   skipPreCheck: vi.fn(),
   skipValidate: vi.fn(),
   updateScript: vi.fn(),
@@ -226,6 +229,106 @@ describe('Linux task wizard language changes', () => {
     expect(api.createTask.mock.lastCall[0]).not.toHaveProperty('planEndTime')
     expect(api.executePreCheck).toHaveBeenCalledExactlyOnceWith('immediate-task')
     expect(api.executeInstallTask).toHaveBeenCalledExactlyOnceWith('immediate-task', expect.any(Object))
+    expect(vm.pipelineStatus).toBe('success')
+  })
+
+  it.each(['planStartTime', 'planEndTime'])(
+    'submits an admin rollback with %s without starting its pipeline',
+    async timeField => {
+      api.login = 'admin'
+      api.createRollbackTask.mockResolvedValueOnce({
+        data: { id: 'planned-rollback', status: 'CREATED' }
+      })
+      api.updateScript.mockResolvedValue({})
+      const { wrapper, vm } = await open(
+        Wizard,
+        {
+          taskMode: 'rollback',
+          operationType: 'rollback',
+          histUpdateIds: ['history-id'],
+          patchesToInstall: [{ patch_id: 'patch-id' }]
+        },
+        {
+          'el-dialog': Slot,
+          ElAlert: { props: ['title'], template: '<div>{{ title }}</div>' },
+          'el-button': {
+            props: ['to'],
+            template: '<button :data-route="to?.name"><slot /></button>'
+          }
+        }
+      )
+      vm.installStep = vm.finalStepIndex
+      vm.confirmedHosts = [{ hostId: 'host-id' }]
+      vm.planDraft[timeField] = '2026-11-21 22:00:00'
+      await nextTick()
+      await api.executePreCheck.withImplementation(
+        () => Promise.reject(new Error('未到计划执行时间')),
+        () => vm.executeStep()
+      )
+
+      expect(api.createRollbackTask).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          hostIds: ['host-id'],
+          patchIds: ['patch-id'],
+          histUpdateIds: ['history-id'],
+          [timeField]: Date.parse('2026-11-21T22:00:00+08:00')
+        }),
+        expect.any(Object)
+      )
+      expect(api.updateScript).toHaveBeenNthCalledWith(1, 'planned-rollback', 'pre-check', '')
+      expect(api.updateScript).toHaveBeenNthCalledWith(2, 'planned-rollback', 'validate', '')
+      expect(api.executePreCheck).not.toHaveBeenCalled()
+      expect(api.skipPreCheck).not.toHaveBeenCalled()
+      expect(api.executeRollbackTask).not.toHaveBeenCalled()
+      expect(api.getTask).not.toHaveBeenCalled()
+      expect(vm.pipelineStatus).toBe('submitted')
+      expect(vm.primaryButtonText).toBe(t('patches.changeControl.submitRollbackTask'))
+      expect(wrapper.text()).toContain(t('patches.changeControl.automaticRollbackSubmitted'))
+      expect(wrapper.get('[data-route="patches-processLogs"]').text()).toBe(
+        t('patches.changeControl.openProcessLog')
+      )
+    }
+  )
+
+  it.each(['admin', 'requester'])('shows the immediate rollback explanation only for admin (%s)', async login => {
+    api.login = login
+    const { wrapper, vm } = await open(
+      Wizard,
+      { taskMode: 'rollback', operationType: 'rollback' },
+      { 'el-dialog': Slot }
+    )
+    vm.installStep = vm.finalStepIndex
+    await nextTick()
+    expect(wrapper.getComponent({ name: 'PatchImplementationPlan' }).props()).toMatchObject({
+      showImmediateRollbackHint: login === 'admin',
+      showImmediateInstallHint: false,
+      showImmediateApprovalHint: false
+    })
+  })
+
+  it('runs the existing rollback pipeline for an admin with a blank plan', async () => {
+    api.login = 'admin'
+    api.createRollbackTask.mockResolvedValueOnce({
+      data: { id: 'immediate-rollback', status: 'CREATED' }
+    })
+    api.updateScript.mockResolvedValue({})
+    for (const status of ['PRE_CHECK_DONE', 'ROLLBACK_DONE', 'RESTART_DONE', 'COMPLETED']) {
+      api.getTask.mockResolvedValueOnce({ data: { id: 'immediate-rollback', status } })
+    }
+    const { vm } = await open(Wizard, { taskMode: 'rollback', operationType: 'rollback' })
+    vm.installStep = vm.finalStepIndex
+    vm.confirmedHosts = [{ hostId: 'host-id' }]
+
+    await vm.executeStep()
+
+    expect(api.createRollbackTask).toHaveBeenCalledTimes(1)
+    expect(api.createRollbackTask.mock.lastCall[0]).not.toHaveProperty('planStartTime')
+    expect(api.createRollbackTask.mock.lastCall[0]).not.toHaveProperty('planEndTime')
+    expect(api.executePreCheck).toHaveBeenCalledExactlyOnceWith('immediate-rollback')
+    expect(api.executeRollbackTask).toHaveBeenCalledExactlyOnceWith(
+      'immediate-rollback',
+      expect.any(Object)
+    )
     expect(vm.pipelineStatus).toBe('success')
   })
 

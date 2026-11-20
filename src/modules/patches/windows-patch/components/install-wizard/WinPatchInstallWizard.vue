@@ -2,7 +2,8 @@
   <el-dialog
     v-model="visibleModel"
     :title="t('patches.linux.installWizard')"
-    width="1000px"
+    width="min(1000px, calc(100% - 32px))"
+    top="5vh"
     destroy-on-close
     append-to-body
     class="install-dialog win-patch-install-wizard"
@@ -60,7 +61,7 @@
     />
 
     <WinPatchInstallWizardExecuteStep
-      v-show="currentStepKey === 'execute'"
+      v-if="currentStepKey === 'execute'"
       :available-run-items="availableRunItems"
       :error-message="taskErrorMessage"
       :host-summaries="hostSummaries"
@@ -68,21 +69,13 @@
       :install-options="installOptions"
       :pipeline-items="pipelineItems"
       :pipeline-status="pipelineStatus"
+      :query-paused="queryPaused"
       :pre-script-config="preScriptConfig"
       :selected-patches="selectedPatchItems"
       :skipped-steps="skippedSteps"
-      :task-id="currentTaskId"
       :validate-script-config="validateScriptConfig"
       @view-run="openRunResult"
     />
-
-    <PatchImplementationPlan v-if="currentStepKey === 'execute' && !currentTaskId"
-      v-model="planDraft" :disabled="dialogBusy" :show-immediate-approval-hint="!adminInstall"
-      :show-immediate-install-hint="adminInstall" />
-    <el-alert v-if="pendingApproval" :title="t('patches.linux.awaitApprovalHint')"
-      type="info" :closable="false" />
-    <el-alert v-else-if="pipelineStatus === 'submitted'" :title="t('patches.changeControl.automaticInstallSubmitted')"
-      type="info" :closable="false" />
 
     <template #footer>
       <div class="dialog-footer win-patch-install-wizard__footer">
@@ -106,22 +99,24 @@
           {{ t('patches.linux.nextStep') }}
         </el-button>
 
-        <el-button v-else-if="pipelineStatus === 'submitted'" tag="router-link"
-          :to="{ name: 'patches-processLogs' }" @click="visibleModel = false">
-          {{ t('patches.changeControl.openProcessLog') }}
-        </el-button>
-        <el-button v-else-if="pendingApproval" tag="router-link"
-          :to="{ name: 'patches-installTasks', query: { taskId: currentTaskId } }">
-          {{ t('patches.changeControl.openApplication') }}
+        <el-button v-else-if="dialogBusy" type="primary" loading disabled>
+          {{ pipelineStatus === 'running' ? t('patches.linux.executingEllipsis') : t('patches.linux.preparingExecution') }}
         </el-button>
 
-        <el-button v-else-if="dialogBusy" type="primary" loading disabled>{{ t('patches.linux.executingEllipsis') }}</el-button>
+        <template v-else-if="preCheckFailed">
+          <el-button type="primary" @click="startExecution('execute')">
+            {{ t('patches.linux.recheck') }}
+          </el-button>
+          <el-button type="danger" plain @click="handleSkipPreCheck">
+            {{ t('patches.linux.skipAndContinue') }}
+          </el-button>
+        </template>
 
         <el-button
           v-else
           type="primary"
           :disabled="
-            !['success', 'failed'].includes(pipelineStatus) && selectedPatchStatusIds.length === 0
+            !currentTaskId && selectedPatchStatusIds.length === 0
           "
           @click="handlePrimaryAction"
         >
@@ -140,10 +135,8 @@
 
 <script setup>
 import { t } from '@/core/i18n'
-import { useAuth } from '@/core/auth'
-import PatchImplementationPlan from '../../../components/change-control/PatchImplementationPlan.vue'
 import { computed, toRef } from 'vue'
-import { isImmediateInstallApplication } from '../../../utils/patchInstallSchedule'
+import { ElMessageBox } from 'element-plus'
 import ExecuteResultDialog from '@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue'
 import WinPatchInstallWizardExecuteStep from './WinPatchInstallWizardExecuteStep.vue'
 import WinPatchInstallWizardRestartStep from './WinPatchInstallWizardRestartStep.vue'
@@ -172,8 +165,6 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:modelValue', 'submitted', 'success'])
-const { user } = useAuth()
-const adminInstall = computed(() => user.value?.login === 'admin')
 
 const visibleModel = computed({
   get: () => props.modelValue,
@@ -190,8 +181,6 @@ const {
   currentStepKey,
   currentStepSkippable,
   currentTaskId,
-  planDraft,
-  pendingApproval,
   dialogBusy,
   goBack,
   goNext,
@@ -200,7 +189,9 @@ const {
   pipelineItemMap,
   pipelineItems,
   pipelineStatus,
+  preCheckFailed,
   preScriptConfig,
+  queryPaused,
   resetState,
   selectedPatchItems,
   selectedPatchStatusIds,
@@ -218,17 +209,16 @@ const {
 } = useWinPatchInstallWizard({
   hostSummary: toRef(props, 'hostSummary'),
   selectedRows: toRef(props, 'selectedRows'),
-  adminInstall,
   onSubmitted: task => emit('submitted', task),
   onSuccess: task => emit('success', task)
 })
 
-const startImmediately = computed(() => adminInstall.value && isImmediateInstallApplication(planDraft.value))
 const primaryButtonText = computed(() => {
   if (pipelineStatus.value === 'success') return t('execution.jobStatus.COMPLETED')
   if (pipelineStatus.value === 'failed') return t('common.close')
-  if (startImmediately.value) return t('patches.changeControl.startInstallNow')
-  return t(adminInstall.value ? 'patches.changeControl.submitInstallTask' : 'patches.windows.startInstallation')
+  if (queryPaused.value) return t('patches.linux.resumeQuery')
+  if (currentTaskId.value) return t('common.retry')
+  return t('patches.windows.startInstallation')
 })
 
 async function handlePrimaryAction() {
@@ -238,6 +228,24 @@ async function handlePrimaryAction() {
   }
 
   await startExecution()
+}
+
+async function handleSkipPreCheck() {
+  const taskId = currentTaskId.value
+  try {
+    await ElMessageBox.confirm(t('patches.linux.skipPrecheckConfirm'), t('patches.linux.notice'), {
+      closeOnClickModal: false,
+      closeOnPressEscape: false,
+      get confirmButtonText() { return t('patches.linux.confirmSkip') },
+      get cancelButtonText() { return t('common.cancel') },
+      type: 'warning'
+    })
+  } catch {
+    return
+  }
+  if (visibleModel.value && taskId === currentTaskId.value && preCheckFailed.value) {
+    await startExecution('skip')
+  }
 }
 </script>
 
@@ -253,6 +261,5 @@ async function handlePrimaryAction() {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  min-height: 560px;
 }
 </style>

@@ -144,14 +144,11 @@ describe('Windows patch workflow language changes', () => {
     expect(api.saveWsusConfig).toHaveBeenCalledExactlyOnceWith({ wsusUrl: 'http://原始-wsus', wsusPort: 8530, useSsl: false, description: '后端原始描述' })
   })
 
-  it.each([
-    ['INSTALL', useWinPatchInstallWizard, 'createInstallTask'],
-    ['ROLLBACK', useWinPatchRollbackWizard, 'createRollbackTask']
-  ])('%s preserves a submitted application without dispatching pending steps', async (kind, useWizard, createTask) => {
-    const task = { id: 'pending-task', taskType: kind, status: 'PENDING_APPROVAL' }
-    api[createTask].mockResolvedValue({ data: task })
+  it('preserves a submitted rollback application without dispatching pending steps', async () => {
+    const task = { id: 'pending-task', taskType: 'ROLLBACK', status: 'PENDING_APPROVAL' }
+    api.createRollbackTask.mockResolvedValue({ data: task })
     api.getTaskDetail.mockResolvedValue({ data: { task, steps: [] } })
-    const state = wizard(useWizard)
+    const state = wizard(useWinPatchRollbackWizard)
     await state.startExecution()
     expect(state.pendingApproval.value).toBe(true)
     expect(state.currentTaskId.value).toBe('pending-task')
@@ -159,13 +156,10 @@ describe('Windows patch workflow language changes', () => {
     expect(api.skipTaskStep).not.toHaveBeenCalled()
   })
 
-  it.each([
-    [false, { planEndTime: '2026-11-21 22:00:00' }, 'submitInstallTask'],
-    [true, {}, 'startInstallNow']
-  ])('runs an admin installation in the wizard only when the plan is blank, immediate=%s', async (immediate, plan, buttonLabel) => {
-    api.login = 'admin'
+  it.each(['admin', 'requester'])('runs Windows installation directly from the wizard for %s', async login => {
+    api.login = login
     let status = 'CREATED'
-    const task = () => ({ id: 'admin-task', taskType: 'INSTALL', status })
+    const task = () => ({ id: 'windows-task', taskType: 'INSTALL', status })
     api.createInstallTask.mockImplementationOnce(async () => ({ data: task() }))
     api.getTaskDetail.mockImplementation(async () => ({ data: { task: task(), steps: [] } }))
     const advance = async (_id, _task, { stepKey }) => {
@@ -176,50 +170,77 @@ describe('Windows patch workflow language changes', () => {
     api.skipTaskStep.mockImplementation(advance)
     api.updateTaskScript.mockResolvedValue({})
     const { wrapper, vm } = open(InstallWizard, {
-      modelValue: true, selectedRows: [{ patchStatusId: 'raw-patch', hostId: 'raw-host' }]
-    }, { 'el-button': { props: ['to'], template: '<button :data-route="to?.name"><slot /></button>' }, 'el-alert': true })
-    vm.activeStep = WIN_PATCH_INSTALL_WIZARD_STEPS.length - 1
-    vm.planDraft = plan
+      modelValue: true,
+      selectedRows: [{ patchStatusId: 'raw-patch', hostId: 'raw-host', kbNumber: 'KB12345' }]
+    }, {
+      'el-button': { props: ['to'], template: '<button :data-route="to?.name"><slot /></button>' },
+      'el-alert': true,
+      WinPatchInstallWizardExecuteStep: false
+    })
+    vm.updateInstallOptions({ reboot: true })
+    vm.activeStep = WIN_PATCH_INSTALL_WIZARD_STEPS.findIndex(step => step.key === 'restart')
+    vm.skipCurrentStep()
     vm.updatePreScriptConfig({ content: 'Write-Output test' })
+    vm.updateValidateScriptConfig({ content: 'Write-Output validate' })
     await flushPromises()
-    expect(wrapper.getComponent({ name: 'PatchImplementationPlan' }).props('showImmediateInstallHint')).toBe(true)
-    const submit = wrapper.findAll('button').find(button => button.text() === t(`patches.changeControl.${buttonLabel}`))
+    expect(wrapper.findComponent({ name: 'PatchImplementationPlan' }).exists()).toBe(false)
+    expect(wrapper.get('.task-step-editor').text()).toContain('KB12345')
+    expect(wrapper.find('.pipeline-timeline').exists()).toBe(false)
+    const start = wrapper.findAll('button').find(button => button.text() === t('patches.windows.startInstallation'))
 
-    await submit.trigger('click')
+    await start.trigger('click')
     await flushPromises()
 
-    expect(api.createInstallTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      ...plan
-    }))
-    expect(vm.pipelineStatus).toBe(immediate ? 'success' : 'submitted')
-    expect(wrapper.text()).not.toContain(t('patches.changeControl.openApplication'))
-    expect(api.updateTaskScript).toHaveBeenCalledWith('admin-task', 'pre-check', 'Write-Output test')
+    expect(api.createInstallTask).toHaveBeenCalledExactlyOnceWith(
+      { hostIds: ['raw-host'], patchStatusIds: ['raw-patch'], reboot: false },
+      { isCurrent: expect.any(Function) }
+    )
+    expect(vm.pipelineStatus).toBe('success')
+    expect(wrapper.find('[data-route="patches-installTasks"]').exists()).toBe(false)
+    expect(wrapper.find('[data-route="patches-processLogs"]').exists()).toBe(false)
+    expect(api.updateTaskScript).toHaveBeenCalledWith('windows-task', 'pre-check', 'Write-Output test')
+    expect(api.updateTaskScript).toHaveBeenCalledWith('windows-task', 'validate', 'Write-Output validate')
     expect(api.executeTaskStep.mock.calls.map(([, , options]) => options.stepKey))
-      .toEqual(immediate ? ['PRE_CHECK', 'INSTALL'] : [])
-    expect(api.skipTaskStep.mock.calls.map(([, , options]) => options.stepKey))
-      .toEqual(immediate ? ['RESTART', 'VALIDATE'] : [])
-    const openLog = wrapper.findAll('button').find(button => button.text() === t('patches.changeControl.openProcessLog'))
-    if (!immediate) {
-      expect(openLog.attributes('data-route')).toBe('patches-processLogs')
-      await openLog.trigger('click')
-      expect(wrapper.emitted('update:modelValue').at(-1)).toEqual([false])
-    } else {
-      expect(openLog).toBeUndefined()
-    }
+      .toEqual(['PRE_CHECK', 'INSTALL', 'VALIDATE'])
+    expect(api.skipTaskStep.mock.calls.map(([, , options]) => options.stepKey)).toEqual(['RESTART'])
   })
 
-  it('honors skipping the restart step after confirming a restart', async () => {
+  it('reports unexpected server-side approval without attempting to start or recreate the task', async () => {
     const task = { id: 'pending-task', taskType: 'INSTALL', status: 'PENDING_APPROVAL' }
     api.createInstallTask.mockResolvedValue({ data: task })
-    api.getTaskDetail.mockResolvedValue({ data: { task, steps: [] } })
     const state = wizard(useWinPatchInstallWizard)
-    state.updateInstallOptions({ reboot: true })
-    state.activeStep.value = WIN_PATCH_INSTALL_WIZARD_STEPS.findIndex(step => step.key === 'restart')
-    state.skipCurrentStep()
 
     await state.startExecution()
+    await state.startExecution()
 
-    expect(api.createInstallTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reboot: false }))
+    expect(state.currentTaskId.value).toBe('pending-task')
+    expect(state.pipelineStatus.value).toBe('failed')
+    expect(state.taskErrorMessage.value).toBe(t('patches.windows.installApprovalUnexpected'))
+    expect(api.createInstallTask).toHaveBeenCalledTimes(1)
+    expect(api.updateTaskScript).not.toHaveBeenCalled()
+    expect(api.executeTaskStep).not.toHaveBeenCalled()
+    expect(api.skipTaskStep).not.toHaveBeenCalled()
+  })
+
+  it('retries script preparation on the same Windows installation task', async () => {
+    const task = { id: 'windows-task', status: 'CREATED' }
+    api.createInstallTask.mockResolvedValue({ data: task })
+    api.getTaskDetail.mockResolvedValue({ data: { task } })
+    api.updateTaskScript.mockRejectedValueOnce(new Error('temporary failure')).mockResolvedValue({})
+    const state = wizard(useWinPatchInstallWizard)
+    state.updatePreScriptConfig({ content: 'Write-Output test' })
+
+    await state.startExecution()
+    expect(state.currentTaskId.value).toBe('windows-task')
+    expect(state.pipelineStatus.value).toBe('idle')
+    expect(api.executeTaskStep).not.toHaveBeenCalled()
+
+    api.executeTaskStep.mockRejectedValueOnce(new Error('pre-check failed'))
+    await state.startExecution()
+
+    expect(api.createInstallTask).toHaveBeenCalledTimes(1)
+    expect(api.updateTaskScript).toHaveBeenCalledTimes(3)
+    expect(api.executeTaskStep).toHaveBeenCalledExactlyOnceWith('windows-task', expect.any(Object), expect.objectContaining({ stepKey: 'PRE_CHECK' }))
   })
 
   it.each([
@@ -296,7 +317,9 @@ describe('Windows patch workflow language changes', () => {
   })
 
   it('keeps the current step name reactive in a locally generated execution failure', async () => {
-    api.createInstallTask.mockResolvedValue({ data: { id: 'raw-task', taskType: 'INSTALL', status: 'CREATED' } })
+    const task = { id: 'raw-task', taskType: 'INSTALL', status: 'CREATED' }
+    api.createInstallTask.mockResolvedValue({ data: task })
+    api.getTaskDetail.mockResolvedValue({ data: { task } })
     api.skipTaskStep.mockRejectedValue({})
     const state = wizard(useWinPatchInstallWizard)
     await state.startExecution()

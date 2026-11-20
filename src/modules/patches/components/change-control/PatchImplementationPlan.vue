@@ -3,8 +3,8 @@
     <header class="implementation-plan__header">
       <h3 :id="`${id}-title`">{{ t('patches.changeControl.plan') }}</h3>
       <p>{{ t('patches.changeControl.serverTime') }}</p>
-      <p v-if="!scheduled && (showImmediateInstallHint || showImmediateApprovalHint)" class="implementation-plan__approval-hint">
-        {{ t(showImmediateInstallHint ? 'patches.changeControl.immediateInstallPlanHint' : 'patches.changeControl.immediateApprovalPlanHint') }}
+      <p v-if="!scheduled && immediateHintKey" class="implementation-plan__approval-hint">
+        {{ t(immediateHintKey) }}
       </p>
     </header>
     <div class="implementation-plan__dates">
@@ -45,12 +45,25 @@
 </template>
 
 <script setup>
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import { t } from '@/core/i18n'
 
 const id = useId()
 const model = defineModel({ type: Object, required: true })
-defineProps({ scheduled: Boolean, disabled: Boolean, showImmediateApprovalHint: Boolean, showImmediateInstallHint: Boolean })
+const props = defineProps({
+  scheduled: Boolean,
+  disabled: Boolean,
+  showImmediateApprovalHint: Boolean,
+  showImmediateInstallHint: Boolean,
+  showImmediateRollbackHint: Boolean
+})
+
+const immediateHintKey = computed(() => {
+  if (props.showImmediateRollbackHint) return 'patches.changeControl.immediateRollbackPlanHint'
+  if (props.showImmediateInstallHint) return 'patches.changeControl.immediateInstallPlanHint'
+  if (props.showImmediateApprovalHint) return 'patches.changeControl.immediateApprovalPlanHint'
+  return ''
+})
 </script>
 
 <style scoped>

@@ -19,6 +19,7 @@ export function useWinPatchPolling(defaultInterval = 5000) {
 
     clearTimer()
     timer = window.setTimeout(() => {
+      timer = null
       void tick(sessionId)
     }, defaultInterval)
   }
@@ -40,8 +41,10 @@ export function useWinPatchPolling(defaultInterval = 5000) {
     } finally {
       isTicking = false
 
-      if (isPolling.value && sessionId === pollSessionId) {
-        schedule(sessionId)
+      if (isPolling.value) {
+        if (sessionId === pollSessionId) schedule(sessionId)
+        // A new immediate poll may have been requested while the previous request was in flight.
+        else if (!timer) void tick(pollSessionId)
       }
     }
   }

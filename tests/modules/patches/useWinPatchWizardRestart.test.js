@@ -123,6 +123,120 @@ describe.each([
     expect(stepCalls(apiMocks.skipTaskStep, 'VALIDATE')).toHaveLength(0)
   }
 
+  if (taskType === 'INSTALL') {
+    it.each(['execute', 'skip'])('can %s a failed pre-check on the same task before installing', async action => {
+      state.status = 'PRE_CHECK_FAILED'
+      const task = () => ({ id: 'task-123', taskType, status: state.status })
+      apiMocks.getTaskDetail.mockImplementation(async () => ({ data: { task: task(), steps: [] } }))
+      const advance = async (_id, _task, { stepKey }) => {
+        state.status = {
+          PRE_CHECK: 'PRE_CHECK_DONE',
+          INSTALL: 'INSTALL_DONE',
+          RESTART: 'RESTART_DONE',
+          VALIDATE: 'COMPLETED'
+        }[stepKey]
+        return { data: task() }
+      }
+      apiMocks.executeTaskStep.mockImplementation(advance)
+      apiMocks.skipTaskStep.mockImplementation(advance)
+      const wizard = createWizard({ reboot: false, preCheck: true })
+      await wizard.startExecution()
+
+      expect(wizard.preCheckFailed.value).toBe(true)
+      expect(apiMocks.executeTaskStep).not.toHaveBeenCalled()
+      expect(apiMocks.skipTaskStep).not.toHaveBeenCalled()
+
+      const retry = wizard.startExecution(action)
+      await vi.advanceTimersByTimeAsync(0)
+      await retry
+
+      const preCheckRequest = action === 'execute' ? apiMocks.executeTaskStep : apiMocks.skipTaskStep
+      expect(stepCalls(preCheckRequest, 'PRE_CHECK')).toHaveLength(1)
+      expect(stepCalls(apiMocks.executeTaskStep, 'INSTALL')).toHaveLength(1)
+      expect(apiMocks.createInstallTask).toHaveBeenCalledTimes(1)
+      expect(wizard.pipelineStatus.value).toBe('success')
+    })
+
+    it.each(['INSTALLING', 'INSTALL_DONE', 'RUNNING'])(
+      'follows a backend-started installation in %s without dispatching it again',
+      async installStatus => {
+        state.status = 'CREATED'
+        const task = () => ({
+          id: 'task-123',
+          taskType,
+          status: state.status,
+          currentStep: state.status === 'RUNNING' ? 'EXECUTE' : undefined
+        })
+        apiMocks.getTaskDetail.mockImplementation(async () => ({ data: { task: task(), steps: [] } }))
+        apiMocks.executeTaskStep.mockImplementationOnce(async () => {
+          state.status = installStatus
+          return { data: task() }
+        })
+
+        const wizard = createWizard({ reboot: false, preCheck: true })
+        const execution = wizard.startExecution()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(stepCalls(apiMocks.executeTaskStep, 'PRE_CHECK')).toHaveLength(1)
+        expect(stepCalls(apiMocks.executeTaskStep, 'INSTALL')).toHaveLength(0)
+        if (installStatus !== 'INSTALL_DONE') {
+          expect(stepCalls(apiMocks.skipTaskStep, 'RESTART')).toHaveLength(0)
+          state.status = 'INSTALL_DONE'
+        }
+        await vi.advanceTimersByTimeAsync(3000)
+        await execution
+
+        expect(apiMocks.executeTaskStep).toHaveBeenCalledTimes(1)
+        expect(wizard.pipelineStatus.value).toBe('success')
+      }
+    )
+
+    it('resumes a dispatched restart after query failures without sending another restart or script update', async () => {
+      const executeStep = apiMocks.executeTaskStep.getMockImplementation()
+      apiMocks.executeTaskStep.mockImplementationOnce(async (...args) => {
+        const result = await executeStep(...args)
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          apiMocks.getTaskDetail.mockRejectedValueOnce(new Error('query failed'))
+        }
+        return result
+      })
+      const wizard = createWizard({ validate: true })
+      const execution = wizard.startExecution()
+      await vi.advanceTimersByTimeAsync(6000)
+      await execution
+
+      expect(wizard.queryPaused.value).toBe(true)
+      expect(wizard.pipelineStatus.value).toBe('paused')
+      expectNoValidate()
+
+      state.status = 'RESTART_DONE'
+      const resumed = wizard.startExecution()
+      await vi.advanceTimersByTimeAsync(0)
+      await resumed
+
+      expect(stepCalls(apiMocks.executeTaskStep, 'RESTART')).toHaveLength(1)
+      expect(stepCalls(apiMocks.executeTaskStep, 'VALIDATE')).toHaveLength(1)
+      expect(apiMocks.createInstallTask).toHaveBeenCalledTimes(1)
+      expect(apiMocks.updateTaskScript).toHaveBeenCalledTimes(1)
+      expect(wizard.pipelineStatus.value).toBe('success')
+    })
+
+    it('submits a selected rescan after validation without treating a scan failure as an install failure', async () => {
+      apiMocks.createScanTask.mockRejectedValue(new Error('scan failed'))
+      const wizard = createWizard({ reboot: false })
+      wizard.updateInstallOptions({ reboot: false, rescanAfter: true })
+      const execution = wizard.startExecution()
+      await vi.advanceTimersByTimeAsync(0)
+      await execution
+
+      expect(apiMocks.createScanTask).toHaveBeenCalledExactlyOnceWith(['host-1'])
+      expect(apiMocks.skipTaskStep.mock.invocationCallOrder.at(-1)).toBeLessThan(
+        apiMocks.createScanTask.mock.invocationCallOrder[0]
+      )
+      expect(wizard.pipelineStatus.value).toBe('success')
+      expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ status: 'COMPLETED' }))
+    })
+  }
+
   if (taskType === 'ROLLBACK') {
     it('shows an unfinished restart as running and recovers from a transient query error', async () => {
       const wizard = createWizard()
