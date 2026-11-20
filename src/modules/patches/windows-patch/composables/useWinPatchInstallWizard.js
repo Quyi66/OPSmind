@@ -4,8 +4,9 @@ import { createPatchTaskError } from '@/modules/patches/utils/patchTaskFeedback'
 import { message as localMessage, messageRef } from '@/core/i18n/feedback'
 import { t } from '@/core/i18n'
 import { isChangeControlCancelled } from '../../utils/changeControl'
+import { isImmediateInstallApplication } from '../../utils/patchInstallSchedule'
 import { createWinPatchError, getWinPatchErrorFeedback, getWinPatchRunTitle } from '../feedback'
-import { computed, ref } from 'vue'
+import { computed, ref, unref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { winPatchApi } from '../api'
 import { WIN_PATCH_INSTALL_PIPELINE_STEPS, WIN_PATCH_INSTALL_WIZARD_STEPS } from '../constants'
@@ -406,6 +407,7 @@ function resolvePipelineStepUiStatus({
 export function useWinPatchInstallWizard({
   hostSummary,
   selectedRows,
+  adminInstall,
   onSubmitted,
   onSuccess
 } = {}) {
@@ -418,6 +420,7 @@ export function useWinPatchInstallWizard({
   const runtimeLoading = ref(false)
   const createdTask = ref(null)
   const planDraft = ref({})
+  const backendManagedInstall = computed(() => unref(adminInstall) && !isImmediateInstallApplication(planDraft.value))
   const pendingApproval = computed(() =>
     pickValue(taskDetail.value || createdTask.value, ['status'], '') === 'PENDING_APPROVAL'
   )
@@ -678,7 +681,7 @@ export function useWinPatchInstallWizard({
       onSubmitted(task)
     }
 
-    await loadTaskRuntime({ silent: true })
+    if (!backendManagedInstall.value) await loadTaskRuntime({ silent: true })
     return taskId
   }
 
@@ -889,7 +892,7 @@ export function useWinPatchInstallWizard({
   }
 
   async function startExecution() {
-    if (dialogBusy.value) {
+    if (dialogBusy.value || pipelineStatus.value === 'submitted') {
       return
     }
 
@@ -910,6 +913,11 @@ export function useWinPatchInstallWizard({
       if (pendingApproval.value) {
         pipelineStatus.value = 'idle'
         ElMessage.success(t('patches.linux.applicationSubmitted'))
+        return
+      }
+      if (backendManagedInstall.value) {
+        pipelineStatus.value = 'submitted'
+        ElMessage.success(t('patches.changeControl.automaticInstallSubmitted'))
         return
       }
       await triggerTaskStep(
@@ -943,7 +951,9 @@ export function useWinPatchInstallWizard({
         pipelineStatus.value = currentTaskId.value ? 'paused' : 'idle'
         return
       }
-      pipelineStatus.value = !currentTaskId.value ? 'idle' : error?.response?.status === 400 ? 'paused' : 'failed'
+      pipelineStatus.value = !currentTaskId.value || backendManagedInstall.value
+        ? 'idle'
+        : error?.response?.status === 400 ? 'paused' : 'failed'
       taskErrorMessage.value = getWinPatchErrorFeedback(error, localMessage('patches.windows.installFailed'))
       ElMessage.error(taskErrorMessage.value)
     } finally {

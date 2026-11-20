@@ -1,5 +1,5 @@
 import { t } from '@/core/i18n'
-import { onUnmounted } from 'vue'
+import { onUnmounted, unref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { isChangeControlCancelled } from '../../../utils/changeControl'
 
@@ -39,6 +39,7 @@ export function usePatchTaskFlow({
   resolveApiErrorMessage,
   stopPolling,
   backendRestartReason,
+  backendManagedInstall,
   installConfig,
   resetScriptState,
   hasFixedHosts,
@@ -49,6 +50,7 @@ export function usePatchTaskFlow({
   let session = 0
   const isBusy = () => executionSubmitting?.value || pipelineStatus.value === 'running'
   const configurationLocked = () => isBusy() || pipelineStatus.value === 'paused' ||
+    (unref(backendManagedInstall) && Boolean(createdTaskId.value)) ||
     taskDetailData?.value?.status === 'PENDING_APPROVAL'
 
   function resetInstallState() {
@@ -105,6 +107,12 @@ export function usePatchTaskFlow({
 
     if (taskDetailData.value?.status === 'PENDING_APPROVAL') {
       ElMessage.success(t('patches.linux.applicationSubmitted'))
+      return false
+    }
+
+    if (unref(backendManagedInstall)) {
+      pipelineStatus.value = 'submitted'
+      ElMessage.success(t('patches.changeControl.automaticInstallSubmitted'))
       return false
     }
 
@@ -206,7 +214,7 @@ export function usePatchTaskFlow({
   }
 
   async function executeStep() {
-    if (executionSubmitting.value || pipelineStatus.value === 'running' ||
+    if (executionSubmitting.value || ['running', 'submitted'].includes(pipelineStatus.value) ||
       taskDetailData?.value?.status === 'PENDING_APPROVAL') return
 
     const token = session

@@ -227,9 +227,12 @@
           v-model="planDraft"
           :disabled="executionSubmitting"
           :show-immediate-approval-hint="!isRollbackTask && user?.login !== 'admin'"
+          :show-immediate-install-hint="adminInstall"
         />
         <el-alert v-if="taskDetailData?.status === 'PENDING_APPROVAL'"
           :title="t('patches.linux.awaitApprovalHint')" :closable="false" type="info" />
+        <el-alert v-else-if="pipelineStatus === 'submitted'"
+          :title="t('patches.changeControl.automaticInstallSubmitted')" :closable="false" type="info" />
         <div class="task-step-editor">
           <div class="task-step-editor__title">
             <i class="fa fa-download" style="margin-right: 6px"></i>
@@ -287,7 +290,7 @@
           </div>
         </div>
         <!-- 任务链执行进度展示 -->
-        <div ref="pipelineSectionRef" class="task-step-action" v-if="pipelineStatus !== 'idle'">
+        <div ref="pipelineSectionRef" class="task-step-action" v-if="!['idle', 'submitted'].includes(pipelineStatus)">
           <PatchTaskPipeline :items="pipelineItems" @show-result="openPipelineResult" />
 
           <PatchTaskPreCheckResult
@@ -327,7 +330,11 @@
 
       <template #footer>
         <div class="dialog-footer">
-          <el-button v-if="taskDetailData?.status === 'PENDING_APPROVAL'" tag="router-link"
+          <el-button v-if="pipelineStatus === 'submitted'" tag="router-link"
+            :to="{ name: 'patches-processLogs' }" @click="isVisible = false">
+            {{ t('patches.changeControl.openProcessLog') }}
+          </el-button>
+          <el-button v-else-if="taskDetailData?.status === 'PENDING_APPROVAL'" tag="router-link"
             :to="{ name: 'patches-installTasks', query: { taskId: createdTaskId } }">
             {{ t('patches.changeControl.openApplication') }}
           </el-button>
@@ -417,7 +424,7 @@
           <!-- 最后一步确认与离开按钮 -->
           <el-button
             v-else-if="
-              installStep === finalStepIndex && pipelineStatus !== 'running' && !executionSubmitting &&
+              installStep === finalStepIndex && !['running', 'submitted'].includes(pipelineStatus) && !executionSubmitting &&
               taskDetailData?.status !== 'PENDING_APPROVAL'
             "
             type="primary"
@@ -427,13 +434,7 @@
               :class="pipelineStatus === 'success' ? 'fa fa-check' : 'fa fa-play'"
               style="margin-right: 4px"
             />
-            {{
-              pipelineStatus === 'success'
-                ? t('execution.jobStatus.COMPLETED')
-                : pipelineStatus === 'paused'
-                  ? t('patches.linux.resumeQuery')
-                  : t('patches.linux.startTask')
-            }}
+            {{ primaryButtonText }}
           </el-button>
         </div>
       </template>
@@ -483,7 +484,7 @@ import PatchTaskFailedHostsDialog from '../dialogs/PatchTaskFailedHostsDialog.vu
 import PatchImplementationPlan from '../../change-control/PatchImplementationPlan.vue'
 import TaskInspectionDialog from '../../change-control/TaskInspectionDialog.vue'
 import { useAuth } from '@/core/auth'
-import { canInspectPatchTask, canViewPatchTaskFailedHosts } from '../../../utils/patchInstallSchedule'
+import { canInspectPatchTask, canViewPatchTaskFailedHosts, isImmediateInstallApplication } from '../../../utils/patchInstallSchedule'
 import { usePatchTaskTargetSelection } from './usePatchTaskTargetSelection'
 
 const props = defineProps({
@@ -515,6 +516,10 @@ const isVisible = computed({
 const isRollbackTask = computed(() => props.taskMode === 'rollback')
 const isPackageTask = computed(() => props.operationType === 'package')
 const isVulnerabilityTask = computed(() => props.operationType === 'vulnerability')
+const adminInstall = computed(() => user.value?.login === 'admin' &&
+  !isRollbackTask.value && !isPackageTask.value && !isVulnerabilityTask.value)
+const startImmediately = computed(() => adminInstall.value && isImmediateInstallApplication(planDraft.value))
+const backendManagedInstall = computed(() => adminInstall.value && !startImmediately.value)
 const resolvedFixedHosts = computed(() => {
   if (props.fixedHosts.length > 0) {
     return props.fixedHosts
@@ -649,11 +654,18 @@ const createdTaskId = ref('')
 const failedHostsVisible = ref(false)
 const restartConfirmText = ref('')
 const pipelineStatus = ref('idle')
+const primaryButtonText = computed(() => {
+  if (pipelineStatus.value === 'success') return t('execution.jobStatus.COMPLETED')
+  if (pipelineStatus.value === 'paused') return t('patches.linux.resumeQuery')
+  if (startImmediately.value) return t('patches.changeControl.startInstallNow')
+  return t(backendManagedInstall.value ? 'patches.changeControl.submitInstallTask' : 'patches.linux.startTask')
+})
 const dialogBusy = computed(
   () =>
     executionSubmitting.value || stepTransitionLoading.value || pipelineStatus.value === 'running'
 )
 const configurationLocked = computed(() => dialogBusy.value || pipelineStatus.value === 'paused' ||
+  (backendManagedInstall.value && Boolean(createdTaskId.value)) ||
   taskDetailData.value?.status === 'PENDING_APPROVAL')
 
 function handleBeforeClose(done) {
@@ -804,6 +816,7 @@ const {
   resolveApiErrorMessage,
   stopPolling,
   backendRestartReason,
+  backendManagedInstall,
   installConfig,
   resetScriptState,
   hasFixedHosts,

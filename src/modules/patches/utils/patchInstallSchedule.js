@@ -27,8 +27,12 @@ function isNonScheduledInstallTask(task) {
     String(task.taskType || '').toLowerCase() !== 'rollback')
 }
 
-export function isApprovedInstallApplication(task) {
-  return isNonScheduledInstallTask(task) && Boolean(task.approvedBy || task.approvedTime)
+export function isAutomaticInstallApplication(task) {
+  if (!isNonScheduledInstallTask(task)) return false
+  if (task.createdBy === 'admin' && String(task.taskType || '').toLowerCase() === 'install') {
+    return !isImmediateInstallApplication(task)
+  }
+  return Boolean(task.approvedBy || task.approvedTime)
 }
 
 export function isImmediateInstallApplication(task) {

@@ -327,12 +327,15 @@ describe('installation request package column', () => {
   })
 })
 
-it('explains leaving both times blank in the implementation plan for ordinary applications', async () => {
+it.each([
+  ['requests requiring approval', { showImmediateApprovalHint: true }, 'patches.changeControl.immediateApprovalPlanHint'],
+  ['administrator installations', { showImmediateInstallHint: true }, 'patches.changeControl.immediateInstallPlanHint']
+])('explains leaving both times blank for %s', async (_, messageProps, messageKey) => {
   wrapper = mount(PatchImplementationPlan, {
-    props: { modelValue: {}, showImmediateApprovalHint: true },
+    props: { modelValue: {}, ...messageProps },
     global: { stubs: { 'el-date-picker': true, 'el-input': true } }
   })
-  const hint = () => t('patches.changeControl.immediateApprovalPlanHint')
+  const hint = () => t(messageKey)
   expect(wrapper.text()).toContain(hint())
   await setLocale('zh-CN', { persist: false })
   expect(wrapper.text()).toContain(hint())

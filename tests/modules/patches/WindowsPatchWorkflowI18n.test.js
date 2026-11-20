@@ -4,13 +4,18 @@ import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import { setLocale, t } from '@/core/i18n'
 import Restart from '@/modules/patches/windows-patch/components/install-wizard/WinPatchInstallWizardRestartStep.vue'
+import InstallWizard from '@/modules/patches/windows-patch/components/install-wizard/WinPatchInstallWizard.vue'
 import Wsus from '@/modules/patches/windows-patch/components/wsus/WinPatchWsusConfigDialog.vue'
 import { useWinPatchInstallWizard } from '@/modules/patches/windows-patch/composables/useWinPatchInstallWizard'
 import { useWinPatchRollbackWizard } from '@/modules/patches/windows-patch/composables/useWinPatchRollbackWizard'
 import { WIN_PATCH_SEVERITY_OPTIONS, WIN_PATCH_INSTALL_WIZARD_STEPS } from '@/modules/patches/windows-patch/constants'
 
-const api = vi.hoisted(() => ({ createInstallTask: vi.fn(), createRollbackTask: vi.fn(), createScanTask: vi.fn(), getTaskDetail: vi.fn(), executeTaskStep: vi.fn(), skipTaskStep: vi.fn(), updateTaskScript: vi.fn(), uploadTaskScript: vi.fn(), saveWsusConfig: vi.fn() }))
+const api = vi.hoisted(() => ({ login: 'requester', createInstallTask: vi.fn(), createRollbackTask: vi.fn(), createScanTask: vi.fn(), getTaskDetail: vi.fn(), executeTaskStep: vi.fn(), skipTaskStep: vi.fn(), updateTaskScript: vi.fn(), uploadTaskScript: vi.fn(), saveWsusConfig: vi.fn() }))
 vi.mock('@/modules/patches/windows-patch/api', () => ({ winPatchApi: api }))
+vi.mock('@/core/auth', async original => ({
+  ...await original(),
+  useAuth: () => ({ user: ref({ login: api.login }) })
+}))
 vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }))
 const { ElForm, ElFormItem } = createRequire(import.meta.url)('element-plus/lib/components/form/index.js')
 const Slot = { template: '<div><slot /><slot name="footer" /></div>' }
@@ -31,6 +36,7 @@ function wizard(useWizard) {
 }
 beforeEach(async () => {
   vi.resetAllMocks()
+  api.login = 'requester'
   await setLocale('zh-CN', { persist: false })
 })
 afterEach(async () => {
@@ -151,6 +157,55 @@ describe('Windows patch workflow language changes', () => {
     expect(state.currentTaskId.value).toBe('pending-task')
     expect(api.executeTaskStep).not.toHaveBeenCalled()
     expect(api.skipTaskStep).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [false, { planEndTime: '2026-11-21 22:00:00' }, 'submitInstallTask'],
+    [true, {}, 'startInstallNow']
+  ])('runs an admin installation in the wizard only when the plan is blank, immediate=%s', async (immediate, plan, buttonLabel) => {
+    api.login = 'admin'
+    let status = 'CREATED'
+    const task = () => ({ id: 'admin-task', taskType: 'INSTALL', status })
+    api.createInstallTask.mockImplementationOnce(async () => ({ data: task() }))
+    api.getTaskDetail.mockImplementation(async () => ({ data: { task: task(), steps: [] } }))
+    const advance = async (_id, _task, { stepKey }) => {
+      status = { PRE_CHECK: 'PRE_CHECK_DONE', INSTALL: 'INSTALL_DONE', RESTART: 'RESTART_DONE', VALIDATE: 'COMPLETED' }[stepKey]
+      return { data: task() }
+    }
+    api.executeTaskStep.mockImplementation(advance)
+    api.skipTaskStep.mockImplementation(advance)
+    api.updateTaskScript.mockResolvedValue({})
+    const { wrapper, vm } = open(InstallWizard, {
+      modelValue: true, selectedRows: [{ patchStatusId: 'raw-patch', hostId: 'raw-host' }]
+    }, { 'el-button': { props: ['to'], template: '<button :data-route="to?.name"><slot /></button>' }, 'el-alert': true })
+    vm.activeStep = WIN_PATCH_INSTALL_WIZARD_STEPS.length - 1
+    vm.planDraft = plan
+    vm.updatePreScriptConfig({ content: 'Write-Output test' })
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'PatchImplementationPlan' }).props('showImmediateInstallHint')).toBe(true)
+    const submit = wrapper.findAll('button').find(button => button.text() === t(`patches.changeControl.${buttonLabel}`))
+
+    await submit.trigger('click')
+    await flushPromises()
+
+    expect(api.createInstallTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      ...plan
+    }))
+    expect(vm.pipelineStatus).toBe(immediate ? 'success' : 'submitted')
+    expect(wrapper.text()).not.toContain(t('patches.changeControl.openApplication'))
+    expect(api.updateTaskScript).toHaveBeenCalledWith('admin-task', 'pre-check', 'Write-Output test')
+    expect(api.executeTaskStep.mock.calls.map(([, , options]) => options.stepKey))
+      .toEqual(immediate ? ['PRE_CHECK', 'INSTALL'] : [])
+    expect(api.skipTaskStep.mock.calls.map(([, , options]) => options.stepKey))
+      .toEqual(immediate ? ['RESTART', 'VALIDATE'] : [])
+    const openLog = wrapper.findAll('button').find(button => button.text() === t('patches.changeControl.openProcessLog'))
+    if (!immediate) {
+      expect(openLog.attributes('data-route')).toBe('patches-processLogs')
+      await openLog.trigger('click')
+      expect(wrapper.emitted('update:modelValue').at(-1)).toEqual([false])
+    } else {
+      expect(openLog).toBeUndefined()
+    }
   })
 
   it('honors skipping the restart step after confirming a restart', async () => {

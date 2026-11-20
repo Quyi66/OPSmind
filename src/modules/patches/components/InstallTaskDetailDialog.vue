@@ -272,7 +272,7 @@ import {
 import {
   canInspectPatchTask,
   isApprovalExpired,
-  isApprovedInstallApplication,
+  isAutomaticInstallApplication,
   isFutureSchedule,
   isImmediateInstallApplication,
   isPackageInstallFinished,
@@ -335,7 +335,7 @@ const canReview = computed(() => props.isAdmin && props.visible && !loadError.va
   taskDetail.value?.status === 'PENDING_APPROVAL')
 const canInspect = computed(() => canInspectPatchTask(taskDetail.value))
 const isRollback = computed(() => String(taskDetail.value?.taskType || '').toLowerCase() === 'rollback')
-const isAutomaticApplication = computed(() => isApprovedInstallApplication(taskDetail.value))
+const isAutomaticApplication = computed(() => isAutomaticInstallApplication(taskDetail.value))
 const canRunManualSteps = computed(() => !isAutomaticApplication.value && !isTaskExecutionBlocked(taskDetail.value))
 const manualActions = computed(() => {
   if (!canRunManualSteps.value) return []
@@ -438,6 +438,9 @@ const statusDescription = computed(() => {
   if (status === 'PENDING_APPROVAL') return t('patches.linux.awaitApprovalHint')
   if (status === 'CREATED') {
     if (isAutomaticApplication.value) {
+      if (!taskDetail.value.approvedBy && !taskDetail.value.approvedTime) {
+        return t('patches.changeControl.automaticInstallSubmitted')
+      }
       return isImmediateInstallApplication(taskDetail.value)
         ? t('patches.changeControl.approvedImmediateExecution')
         : t('patches.changeControl.awaitImplementation')

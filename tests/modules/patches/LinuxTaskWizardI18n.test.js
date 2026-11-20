@@ -10,11 +10,15 @@ import { usePatchTaskDisplay } from '@/modules/patches/components/patch-task/wiz
 import { getPatchTaskDisplayConfig } from '@/modules/patches/constants/task-display'
 
 const api = vi.hoisted(() => ({
+  login: 'requester',
   getPatchRebootOnHost: vi.fn(),
   createTask: vi.fn(),
   createPkgUpdateTask: vi.fn(),
   getTask: vi.fn(),
+  executePreCheck: vi.fn(),
+  executeInstallTask: vi.fn(),
   skipPreCheck: vi.fn(),
+  skipValidate: vi.fn(),
   updateScript: vi.fn(),
   getRestartOptions: vi.fn(),
   uploadScript: vi.fn(),
@@ -24,6 +28,10 @@ const api = vi.hoisted(() => ({
   error: vi.fn()
 }))
 vi.mock('@/modules/patches/api', () => ({ patchInstallApi: api }))
+vi.mock('@/core/auth', async original => ({
+  ...await original(),
+  useAuth: () => ({ user: ref({ login: api.login }) })
+}))
 vi.mock('@/modules/asset/api', () => ({ dataManageApi: api, agentApi: {} }))
 vi.mock('element-plus', () => ({
   ElMessage: Object.assign(options => api.error(options), {
@@ -38,12 +46,13 @@ vi.mock('@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue
 }))
 const wrappers = []
 const Slot = { template: '<div><slot /><slot name="footer" /></div>' }
-async function open(component = Wizard, props = {}) {
+async function open(component = Wizard, props = {}, stubs = {}) {
   const wrapper = shallowMount(component, {
     props: component === Wizard ? { visible: true, ...props } : props,
     global: {
       stubs: {
         ElDialog: Slot,
+        ElAlert: true,
         ElInput: true,
         ElSelect: true,
         ElOption: true,
@@ -54,7 +63,8 @@ async function open(component = Wizard, props = {}) {
         ElButton: Slot,
         ElCollapse: Slot,
         ElCollapseItem: Slot,
-        ElTag: Slot
+        ElTag: Slot,
+        ...stubs
       },
       directives: { loading() {} }
     }
@@ -65,6 +75,7 @@ async function open(component = Wizard, props = {}) {
 }
 beforeEach(async () => {
   vi.clearAllMocks()
+  api.login = 'requester'
   api.getPatchRebootOnHost.mockResolvedValue({ data: { rebootStatus: 'system' } })
   api.getAllGroups.mockResolvedValue({ records: [] })
   api.getAllTags.mockResolvedValue({ records: [] })
@@ -158,6 +169,64 @@ describe('Linux task wizard language changes', () => {
     }), expect.any(Object))
     expect(api.createTask.mock.lastCall[0]).not.toHaveProperty('restartConfirmed')
     expect(api.confirmRestart).not.toHaveBeenCalled()
+  })
+
+  it('submits an admin installation for automatic execution and retries configuration on the same task', async () => {
+    api.login = 'admin'
+    api.createTask.mockResolvedValueOnce({ data: { id: 'admin-task', status: 'CREATED' } })
+    api.updateScript.mockRejectedValueOnce(new Error('temporary failure')).mockResolvedValue({})
+    const { wrapper, vm } = await open(Wizard, {}, {
+      'el-dialog': Slot,
+      'el-button': { props: ['to'], template: '<button :data-route="to?.name"><slot /></button>' }
+    })
+    vm.installStep = vm.finalStepIndex
+    vm.confirmedHosts = [{ hostId: 'raw-host' }]
+    vm.planDraft.planStartTime = '2026-11-21 22:00:00'
+    await nextTick()
+    expect(wrapper.text()).toContain(t('patches.changeControl.submitInstallTask'))
+
+    await vm.executeStep()
+    expect(vm.createdTaskId).toBe('admin-task')
+    expect(vm.pipelineStatus).toBe('idle')
+    await vm.executeStep()
+    await vm.executeStep()
+
+    expect(api.createTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      planStartTime: Date.parse('2026-11-21T22:00:00+08:00')
+    }), expect.any(Object))
+    expect(vm.pipelineStatus).toBe('submitted')
+    expect(wrapper.text()).not.toContain(t('patches.changeControl.openApplication'))
+    const openLog = wrapper.findAll('button').find(button => button.text() === t('patches.changeControl.openProcessLog'))
+    expect(openLog.attributes('data-route')).toBe('patches-processLogs')
+    await openLog.trigger('click')
+    expect(wrapper.emitted('update:visible').at(-1)).toEqual([false])
+    expect(api.updateScript).toHaveBeenCalledTimes(3)
+    expect(api.getRestartOptions).not.toHaveBeenCalled()
+    expect(api.getTask).not.toHaveBeenCalled()
+    expect(api.skipPreCheck).not.toHaveBeenCalled()
+  })
+
+  it('runs the existing installation pipeline in the wizard for an admin with a blank plan', async () => {
+    api.login = 'admin'
+    api.createTask.mockResolvedValueOnce({ data: { id: 'immediate-task', status: 'CREATED' } })
+    api.updateScript.mockResolvedValue({})
+    for (const status of ['PRE_CHECK_DONE', 'INSTALL_DONE', 'RESTART_DONE', 'COMPLETED']) {
+      api.getTask.mockResolvedValueOnce({ data: { id: 'immediate-task', status } })
+    }
+    const { vm } = await open()
+    vm.installStep = vm.finalStepIndex
+    vm.confirmedHosts = [{ hostId: 'raw-host' }]
+    await nextTick()
+
+    expect(vm.primaryButtonText).toBe(t('patches.changeControl.startInstallNow'))
+    await vm.executeStep()
+
+    expect(api.createTask).toHaveBeenCalledTimes(1)
+    expect(api.createTask.mock.lastCall[0]).not.toHaveProperty('planStartTime')
+    expect(api.createTask.mock.lastCall[0]).not.toHaveProperty('planEndTime')
+    expect(api.executePreCheck).toHaveBeenCalledExactlyOnceWith('immediate-task')
+    expect(api.executeInstallTask).toHaveBeenCalledExactlyOnceWith('immediate-task', expect.any(Object))
+    expect(vm.pipelineStatus).toBe('success')
   })
 
   it('translates cached restart advice without querying again or changing the selected host and patch', async () => {

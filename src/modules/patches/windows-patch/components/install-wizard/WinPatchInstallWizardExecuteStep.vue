@@ -88,7 +88,7 @@
         </div>
       </div>
 
-      <div class="task-step-action" v-if="pipelineStatus !== 'idle'">
+      <div class="task-step-action" v-if="!['idle', 'submitted'].includes(pipelineStatus)">
         <div class="pipeline-timeline">
           <div
             v-for="(item, index) in pipelineItems"

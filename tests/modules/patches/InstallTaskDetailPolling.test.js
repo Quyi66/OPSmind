@@ -340,6 +340,26 @@ describe('定时安装详情轮询', () => {
 })
 
 describe('获批的普通安装申请', () => {
+  it('admin 填写实施时间时展示自动执行提示，轮询时隐藏手动安装入口', async () => {
+    task = { id: 'admin-install', taskType: 'install', status: 'CREATED', createdBy: 'admin', planEndTime: '2026-10-28 11:00:00' }
+    mountDialog(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain(t('patches.changeControl.automaticInstallSubmitted'))
+    expect(wrapper.text()).not.toContain(t('patches.changeControl.actions.precheck'))
+
+    task.status = 'PRE_CHECK_DONE'
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(api.getTask).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain(t('patches.changeControl.actions.install'))
+  })
+
+  it('admin 留空实施时间时按直接安装任务展示执行入口', async () => {
+    task = { id: 'direct-install', taskType: 'install', status: 'PRE_CHECK_DONE', createdBy: 'admin', approvedBy: 'admin' }
+    mountDialog(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain(t('patches.changeControl.actions.install'))
+  })
+
   it('起止时间都为空时，审批通过后提示立即执行', async () => {
     task = { id: 'immediate-application', taskType: 'install', status: 'CREATED', approvedBy: 'admin' }
     mountDialog()

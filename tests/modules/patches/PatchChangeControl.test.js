@@ -53,6 +53,22 @@ describe('patch change control', () => {
     expect(calls.prompt.mock.lastCall[2].inputValidator('incorrect')).not.toBe(true)
   })
 
+  it('checks the current window and waits for confirmation before creating an installation without plan times', async () => {
+    const confirmation = Promise.withResolvers()
+    const payload = { hostIds: ['host-1'], osType: 'linux' }
+    calls.post.mockResolvedValueOnce({ data: { decision: 'CONFIRM', confirmText: phrase } })
+      .mockResolvedValueOnce({ data: { id: 'immediate-task', status: 'CREATED' } })
+    calls.prompt.mockReturnValueOnce(confirmation.promise)
+
+    const submission = patchInstallApi.createTask(payload)
+    await vi.waitFor(() => expect(calls.prompt).toHaveBeenCalledTimes(1))
+    expect(calls.post).toHaveBeenCalledExactlyOnceWith(`${prefix}/change-control/check`, {})
+
+    confirmation.resolve({ value: phrase })
+    await submission
+    expect(calls.post).toHaveBeenLastCalledWith(`${prefix}/task/create`, { ...payload, nonWindowConfirmText: phrase })
+  })
+
   it('blocks rejected and cancelled submissions before creating a task', async () => {
     calls.post.mockResolvedValueOnce({ data: { decision: 'REJECT', message: '原始拒绝原因' } })
     await expect(patchInstallApi.createRollbackTask({})).rejects.toThrow('原始拒绝原因')
