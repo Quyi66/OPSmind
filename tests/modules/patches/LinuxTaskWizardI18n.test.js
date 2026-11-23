@@ -153,6 +153,7 @@ describe('Linux task wizard language changes', () => {
     ['service', false, false, 'none'],
     ['none', false, false, 'none']
   ])('submits restart policy %s with confirmed=%s and skipped=%s', async (policy, confirmed, skipped, restartAction) => {
+    vi.setSystemTime(new Date('2026-11-21T21:55:00+08:00'))
     api.createTask.mockResolvedValueOnce({ data: { id: 'pending-task', status: 'PENDING_APPROVAL' } })
     api.updateScript.mockResolvedValue({})
     const { vm } = await open()
@@ -175,6 +176,7 @@ describe('Linux task wizard language changes', () => {
   })
 
   it('submits an admin installation for automatic execution and retries configuration on the same task', async () => {
+    vi.setSystemTime(new Date('2026-11-21T21:50:00+08:00'))
     api.login = 'admin'
     api.createTask.mockResolvedValueOnce({ data: { id: 'admin-task', status: 'CREATED' } })
     api.updateScript.mockRejectedValueOnce(new Error('temporary failure')).mockResolvedValue({})
@@ -209,6 +211,108 @@ describe('Linux task wizard language changes', () => {
     expect(api.skipPreCheck).not.toHaveBeenCalled()
   })
 
+  it('blocks a planned start that is less than five minutes away at submission', async () => {
+    vi.setSystemTime(new Date('2026-11-22T23:58:00.001+08:00'))
+    const { vm } = await open()
+    vm.confirmedHosts = [{ hostId: 'raw-host' }]
+    vm.planDraft.planStartTime = '2026-11-23 00:03:00'
+
+    await vm.executeStep()
+
+    expect(api.createTask).not.toHaveBeenCalled()
+    expect(api.error).toHaveBeenCalledExactlyOnceWith(t('patches.changeControl.planStartMinimum'))
+  })
+
+  it('does not treat a rejected start input as a blank plan for immediate installation', async () => {
+    vi.setSystemTime(new Date('2026-11-22T09:00:00+08:00'))
+    api.login = 'admin'
+    const { wrapper, vm } = await open(Wizard, {}, {
+      'el-dialog': Slot,
+      PatchImplementationPlan: false,
+      'el-date-picker': { name: 'ElDatePicker', template: '<div />', emits: ['update:modelValue'] }
+    })
+    vm.confirmedHosts = [{ hostId: 'raw-host' }]
+    vm.installStep = vm.finalStepIndex
+    await nextTick()
+    const [start] = wrapper.findAllComponents({ name: 'ElDatePicker' })
+    start.vm.$emit('update:modelValue', '2026-11-22 09:04:59')
+    await nextTick()
+
+    expect(vm.planDraft.planStartTime).toBeUndefined()
+    await vm.executeStep()
+
+    expect(api.createTask).not.toHaveBeenCalled()
+    expect(api.error).toHaveBeenCalledExactlyOnceWith(t('patches.changeControl.planStartMinimum'))
+
+    start.vm.$emit('update:modelValue', null)
+    await nextTick()
+    api.createTask.mockResolvedValueOnce({ data: { id: 'submitted-task', status: 'PENDING_APPROVAL' } })
+    api.updateScript.mockResolvedValue({})
+
+    await vm.executeStep()
+
+    expect(api.createTask).toHaveBeenCalledOnce()
+    expect(api.createTask.mock.lastCall[0]).not.toHaveProperty('planStartTime')
+  })
+
+  it('disables execution when moving the start leaves less than five minutes until the end', async () => {
+    vi.setSystemTime(new Date('2026-11-22T09:00:00+08:00'))
+    const { wrapper, vm } = await open(Wizard, {}, {
+      'el-dialog': Slot,
+      'el-button': { template: '<button><slot /></button>' },
+      PatchImplementationPlan: false,
+      'el-date-picker': { name: 'ElDatePicker', template: '<div />', emits: ['update:modelValue'] }
+    })
+    vm.installStep = vm.finalStepIndex
+    vm.planDraft = { planStartTime: '2026-11-22 10:00:00', planEndTime: '2026-11-22 10:05:00' }
+    await nextTick()
+    const [start, end] = wrapper.findAllComponents({ name: 'ElDatePicker' })
+    const execute = wrapper.findAll('button').find(button => button.text() === vm.primaryButtonText)
+    expect(execute.element.disabled).toBe(false)
+
+    start.vm.$emit('update:modelValue', '2026-11-22 10:03:00')
+    await nextTick()
+    expect(execute.element.disabled).toBe(true)
+
+    end.vm.$emit('update:modelValue', '2026-11-22 10:08:00')
+    await nextTick()
+    expect(execute.element.disabled).toBe(false)
+  })
+
+  it.each(['2026-11-22 23:57:59', '2026-11-23 00:02:59'])(
+    'blocks a planned end of %s when it is less than five minutes after the start',
+    async planEndTime => {
+      vi.setSystemTime(new Date('2026-11-22T23:50:00+08:00'))
+      const { vm } = await open()
+      vm.confirmedHosts = [{ hostId: 'raw-host' }]
+      vm.planDraft = { planStartTime: '2026-11-22 23:58:00', planEndTime }
+
+      await vm.executeStep()
+
+      expect(api.createTask).not.toHaveBeenCalled()
+      expect(api.error).toHaveBeenCalledExactlyOnceWith(t('patches.changeControl.planEndMinimum'))
+    }
+  )
+
+  it('accepts a planned end exactly five minutes after the start across midnight', async () => {
+    vi.setSystemTime(new Date('2026-11-22T23:50:00+08:00'))
+    api.createTask.mockResolvedValueOnce({ data: { id: 'pending-task', status: 'PENDING_APPROVAL' } })
+    api.updateScript.mockResolvedValue({})
+    const { vm } = await open()
+    vm.confirmedHosts = [{ hostId: 'raw-host' }]
+    vm.planDraft = { planStartTime: '2026-11-22 23:58:00', planEndTime: '2026-11-23 00:03:00' }
+
+    await vm.executeStep()
+
+    expect(api.createTask).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        planStartTime: Date.parse('2026-11-22T23:58:00+08:00'),
+        planEndTime: Date.parse('2026-11-23T00:03:00+08:00')
+      }),
+      expect.any(Object)
+    )
+  })
+
   it('runs the existing installation pipeline in the wizard for an admin with a blank plan', async () => {
     api.login = 'admin'
     api.createTask.mockResolvedValueOnce({ data: { id: 'immediate-task', status: 'CREATED' } })
@@ -235,6 +339,7 @@ describe('Linux task wizard language changes', () => {
   it.each(['planStartTime', 'planEndTime'])(
     'submits an admin rollback with %s without starting its pipeline',
     async timeField => {
+      vi.setSystemTime(new Date('2026-11-21T21:50:00+08:00'))
       api.login = 'admin'
       api.createRollbackTask.mockResolvedValueOnce({
         data: { id: 'planned-rollback', status: 'CREATED' }
@@ -290,6 +395,24 @@ describe('Linux task wizard language changes', () => {
     }
   )
 
+  it.each([
+    ['2026-11-22 23:54:59', undefined, 'planStartMinimum'],
+    ['2026-11-22 23:58:00', '2026-11-23 00:02:59', 'planEndMinimum']
+  ])(
+    'rejects rollback plan times %s to %s that violate the five-minute rules',
+    async (planStartTime, planEndTime, errorKey) => {
+      vi.setSystemTime(new Date('2026-11-22T23:50:00+08:00'))
+      const { vm } = await open(Wizard, { taskMode: 'rollback', operationType: 'rollback' })
+      vm.confirmedHosts = [{ hostId: 'host-id' }]
+      vm.planDraft = { planStartTime, planEndTime }
+
+      await vm.executeStep()
+
+      expect(api.createRollbackTask).not.toHaveBeenCalled()
+      expect(api.error).toHaveBeenCalledExactlyOnceWith(t(`patches.changeControl.${errorKey}`))
+    }
+  )
+
   it.each(['admin', 'requester'])('shows the immediate rollback explanation only for admin (%s)', async login => {
     api.login = login
     const { wrapper, vm } = await open(
@@ -300,6 +423,7 @@ describe('Linux task wizard language changes', () => {
     vm.installStep = vm.finalStepIndex
     await nextTick()
     expect(wrapper.getComponent({ name: 'PatchImplementationPlan' }).props()).toMatchObject({
+      restrictPlanTimes: true,
       showImmediateRollbackHint: login === 'admin',
       showImmediateInstallHint: false,
       showImmediateApprovalHint: false

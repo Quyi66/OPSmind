@@ -35,7 +35,10 @@ function createControlledTask(action, params, options = {}) {
     }
   }
   return submitWithWindowConfirmation(
-    payload => apiService.post(`${PATCH_TASK_API_PREFIX}/${action}`, payload),
+    payload => {
+      options.validateBeforeCreate?.()
+      return apiService.post(`${PATCH_TASK_API_PREFIX}/${action}`, payload)
+    },
     params,
     { ...options, check }
   ).then(normalizePatchTaskResponse)

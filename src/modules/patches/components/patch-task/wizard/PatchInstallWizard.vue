@@ -224,8 +224,10 @@
       <div v-show="currentStepKey === 'execute'" class="task-step-content">
         <PatchImplementationPlan
           v-if="!createdTaskId"
+          ref="planEditor"
           v-model="planDraft"
           :disabled="executionSubmitting"
+          restrict-plan-times
           :show-immediate-approval-hint="!isRollbackTask && user?.login !== 'admin'"
           :show-immediate-install-hint="adminInstall"
           :show-immediate-rollback-hint="adminRollback"
@@ -433,6 +435,7 @@
               taskDetailData?.status !== 'PENDING_APPROVAL'
             "
             type="primary"
+            :disabled="Boolean(planEditor?.rejectedTimeKey)"
             @click="handlePrimaryAction"
           >
             <i
@@ -507,6 +510,7 @@ const props = defineProps({
 const emit = defineEmits(['update:visible', 'success'])
 const { user } = useAuth()
 const planDraft = ref({})
+const planEditor = ref(null)
 const inspectionVisible = ref(false)
 const inspectionAvailable = computed(() => canInspectPatchTask(taskDetailData.value))
 
@@ -735,6 +739,7 @@ const { loadRestartOptions, loadRollbackInfo } = usePatchTaskTaskPreparation({
 })
 const { createExecutionTask } = usePatchTaskTaskCreation({
   planDraft,
+  getRejectedTimeKey: () => planEditor.value?.rejectedTimeKey,
   props,
   confirmedHosts,
   isRollbackTask,

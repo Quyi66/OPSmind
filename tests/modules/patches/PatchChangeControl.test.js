@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { t } from '@/core/i18n'
 import { patchChangeControlApi, patchInstallApi } from '@/modules/patches/api'
+import { usePatchTaskTaskCreation } from '@/modules/patches/components/patch-task/wizard/usePatchTaskTaskCreation'
 import { implementationPlan, isChangeControlCancelled } from '@/modules/patches/utils/changeControl'
 import { canInspectPatchTask, isApprovalExpired } from '@/modules/patches/utils/patchInstallSchedule'
 
@@ -18,6 +21,8 @@ const review = { response: { data: {
 beforeEach(() => {
   vi.resetAllMocks()
 })
+
+afterEach(() => vi.useRealTimers())
 
 describe('patch change control', () => {
   it('requests the Chinese catalog explicitly so audit actions can be indexed in English mode', () => {
@@ -67,6 +72,44 @@ describe('patch change control', () => {
     confirmation.resolve({ value: phrase })
     await submission
     expect(calls.post).toHaveBeenLastCalledWith(`${prefix}/task/create`, { ...payload, nonWindowConfirmText: phrase })
+  })
+
+  it.each([
+    ['a preflight confirmation', 'CONFIRM', '2026-11-22T09:00:06+08:00', 1],
+    ['a confirmation requested by the creation endpoint', 'PASS', '2026-11-22T09:06:00+08:00', 2]
+  ])('revalidates the planned start after %s', async (_case, decision, confirmedAt, requestCount) => {
+    vi.setSystemTime(new Date('2026-11-22T09:00:00+08:00'))
+    const confirmation = Promise.withResolvers()
+    calls.post.mockResolvedValueOnce({ data: { decision, confirmText: phrase } })
+    if (decision === 'PASS') calls.post.mockRejectedValueOnce(review)
+    calls.post.mockResolvedValue({ data: { id: 'created-task', status: 'PENDING_APPROVAL' } })
+    calls.prompt.mockReturnValueOnce(confirmation.promise)
+
+    const createdTaskId = ref('')
+    const { createExecutionTask } = usePatchTaskTaskCreation({
+      planDraft: ref({ planStartTime: '2026-11-22 09:05:05' }),
+      props: { patchesToInstall: [] },
+      confirmedHosts: ref([{ hostId: 'host-1' }]),
+      isRollbackTask: ref(false),
+      isPackageTask: ref(false),
+      isVulnerabilityTask: ref(false),
+      createdTaskId,
+      taskDetailData: ref(),
+      installConfig: {},
+      isSkipped: { restart: true },
+      backendRestartReason: ref(''),
+      resolveApiErrorMessage: error => error.message
+    })
+
+    const submission = createExecutionTask()
+    await vi.waitFor(() => expect(calls.prompt).toHaveBeenCalledOnce())
+    expect(calls.post).toHaveBeenCalledTimes(requestCount)
+    vi.setSystemTime(new Date(confirmedAt))
+    confirmation.resolve({ value: phrase })
+
+    await expect(submission).rejects.toThrow(t('patches.changeControl.planStartMinimum'))
+    expect(calls.post).toHaveBeenCalledTimes(requestCount)
+    expect(createdTaskId.value).toBe('')
   })
 
   it('blocks rejected and cancelled submissions before creating a task', async () => {

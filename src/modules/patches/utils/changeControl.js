@@ -19,9 +19,27 @@ export function changeControlTimestamp(value) {
     : text)
 }
 
-export function implementationPlan(draft = {}) {
+const FIVE_MINUTES_MS = 5 * 60 * 1000
+
+export function minimumPlanStartTime() {
+  return Date.now() + FIVE_MINUTES_MS
+}
+
+export function minimumPlanEndTime(startTime) {
+  return Number.isFinite(startTime) ? startTime + FIVE_MINUTES_MS : undefined
+}
+
+export function formatChangeControlTime(timestamp) {
+  const shanghaiOffset = 8 * 60 * 60 * 1000
+  return new Date(timestamp + shanghaiOffset).toISOString().slice(0, 19).replace('T', ' ')
+}
+
+export function implementationPlan(draft = {}, { requireMinimumGap = false } = {}) {
   const planStartTime = changeControlTimestamp(draft.planStartTime)
   const planEndTime = changeControlTimestamp(draft.planEndTime)
+  if (requireMinimumGap && Number.isFinite(planEndTime) && planEndTime < minimumPlanEndTime(planStartTime)) {
+    throw new Error(t('patches.changeControl.planEndMinimum'))
+  }
   if (
     (planStartTime !== undefined && !Number.isFinite(planStartTime)) ||
     (planEndTime !== undefined && !Number.isFinite(planEndTime)) ||

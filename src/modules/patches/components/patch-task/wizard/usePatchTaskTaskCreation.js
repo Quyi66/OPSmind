@@ -1,7 +1,7 @@
 import { t } from '@/core/i18n'
 import { patchInstallApi } from '../../../api'
 import { createPatchTaskError } from '../../../utils/patchTaskFeedback'
-import { implementationPlan, isChangeControlCancelled } from '../../../utils/changeControl'
+import { implementationPlan, isChangeControlCancelled, minimumPlanStartTime } from '../../../utils/changeControl'
 import { normalizeRestartType } from './patchTaskWizardUtils'
 
 function getPatchStatusIds(patches) {
@@ -39,6 +39,7 @@ function getTaskPackages(props) {
 
 export function usePatchTaskTaskCreation({
   planDraft,
+  getRejectedTimeKey,
   props,
   confirmedHosts,
   isRollbackTask,
@@ -62,12 +63,20 @@ export function usePatchTaskTaskCreation({
 
   async function createExecutionTask(isCurrent = () => true) {
     try {
+      const rejectedTimeKey = getRejectedTimeKey?.()
+      if (rejectedTimeKey) throw createPatchTaskError(rejectedTimeKey)
       const requestPayload = buildTaskRequestPayload()
-      const plan = implementationPlan(planDraft?.value)
+      const plan = implementationPlan(planDraft?.value, { requireMinimumGap: true })
+      const validateStartTime = () => {
+        if (plan.planStartTime !== undefined && plan.planStartTime < minimumPlanStartTime()) {
+          throw createPatchTaskError('patches.changeControl.planStartMinimum')
+        }
+      }
+      validateStartTime()
       const restartAction = !isSkipped.restart && restartConfirmationValid.value
         ? normalizeRestartType(installConfig.restartPolicy)
         : 'none'
-      const options = { isCurrent }
+      const options = { isCurrent, validateBeforeCreate: validateStartTime }
       const res = isRollbackTask.value
         ? await patchInstallApi.createRollbackTask({
             ...requestPayload,
