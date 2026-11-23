@@ -157,6 +157,10 @@
           </el-button>
         </slot>
         <slot name="host-export-action" />
+        <el-button size="small" :loading="hostExporting" @click="handleExportHostList">
+          <i class="fa fa-download" />
+          导出列表
+        </el-button>
         <el-button
           size="small"
           :type="hostAllSelected ? 'default' : 'primary'"
@@ -657,6 +661,7 @@ const loading = ref(false)
 // ============================================================
 const hostTableRef = ref(null)
 const hostLoading = ref(false)
+const hostExporting = ref(false)
 const allHostData = ref([])
 const hostTagLoading = ref(false)
 const hostTagOptions = ref([])
@@ -741,6 +746,27 @@ const runResultDialogVisible = ref(false)
 const runResultRunId = ref('')
 const operationLogsVisible = ref(false)
 const lastSubmittedRunId = ref('')
+
+async function handleExportHostList() {
+  hostExporting.value = true
+  try {
+    const response = await patchScanApi.exportMachineList(hostFilters)
+    const blob = new Blob([response?.data ?? response], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = `导出列表_${new Date().toISOString().slice(0, 10)}.xlsx`
+    link.click()
+    URL.revokeObjectURL(link.href)
+    ElMessage.success('导出成功！')
+  } catch (error) {
+    console.error('导出主机列表失败:', error)
+    ElMessage.error('导出失败，请稍后重试')
+  } finally {
+    hostExporting.value = false
+  }
+}
 
 async function loadHostData() {
   const requestId = ++hostLoadRequestId
