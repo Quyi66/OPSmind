@@ -165,7 +165,7 @@
           @click="handleExportHostList"
         >
           <i class="fa fa-download" />
-          导出主机列表
+          导出列表
         </el-button>
         <el-button
           size="small"
@@ -809,11 +809,11 @@ async function handleExportHostList() {
   try {
     const response = await patchScanApi.exportMachineList(hostFilters)
     const date = new Date().toISOString().slice(0, 10)
-    downloadBlobResponse(response, `Linux主机列表_${date}.xlsx`)
-    ElMessage.success('导出成功')
+    downloadBlobResponse(response, `导出列表_${date}.xlsx`)
+    ElMessage.success('导出成功！')
   } catch (error) {
     console.error('导出主机列表失败:', error)
-    ElMessage.error('导出主机列表失败，请稍后重试')
+    ElMessage.error('导出失败，请稍后重试')
   } finally {
     hostExporting.value = false
   }

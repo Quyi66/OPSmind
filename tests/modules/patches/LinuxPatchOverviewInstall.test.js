@@ -193,7 +193,7 @@ describe('Linux 默认概览直接安装', () => {
     )
     await open()
     Object.assign(state().hostFilters, { os_distro: 'redhat', tags: ['tag-a'], keyword: '192.0.2' })
-    const exportButton = button('导出主机列表')
+    const exportButton = button('导出列表')
     await exportButton.trigger('click')
     await exportButton.trigger('click')
     expect(api.exportHosts).toHaveBeenCalledTimes(1)
@@ -206,7 +206,7 @@ describe('Linux 默认概览直接安装', () => {
     await flushPromises()
     expect(api.download).toHaveBeenCalledWith(
       response,
-      expect.stringMatching(/^Linux主机列表_.*\.xlsx$/)
+      expect.stringMatching(/^导出列表_.*\.xlsx$/)
     )
     expect(state().hostExporting).toBe(false)
   })
