@@ -171,9 +171,64 @@ describe('rollback/install history update dimension', () => {
     ])
     expect(wrapper.findAll('a').map(link => link.text())).toEqual(['CVE-2024-30205'])
   })
+
+  it('筛选已加载的历史记录时保留同批次的原始 ID，无需重新请求', async () => {
+    api.getHistUpdatePkgs.mockResolvedValue({
+      data: {
+        records: [
+          {
+            id: 'first',
+            patch_id: 'RHSA-1',
+            update_time: '2026-10-09',
+            hosts: '192.0.2.1',
+            update_id: 'CVE-2024-30205'
+          },
+          {
+            id: 'second',
+            patch_id: 'RHSA-1',
+            update_time: '2026-10-09',
+            hosts: '192.0.2.2',
+            update_id: 'CVE-2024-39331'
+          },
+          { id: 'other', patch_id: 'RHSA-2', update_time: '2026-10-10', hosts: '192.0.2.3' }
+        ]
+      }
+    })
+    const wrapper = mount(LinuxPatchRollbackPage)
+    await flushPromises()
+
+    const state = wrapper.vm.$.setupState
+    state.filters.host_key = '192.0.2.2'
+    state.filters.vul_id = 'cve-2024-39331'
+    state.handleSearch()
+    await flushPromises()
+
+    expect(api.getHistUpdatePkgs).toHaveBeenCalledTimes(1)
+    expect(state.totalCount).toBe(1)
+    state.handleToggleSelectAll()
+    expect(state.selectedIds).toEqual(['first', 'second'])
+  })
 })
 
 describe('CveLinkList text fallback', () => {
+  it('只解析可见链接，展开后按页渲染关联漏洞', async () => {
+    const cves = Array.from({ length: 251 }, (_, index) => `CVE-2026-${1000 + index}`)
+    const urlResolver = vi.fn(cve => `/cve/${cve}`)
+    const wrapper = mount(CveLinkList, { cves, urlResolver })
+    expect(urlResolver.mock.calls.flat()).toEqual(cves.slice(0, 3))
+
+    await wrapper.get('button').trigger('click')
+    const links = () => wrapper.get('.cve-link-list--dialog').findAll('a').map(link => link.text())
+    expect(links()).toEqual(cves.slice(0, 100))
+
+    wrapper.getComponent({ name: 'ElPagination' }).vm.$emit('update:current-page', 3)
+    await flushPromises()
+    expect(links()).toEqual(cves.slice(200))
+
+    await wrapper.setProps({ cves: cves.slice(0, 20) })
+    expect(links()).toEqual(cves.slice(0, 20))
+  })
+
   it('keeps non-link entries as text in the expanded list too', async () => {
     const wrapper = mount(CveLinkList, {
       cves: 'CVE-2024-30205,packages,CVE-2025-1244',

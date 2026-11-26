@@ -31,9 +31,10 @@
       append-to-body
       destroy-on-close
       :close-on-click-modal="true"
+      @closed="dialogPage = 1"
     >
-      <div class="cve-link-list cve-link-list--dialog">
-        <template v-for="cve in cveItems" :key="cve.text">
+      <div :key="dialogPage" class="cve-link-list cve-link-list--dialog">
+        <template v-for="cve in dialogCves" :key="cve.text">
           <a
             v-if="cve.url"
             :href="cve.url"
@@ -47,6 +48,15 @@
           <span v-else class="cve-link-list__text">{{ cve.text }}</span>
         </template>
       </div>
+      <el-pagination
+        v-if="cveList.length > dialogPageSize"
+        v-model:current-page="dialogPage"
+        class="cve-link-list__pagination"
+        :page-size="dialogPageSize"
+        :total="cveList.length"
+        layout="total, prev, pager, next"
+        size="small"
+      />
       <template #footer>
         <el-button @click="dialogVisible = false">关闭</el-button>
       </template>
@@ -56,7 +66,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   // CVE 列表，支持数组或逗号/分号/空格分隔的字符串
@@ -87,6 +97,8 @@ const props = defineProps({
 })
 
 const dialogVisible = ref(false)
+const dialogPage = ref(1)
+const dialogPageSize = 100
 
 const cveList = computed(() => {
   const raw = props.cves
@@ -100,16 +112,24 @@ const cveList = computed(() => {
     .filter(Boolean)
 })
 
-const cveItems = computed(() => cveList.value.map(text => ({ text, url: resolveUrl(text) })))
-
 const visibleCves = computed(() => {
-  if (!props.max || props.max <= 0) {
-    return cveItems.value
-  }
-  return cveItems.value.slice(0, props.max)
+  const texts = props.max > 0 ? cveList.value.slice(0, props.max) : cveList.value
+  return texts.map(text => ({ text, url: resolveUrl(text) }))
+})
+
+const dialogCves = computed(() => {
+  const start = (dialogPage.value - 1) * dialogPageSize
+  return cveList.value
+    .slice(start, start + dialogPageSize)
+    .map(text => ({ text, url: resolveUrl(text) }))
 })
 
 const overflowCount = computed(() => cveList.value.length - visibleCves.value.length)
+
+watch(() => cveList.value.length, total => {
+  const lastPage = Math.max(1, Math.ceil(total / dialogPageSize))
+  dialogPage.value = Math.min(dialogPage.value, lastPage)
+})
 
 function resolveUrl(cve) {
   if (typeof props.urlResolver === 'function') {
@@ -133,6 +153,11 @@ function resolveUrl(cve) {
   max-width: 100%;
   max-height: 50vh;
   overflow: auto;
+}
+
+.cve-link-list__pagination {
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 
 .cve-link {

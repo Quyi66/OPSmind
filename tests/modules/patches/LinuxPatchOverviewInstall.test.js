@@ -9,6 +9,8 @@ import DeviceActionConfirmDialog from '@/modules/automation/components/job/sched
 
 const api = vi.hoisted(() => ({
   hosts: vi.fn(),
+  exportHosts: vi.fn(),
+  download: vi.fn(),
   patches: vi.fn(),
   affectedHosts: vi.fn(),
   stats: vi.fn(),
@@ -35,7 +37,7 @@ vi.mock('@/modules/automation/api/jao', () => ({
   getExecuteResult: vi.fn()
 }))
 vi.mock('@/modules/patches/api', () => ({
-  patchScanApi: { getScanResults: api.hosts },
+  patchScanApi: { getScanResults: api.hosts, exportMachineList: api.exportHosts },
   patchInstallApi: { getAvailablePatches: api.patches, getMachinesByPatch: api.affectedHosts },
   patchOverviewApi: { getIndexStats: api.stats },
   rpmInfoApi: {},
@@ -44,6 +46,10 @@ vi.mock('@/modules/patches/api', () => ({
     getOsDistroList: vi.fn().mockResolvedValue({}),
     getOsVersionList: vi.fn().mockResolvedValue({})
   }
+}))
+vi.mock('@/modules/patches/utils/linuxMachinePackageList', async importOriginal => ({
+  ...(await importOriginal()),
+  downloadBlobResponse: api.download
 }))
 vi.mock('@/modules/asset/api', () => ({
   agentApi: { getHostAgentInfo: api.agentInfo },
@@ -158,6 +164,7 @@ beforeEach(() => {
     }
   )
   vi.clearAllMocks()
+  api.exportHosts.mockReset()
   api.route.query = {}
   api.assets.mockReset().mockResolvedValue({ records: [] })
   api.agentInfo.mockReset().mockResolvedValue([])
@@ -177,6 +184,33 @@ afterEach(() => {
 })
 
 describe('Linux 默认概览直接安装', () => {
+  it('通过主机列表入口按筛选条件导出，下载期间只发一次请求', async () => {
+    let finishExport
+    api.exportHosts.mockImplementation(
+      () => new Promise(resolve => {
+        finishExport = resolve
+      })
+    )
+    await open()
+    Object.assign(state().hostFilters, { os_distro: 'redhat', tags: ['tag-a'], keyword: '192.0.2' })
+    const exportButton = button('导出主机列表')
+    await exportButton.trigger('click')
+    await exportButton.trigger('click')
+    expect(api.exportHosts).toHaveBeenCalledTimes(1)
+    expect(api.exportHosts).toHaveBeenCalledWith(
+      expect.objectContaining({ os_distro: 'redhat', tags: ['tag-a'], keyword: '192.0.2' })
+    )
+
+    const response = { data: new Blob(['hosts']) }
+    finishExport(response)
+    await flushPromises()
+    expect(api.download).toHaveBeenCalledWith(
+      response,
+      expect.stringMatching(/^Linux主机列表_.*\.xlsx$/)
+    )
+    expect(state().hostExporting).toBe(false)
+  })
+
   it('重启状态直接使用 machine-list，资产接口中的重启字段不覆盖或补全它', async () => {
     api.hosts.mockResolvedValue({
       data: {

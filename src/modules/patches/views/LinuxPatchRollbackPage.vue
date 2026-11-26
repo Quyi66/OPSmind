@@ -90,20 +90,21 @@
         <el-table-column prop="hosts" label="主机" min-width="120" sortable="custom">
           <template #default="{ row }">
             <div class="hosts-cell">
-              <div v-for="(host, idx) in parseHosts(row.hosts).slice(0, 2)" :key="idx">
+              <div v-for="(host, idx) in getRowHosts(row).slice(0, 2)" :key="idx">
                 {{ host }}
               </div>
               <el-popover
-                v-if="parseHosts(row.hosts).length > 2"
+                v-if="getRowHosts(row).length > 2"
                 placement="top"
                 trigger="hover"
                 :width="200"
+                :persistent="false"
               >
                 <template #reference>
-                  <span class="more-link">+{{ parseHosts(row.hosts).length - 2 }} 更多</span>
+                  <span class="more-link">+{{ getRowHosts(row).length - 2 }} 更多</span>
                 </template>
                 <div class="hosts-popover">
-                  <div v-for="(host, idx) in parseHosts(row.hosts)" :key="idx">{{ host }}</div>
+                  <div v-for="(host, idx) in getRowHosts(row)" :key="idx">{{ host }}</div>
                 </div>
               </el-popover>
             </div>
@@ -127,7 +128,7 @@
           <template #default="{ row }">
             <div class="update-pkgs-cell">
               <div
-                v-for="(pkg, idx) in parseUpdatePkgs(row.update_pkgs).slice(0, 2)"
+                v-for="(pkg, idx) in getRowPackages(row).slice(0, 2)"
                 :key="idx"
                 class="pkg-update"
               >
@@ -136,19 +137,20 @@
                 {{ pkg.new_pkg }}
               </div>
               <el-popover
-                v-if="parseUpdatePkgs(row.update_pkgs).length > 2"
+                v-if="getRowPackages(row).length > 2"
                 placement="top"
                 trigger="hover"
                 :width="400"
+                :persistent="false"
               >
                 <template #reference>
                   <span class="more-link">
-                    +{{ parseUpdatePkgs(row.update_pkgs).length - 2 }} 更多
+                    +{{ getRowPackages(row).length - 2 }} 更多
                   </span>
                 </template>
                 <div class="pkgs-popover">
                   <div
-                    v-for="(pkg, idx) in parseUpdatePkgs(row.update_pkgs)"
+                    v-for="(pkg, idx) in getRowPackages(row)"
                     :key="idx"
                     class="pkg-update"
                   >
@@ -206,7 +208,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, shallowRef, reactive, computed, onMounted, toRaw, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatDateTime } from '@/utils/date'
 import { Refresh, Search, RefreshRight } from '@element-plus/icons-vue'
@@ -233,8 +235,10 @@ const filters = reactive({
 
 // 表格数据
 const tableRef = ref(null)
-const allData = ref([])
-const selectedRows = ref([])
+const allData = shallowRef([])
+const selectedRows = shallowRef([])
+const rowHosts = new WeakMap()
+const rowPackages = new WeakMap()
 
 // 排序状态（默认按更新时间倒序）
 const sortState = reactive({ prop: 'update_time', order: 'descending' })
@@ -252,7 +256,7 @@ const pagination = reactive({
 
 // 先按排序状态排序再做过滤
 const sortedData = computed(() => {
-  const data = [...allData.value]
+  const data = allData.value
   const { prop, order } = sortState
 
   if (!prop || !order) return data
@@ -261,18 +265,19 @@ const sortedData = computed(() => {
 
   const getValue = item => {
     if (prop === 'update_time') return new Date(item.update_time || 0).getTime()
-    if (prop === 'hosts') return parseHosts(item.hosts)[0] || ''
-    if (prop === 'update_pkgs') return parseUpdatePkgs(item.update_pkgs).length
+    if (prop === 'hosts') return getRowHosts(item)[0] || ''
+    if (prop === 'update_pkgs') return getRowPackages(item).length
     const val = item[prop]
     return typeof val === 'string' ? val.toLowerCase() : (val ?? '')
   }
 
-  return data.sort((a, b) => {
-    const va = getValue(a)
-    const vb = getValue(b)
-    if (va === vb) return 0
-    return va > vb ? direction : -direction
-  })
+  return data
+    .map(row => ({ row, value: getValue(row) }))
+    .sort((a, b) => {
+      if (a.value === b.value) return 0
+      return a.value > b.value ? direction : -direction
+    })
+    .map(({ row }) => row)
 })
 
 // 过滤后的数据
@@ -281,7 +286,7 @@ const filteredData = computed(() => {
 
   if (filters.host_key) {
     const keyword = filters.host_key.toLowerCase().trim()
-    data = data.filter(item => parseHosts(item.hosts).some(h => h.toLowerCase().includes(keyword)))
+    data = data.filter(item => getRowHosts(item).some(host => host.toLowerCase().includes(keyword)))
   }
 
   if (filters.vul_id) {
@@ -360,8 +365,8 @@ function resolvePatchDistro(row) {
 
 function buildRollbackSelectionSummary(rows) {
   return rows.map((row, index) => {
-    const hosts = parseHosts(row.hosts)
-    const pkgCount = parseUpdatePkgs(row.update_pkgs).length
+    const hosts = getRowHosts(row)
+    const pkgCount = getRowPackages(row).length
     const secondaryParts = [
       row.patch_id,
       hosts.length ? `${hosts.length} 台主机` : '',
@@ -521,7 +526,17 @@ function parseUpdatePkgs(pkgsStr) {
   }
 }
 
+function getRowHosts(row) {
+  const record = toRaw(row)
+  if (!rowHosts.has(record)) rowHosts.set(record, parseHosts(record.hosts))
+  return rowHosts.get(record)
+}
 
+function getRowPackages(row) {
+  const record = toRaw(row)
+  if (!rowPackages.has(record)) rowPackages.set(record, parseUpdatePkgs(record.update_pkgs))
+  return rowPackages.get(record)
+}
 
 // 加载数据
 async function loadData() {
@@ -551,7 +566,6 @@ async function loadData() {
 // 事件处理
 function handleSearch() {
   pagination.page = 1
-  loadData()
 }
 
 function handleReset() {

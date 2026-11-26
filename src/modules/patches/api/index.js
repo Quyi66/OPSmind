@@ -278,6 +278,21 @@ export const patchScanApi = {
     return apiService.get(`${VAP_API_PREFIX}/v2/cve/machine-list${query}`).then(wrapRecordsResponse)
   },
 
+  /** 导出符合服务端筛选条件的主机列表，返回 Blob。 */
+  exportMachineList(params = {}) {
+    const query = buildGenericQuery({
+      os_distro: params.os_distro,
+      os_version: params.os_version,
+      os_sp_version: params.os_sp_version,
+      tags: params.tags,
+      keyword: params.keyword
+    })
+
+    return apiService.get(`${VAP_API_PREFIX}/v2/cve/machine-list/export${query}`, {
+      responseType: 'blob'
+    })
+  },
+
   /**
   * 获取主机补丁扫描详情
   * @param {string} hostId - 主机ID

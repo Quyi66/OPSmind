@@ -68,7 +68,6 @@ export function mergeRollbackHistoryRecords(records = []) {
 
     if (existing) {
       existing[SOURCE_RECORDS_FIELD].push(record)
-      updateMergedFields(existing)
       return
     }
 
@@ -77,11 +76,12 @@ export function mergeRollbackHistoryRecords(records = []) {
       [ROW_KEY_FIELD]: key,
       [SOURCE_RECORDS_FIELD]: [record]
     }
-    updateMergedFields(row)
     groups.set(key, row)
   })
 
-  return Array.from(groups.values())
+  const rows = Array.from(groups.values())
+  rows.forEach(updateMergedFields)
+  return rows
 }
 
 export function getRollbackSourceRecords(row) {

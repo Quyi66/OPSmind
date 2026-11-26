@@ -158,6 +158,17 @@
         <slot name="host-export-action" />
         <el-button
           size="small"
+          :loading="hostExporting"
+          :title="
+            hostFilters.connectionType === 'all' ? undefined : '导出范围按系统、标签和关键字筛选'
+          "
+          @click="handleExportHostList"
+        >
+          <i class="fa fa-download" />
+          导出主机列表
+        </el-button>
+        <el-button
+          size="small"
           :type="hostAllSelected ? 'default' : 'primary'"
           @click="handleToggleHostSelectAll"
           plain
@@ -639,6 +650,7 @@ import { getCveUrl } from '../composables/useFormatters'
 import { patchInstallApi, patchScanApi, vulnerabilityApi } from '../api'
 import { assetApi, dataManageApi } from '@/modules/asset/api'
 import { parseOsVersionFilter } from '../utils/linuxPatchScan'
+import { downloadBlobResponse } from '../utils/linuxMachinePackageList'
 import { formatDateTime } from '@/utils/date'
 import PatchInstallWizard from '../components/patch-task/wizard/PatchInstallWizard.vue'
 import PatchScheduleInstallDialog from '../components/patch-task/schedule/PatchScheduleInstallDialog.vue'
@@ -684,6 +696,7 @@ const loading = ref(false)
 // ============================================================
 const hostTableRef = ref(null)
 const hostLoading = ref(false)
+const hostExporting = ref(false)
 const allHostData = ref([])
 const hostTagLoading = ref(false)
 const hostTagOptions = ref([])
@@ -789,6 +802,22 @@ const runResultDialogVisible = ref(false)
 const runResultRunId = ref('')
 const operationLogsVisible = ref(false)
 const lastSubmittedRunId = ref('')
+
+async function handleExportHostList() {
+  if (hostExporting.value) return
+  hostExporting.value = true
+  try {
+    const response = await patchScanApi.exportMachineList(hostFilters)
+    const date = new Date().toISOString().slice(0, 10)
+    downloadBlobResponse(response, `Linux主机列表_${date}.xlsx`)
+    ElMessage.success('导出成功')
+  } catch (error) {
+    console.error('导出主机列表失败:', error)
+    ElMessage.error('导出主机列表失败，请稍后重试')
+  } finally {
+    hostExporting.value = false
+  }
+}
 
 async function loadHostData() {
   const requestId = ++hostLoadRequestId
