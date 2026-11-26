@@ -15,6 +15,14 @@
     <!-- 主体区域：顶部筛选与列表内容 -->
     <div class="main-body-layout">
       <div class="content-view-area" style="padding: 16px 10px">
+        <el-alert
+          v-if="agentServiceError"
+          class="mb-3"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="agentServiceError"
+        />
         <!-- 筛选区域 -->
         <div class="ops-filter-bar">
           <el-form :inline="true" size="small" @submit.prevent="handleSearch">
@@ -45,8 +53,7 @@
               />
             </el-form-item>
 
-            <!-- [Agent 功能暂停]
-            <el-form-item label="连接方式">
+            <el-form-item label="接入通道">
               <el-select v-model="filters.connectionType" style="width: 105px" @change="handleSearch">
                 <el-option label="全部" value="all" />
                 <el-option label="Agent" value="koreops_agent" />
@@ -59,10 +66,8 @@
                 <el-option label="全部" value="all" />
                 <el-option label="在线" value="online" />
                 <el-option label="离线" value="offline" />
-                <el-option label="未知" value="unknown" />
               </el-select>
             </el-form-item>
-            -->
 
             <el-form-item label="标签">
               <el-select
@@ -138,12 +143,20 @@
               <i class="fa fa-plus" style="margin-right: 4px"></i>
               自动化设备录入
             </el-button>
-            <!-- [Agent 功能暂停]
-            <el-button type="success" size="small" @click="agentEnrollmentVisible = true">
-              <i class="fa fa-plug" style="margin-right: 4px"></i>
-              Agent 接入
-            </el-button>
-            -->
+            <el-dropdown v-if="canManageAgents" trigger="click" @command="handleAgentActionCommand">
+              <el-button type="success" size="small">
+                <i class="fa fa-plug" style="margin-right: 4px"></i>
+                Agent 接入
+                <el-icon class="dropdown-arrow"><ArrowDown /></el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="batch">批量纳管</el-dropdown-item>
+                  <el-dropdown-item command="enroll">生成安装命令</el-dropdown-item>
+                  <el-dropdown-item command="records" divided>纳管批次</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
             <el-button size="small" @click="importDialogVisible = true">
               <i class="fa fa-file-import" style="margin-right: 4px"></i>
               导入设备
@@ -202,6 +215,15 @@
               </span>
             </div>
             <div class="selection-action-bar-top__actions">
+              <el-button
+                v-if="canManageAgents"
+                size="small"
+                :disabled="selectionBusy"
+                :loading="selectAllLoading"
+                @click="openAgentInstall()"
+              >
+                批量安装 Agent
+              </el-button>
               <el-button size="small" :disabled="selectionBusy" @click="handleReviewSelection">
                 查看已选
               </el-button>
@@ -330,42 +352,74 @@
               </template>
             </el-table-column>
 
-            <!-- [Agent 功能暂停]
-            <el-table-column label="接入通道" min-width="130">
+            <!-- Agent 接入通道与能力列 (F3) -->
+            <el-table-column label="接入通道" min-width="80">
               <template #default="{ row }">
-                <el-tag
-                  size="small"
-                  :type="_getConnectionTypeTag(row)"
-                >
-                  {{ _getConnectionTypeLabel(row) }}
-                </el-tag>
-                <div v-if="row.clientId || row.client_id" class="text-xs text-muted font-mono" :title="row.clientId || row.client_id">
-                  {{ (row.clientId || row.client_id).length > 10 ? (row.clientId || row.client_id).slice(0, 10) + '...' : (row.clientId || row.client_id) }}
+                <div class="agent-channel-cell">
+                  <el-tag size="small" :type="getConnectionTypeTag(row)">
+                    {{ getConnectionTypeLabel(row) }}<span v-if="isAgentAsset(row) && row.agentMode === 'gateway'">（跳板）</span>
+                  </el-tag>
                 </div>
               </template>
             </el-table-column>
 
-            <el-table-column label="Agent 状态与能力" min-width="160">
+            <el-table-column label="Agent 状态与能力" min-width="240">
               <template #default="{ row }">
-                <template v-if="['koreops_agent', 'agent', 'oplus_agent'].includes(row.connectionType || row.connection_type)">
-                  <el-tag
-                    size="small"
-                    :type="_getAgentStatusTag(row)"
-                  >
-                    {{ _getAgentStatusLabel(row) }}
-                  </el-tag>
-                  <span v-if="row.agentVersion" class="text-xs text-muted ms-1">v{{ row.agentVersion }}</span>
-                  <div v-if="row.capabilities" class="text-xs text-secondary mt-1">
-                    {{ Array.isArray(row.capabilities) ? row.capabilities.join(',') : row.capabilities }}
-                  </div>
-                  <div v-if="row.lastSeenAt" class="text-xs text-muted mt-1">
-                    最后在线：{{ formatDateTime(row.lastSeenAt) }}
+                <template v-if="isAgentAsset(row)">
+                  <div class="agent-status-cell">
+                    <el-tooltip :content="getAgentStatusDetail(row)" placement="top">
+                      <div class="agent-status-summary">
+                        <el-tag size="small" :type="getAgentStatusTag(row)">
+                          {{ getAgentStatusLabel(row) }}
+                        </el-tag>
+                        <el-tag size="small" type="info" effect="plain">
+                          {{ getAgentPlatformLabel(row) }}
+                        </el-tag>
+                        <span v-if="getAgentCapabilities(row).length" class="agent-capabilities-inline">
+                          {{ getAgentCapabilitySummary(row) }}
+                        </span>
+                      </div>
+                    </el-tooltip>
+                    <span v-if="getAgentStatus(row) === 'offline' && row.lastSeenAt" class="agent-offline-hint">
+                      最后在线 {{ formatDateTime(row.lastSeenAt, 'MM-DD HH:mm') }}
+                    </span>
+
                   </div>
                 </template>
                 <span v-else class="text-muted">-</span>
               </template>
             </el-table-column>
-            -->
+
+            <el-table-column label="Agent 地址" min-width="220">
+              <template #default="{ row }">
+                <div v-if="isAgentAsset(row)" class="agent-address-cell">
+                  <div class="agent-address-row">
+                    <span class="agent-address-label">CMDB 主 IP</span>
+                    <span class="agent-address-value">{{ getAgentCmdbIp(row) || '-' }}</span>
+                  </div>
+                  <div class="agent-address-row">
+                    <span class="agent-address-label">Agent 当前 IP</span>
+                    <span
+                      class="agent-address-value"
+                      :class="{ 'is-mismatch': hasAgentIpMismatch(row) }"
+                    >
+                      {{ getAgentReportedIp(row) || '-' }}
+                    </span>
+                  </div>
+                  <el-tag
+                    v-if="hasAgentIpMismatch(row)"
+                    size="small"
+                    type="danger"
+                    effect="light"
+                    class="agent-address-warning"
+                  >
+                    <i class="fa fa-exclamation-triangle me-1" />IP 不一致（仅提示）
+                  </el-tag>
+
+                </div>
+                <span v-else class="text-muted">-</span>
+              </template>
+            </el-table-column>
 
             <!-- 4. 重启建议 -->
             <el-table-column label="重启建议" width="110" align="left">
@@ -494,8 +548,12 @@
             </el-table-column>
 
             <!-- 8. 操作 -->
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column label="操作" width="170" fixed="right">
               <template #default="{ row }">
+                <template v-if="canManageAgents && !isAgentAsset(row)">
+                  <el-button text type="primary" size="small" :disabled="row.agentInfoUnavailable" @click="openAgentInstall(row)">安装Agent</el-button>
+                </template>
+                <el-button v-if="canManageAgents && isAgentAsset(row)" text type="danger" size="small" @click="unbindAgent(row)">解绑Agent</el-button>
                 <el-button text type="primary" size="small" @click="handleEditRow(row)">
                   编辑
                 </el-button>
@@ -567,6 +625,7 @@
     <AssetDetailDialog
       v-model="detailDialogVisible"
       :asset-id="currentAssetId"
+      @saved="loadAssetList"
       @view-history="historyDialogVisible = true"
     />
 
@@ -618,18 +677,48 @@
       @saved="handleAddGroupSaved"
     />
 
-    <!-- [Agent 功能暂停]
-    <AgentEnrollmentDialog v-model="agentEnrollmentVisible" @success="handleAgentEnrollmentSuccess" />
-    -->
+    <!-- Agent 单机接入与待处理绑定弹窗 -->
+    <AgentEnrollmentDialog
+      v-model="agentEnrollmentVisible"
+      :default-target-os="currentType"
+      :mode="agentEnrollmentMode"
+      @success="handleAgentEnrollmentSuccess"
+    />
+
+    <AgentBatchCreateDialog
+      v-model="agentInstallVisible"
+      :hosts="agentInstallHosts"
+      :default-target-os="currentType"
+      @created="handleBatchCreated"
+    />
+
+    <el-drawer
+      v-model="agentBatchVisible"
+      title="纳管批次"
+      size="90%"
+      append-to-body
+      @closed="handleBatchDrawerClosed"
+    >
+      <AgentBatchPanel
+        v-if="agentBatchVisible"
+        :batch-id="agentBatchId"
+        @select-batch="openAgentBatches"
+        @create-batch="openBatchCreate"
+        @pending="openBatchPendingAgents"
+      />
+    </el-drawer>
 
   </div>
 </template>
 
 <script setup>
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-// [Agent 功能暂停] import AgentEnrollmentDialog from '../components/asset-info/AgentEnrollmentDialog.vue'
+import AgentEnrollmentDialog from '../components/asset-info/AgentEnrollmentDialog.vue'
+import AgentBatchCreateDialog from '../components/asset-info/AgentBatchCreateDialog.vue'
+import AgentBatchPanel from '../components/asset-info/AgentBatchPanel.vue'
+import { hasAgentManagePermission } from '../utils/agentBatch'
 import {
   Edit,
   Delete,
@@ -641,8 +730,9 @@ import {
   ArrowDown,
   Clock as _Clock
 } from '@element-plus/icons-vue'
-import { assetApi, dataManageApi } from '../api'
+import { assetApi, dataManageApi, agentApi, getAgentErrorMessage } from '../api'
 import { apiService } from '@/core/api'
+import { authService } from '@/core/auth'
 import { pollJobStatus } from '@/composables/useJobPolling'
 import AssetDetailDialog from '../components/asset-info/AssetDetailDialog.vue'
 import AssetEditDialog from '../components/asset-info/AssetEditDialog.vue'
@@ -654,10 +744,18 @@ import BatchEditDialog from '../components/asset-info/BatchEditDialog.vue'
 import AddTagDialog from '../components/asset-info/AddTagDialog.vue'
 import AddGroupDialog from '../components/asset-info/AddGroupDialog.vue'
 import { formatDateTime } from '../utils/helpers'
+import {
+  getAgentCmdbIp,
+  getAgentNodeLabel,
+  getAgentPlatformLabel,
+  getAgentReportedIp,
+  hasAgentIpMismatch
+} from '../utils/agentInfo'
 import { getAssetDisplayName } from '@/utils/workspacePresentation'
 
 // 路由
 const route = useRoute()
+const router = useRouter()
 
 // 设备详情弹窗
 const detailDialogVisible = ref(false)
@@ -675,7 +773,30 @@ const currentAssetId = ref('')
 const currentAssetIp = ref('')
 const currentTenantId = ref('')
 
-// [Agent 功能暂停] const agentEnrollmentVisible = ref(false)
+const agentEnrollmentVisible = ref(false)
+const agentEnrollmentMode = ref('enroll')
+const agentInstallVisible = ref(false)
+const agentInstallHosts = ref([])
+const agentServiceError = ref('')
+
+const canManageAgents = computed(() => hasAgentManagePermission(authService))
+
+const agentBatchVisible = computed({
+  get: () =>
+    route.path?.replace(/\/$/, '') === '/acm/info' &&
+    route.query.agentView === 'batches' &&
+    canManageAgents.value,
+  set: value => {
+    if (value) openAgentBatches()
+    else {
+      const query = { ...route.query }
+      delete query.agentView
+      delete query.batchId
+      router.replace({ path: route.path, query })
+    }
+  }
+})
+const agentBatchId = computed(() => String(route.query.batchId || ''))
 
 // 设备类型列表
 const assetTypes = ref([])
@@ -807,8 +928,23 @@ const getRowHostname = row => {
 }
 
 const getAssetRowId = row => row?.id || row?.host_id || row?.hostId || null
+const isAgentConnection = connectionType => connectionType === 'koreops_agent'
+const isAgentAsset = record => isAgentConnection(record?.connectionType || record?.connection_type)
 
-const isAgentConnection = connectionType => ['koreops_agent', 'agent', 'oplus_agent'].includes(connectionType)
+const getAgentCapabilities = record => {
+  const capabilities = record?.capabilities
+  if (Array.isArray(capabilities)) return capabilities.map(item => String(item).trim()).filter(Boolean)
+  return typeof capabilities === 'string'
+    ? capabilities.split(',').map(item => item.trim()).filter(Boolean)
+    : []
+}
+
+const getAgentCapabilitySummary = record => {
+  const capabilities = getAgentCapabilities(record)
+  const visibleCapabilities = capabilities.slice(0, 3)
+  const moreCount = capabilities.length - visibleCapabilities.length
+  return `${visibleCapabilities.join(', ')}${moreCount > 0 ? ` +${moreCount}` : ''}`
+}
 
 const getConnectionType = record => {
   const connectionType = record.connectionType || record.connection_type
@@ -817,14 +953,14 @@ const getConnectionType = record => {
   return 'unknown'
 }
 
-const _getConnectionTypeLabel = record => {
+const getConnectionTypeLabel = record => {
   const connectionType = getConnectionType(record)
   if (connectionType === 'koreops_agent') return 'Agent'
   if (connectionType === 'ssh') return 'SSH'
   return '未知'
 }
 
-const _getConnectionTypeTag = record => {
+const getConnectionTypeTag = record => {
   const connectionType = getConnectionType(record)
   if (connectionType === 'koreops_agent') return 'success'
   if (connectionType === 'ssh') return 'info'
@@ -832,22 +968,75 @@ const _getConnectionTypeTag = record => {
 }
 
 const getAgentStatus = record => record.agentStatus || record.agent_status || 'unknown'
-const _getAgentStatusLabel = record => ({ online: '在线', offline: '离线', unknown: '未知' })[getAgentStatus(record)] || '未知'
-const _getAgentStatusTag = record => ({ online: 'success', offline: 'danger', unknown: 'warning' })[getAgentStatus(record)] || 'warning'
+const getAgentStatusLabel = record => ({ online: '在线', offline: '离线', unknown: '未知' })[getAgentStatus(record)] || '未知'
+const getAgentStatusTag = record => ({ online: 'success', offline: 'danger', unknown: 'warning' })[getAgentStatus(record)] || 'warning'
 
-const hasAgentLocalFilter = () => false
+const getAgentOs = record => String(
+  record?.agentOs || record?.agent_os || record?.osInfo || record?.agentOsInfo || ''
+).trim()
 
-const matchesAgentFilters = record => {
-  const connectionType = getConnectionType(record)
-  if (filters.value.connectionType !== 'all' && connectionType !== filters.value.connectionType) {
-    return false
-  }
-  if (filters.value.agentStatus === 'all') return true
-  return connectionType === 'koreops_agent' && getAgentStatus(record) === filters.value.agentStatus
+const getAgentStatusDetail = record => {
+  const details = [`状态：${getAgentStatusLabel(record)}`]
+  if (record?.agentVersion) details.push(`版本：${record.agentVersion}`)
+
+  const capabilities = getAgentCapabilities(record)
+  if (capabilities.length) details.push(`支持能力：${capabilities.join('、')}`)
+  if (getAgentOs(record)) details.push(`Agent OS：${getAgentOs(record)}`)
+  if (record?.clientId || record?.agentClientId) details.push(`Client ID：${record.clientId || record.agentClientId}`)
+  if (isAgentAsset(record)) details.push(`接入节点：${getAgentNodeLabel(record)}`)
+  if (getAgentReportedIp(record)) details.push(`Agent 当前 IP：${getAgentReportedIp(record)}`)
+  if (hasAgentIpMismatch(record)) details.push(`CMDB 主 IP：${getAgentCmdbIp(record)}（与 Agent 上报不一致）`)
+  if (record?.lastSeenAt) details.push(`最后在线：${formatDateTime(record.lastSeenAt)}`)
+  return details.join('；')
 }
 
-// [Agent 功能暂停] 保持调用点兼容，但不再请求或修改资产的 Agent 信息。
-const enrichAssetAgentInfo = async records => records
+// list-asset-selector 每行已返回 connectionType（ssh / koreops_agent），
+// 这里只为 Agent 主机补充 host-info 详情（状态、版本、最后在线等）。
+const enrichAssetAgentInfo = async records => {
+  const hostIds = records
+    .filter(isAgentAsset)
+    .map(r => r.id || r.host_id || r.hostId)
+    .filter(Boolean)
+  if (hostIds.length === 0) return
+
+  const agentInfoArr = []
+  // host-info 使用 GET query；分批避免大量资产导致 URL 过长。
+  for (let index = 0; index < hostIds.length; index += 100) {
+    const agentInfoList = await agentApi.getHostAgentInfo(hostIds.slice(index, index + 100))
+    if (!Array.isArray(agentInfoList)) {
+      throw new Error('主机 Agent 状态接口返回格式异常')
+    }
+    agentInfoArr.push(...agentInfoList)
+  }
+  const agentMap = new Map()
+  agentInfoArr.forEach(info => {
+    if (info?.hostId) agentMap.set(String(info.hostId), info)
+  })
+
+  records.forEach(record => {
+    const hid = String(record.id || record.host_id || record.hostId || '')
+    const agentInfo = agentMap.get(hid)
+    if (!isAgentAsset(record)) return
+    if (!agentInfo) {
+      record.agentStatus = 'unknown'
+      record.agentInfoUnavailable = true
+      return
+    }
+    record.agentStatus = agentInfo.agentStatus ?? record.agentStatus
+    record.capabilities = agentInfo.capabilities ?? record.capabilities
+    record.clientId = agentInfo.agentClientId || agentInfo.clientId || record.clientId
+    record.agentVersion = agentInfo.agentVersion || record.agentVersion
+    record.lastSeenAt = agentInfo.lastSeenAt || record.lastSeenAt
+    record.agentMode = agentInfo.agentMode || record.agentMode
+    record.agentNode = agentInfo.agentNode ?? record.agentNode ?? null
+    record.agentOs = agentInfo.os || record.agentOs
+    record.agentPlatform = agentInfo.agentPlatform || agentInfo.agent_platform || record.agentPlatform
+    record.cmdbIp = agentInfo.cmdbIp || agentInfo.cmdb_ip || record.cmdbIp || record.IP
+    record.agentIp = agentInfo.agentIp
+    record.ipMismatch = agentInfo.ipMismatch ?? agentInfo.ip_mismatch ?? record.ipMismatch
+    record.agentInfoUnavailable = false
+  })
+}
 
 const buildAssetListParams = () => ({
   hostKeys: filters.value.hostKeys,
@@ -857,7 +1046,10 @@ const buildAssetListParams = () => ({
   CONN_LATEST_STATUS:
     filters.value.connLatestStatus === 'all' ? '' : filters.value.connLatestStatus,
   system_name: ' ',
-  os_version: filters.value.osVersion.length > 0 ? filters.value.osVersion.join(',') : ' '
+  os_version: filters.value.osVersion.length > 0 ? filters.value.osVersion.join(',') : ' ',
+  // 接入通道 / Agent 状态由服务端筛选并分页，'all' 表示不筛选，不传该参数
+  ...(filters.value.connectionType !== 'all' ? { connectionType: filters.value.connectionType } : {}),
+  ...(filters.value.agentStatus !== 'all' ? { agentStatus: filters.value.agentStatus } : {})
 })
 
 const resetSelectionState = () => {
@@ -901,7 +1093,6 @@ const fetchAllMatchedAssets = async (query = activeListQuery || createListQuery(
   const requestParams = query.params
   const batchSize = Math.max(pageSize.value, 200)
   let page = 1
-  // total.value 在 Agent 本地筛选时是筛选后的数量，不能用于原始资产列表分页。
   let totalCount = 0
   const allRows = []
 
@@ -926,9 +1117,7 @@ const fetchAllMatchedAssets = async (query = activeListQuery || createListQuery(
     page += 1
   }
 
-  if (!hasAgentLocalFilter()) return allRows
-  await enrichAssetAgentInfo(allRows)
-  return allRows.filter(matchesAgentFilters)
+  return allRows
 }
 
 const handleTableSelect = selection => {
@@ -1105,6 +1294,17 @@ const handleView = row => {
   detailDialogVisible.value = true
 }
 
+const openAssetFromRouteQuery = query => {
+  const assetId = query?.assetId
+  if (!assetId) return
+  currentAssetId.value = String(assetId)
+  if (query.action === 'edit') {
+    editDialogVisible.value = true
+  } else {
+    detailDialogVisible.value = true
+  }
+}
+
 const handleEditRow = row => {
   currentAssetId.value = row.id
   editDialogVisible.value = true
@@ -1248,26 +1448,27 @@ const loadAssetList = async ({ preserveSelection = false } = {}) => {
       resolvingPreviousSelection = false
     }
     activeListQuery = query
-    let normalizedRecords
-    let nextTotal
-    if (hasAgentLocalFilter()) {
-      // 原资产列表接口不认识 connectionType，必须先富化后在前端筛选，再自行分页。
-      const matchedRecords = await fetchAllMatchedAssets(query)
-      nextTotal = matchedRecords.length
-      const start = (currentPage.value - 1) * pageSize.value
-      normalizedRecords = matchedRecords.slice(start, start + pageSize.value)
-    } else {
-      const res = await assetApi.getAssetList(query.params, {
-        size: pageSize.value,
-        page: currentPage.value,
-        filter: query.filter
+    const res = await assetApi.getAssetList(query.params, {
+      size: pageSize.value,
+      page: currentPage.value,
+      filter: query.filter
+    })
+    const normalizedRecords = res.records || []
+    let agentError = ''
+    try {
+      await enrichAssetAgentInfo(normalizedRecords)
+    } catch (agentErr) {
+      // Agent 富化不可用时保留原有资产列表，避免影响 SSH 主机管理。
+      console.warn('获取主机 Agent 附加信息失败（不影响主列表）:', agentErr)
+      agentError = getAgentErrorMessage(agentErr, '无法获取 Agent 主机状态')
+      normalizedRecords.filter(isAgentAsset).forEach(record => {
+        record.agentStatus = 'unknown'
+        record.agentInfoUnavailable = true
       })
-      normalizedRecords = res.records || []
-      nextTotal = res.total || 0
     }
-
     if (requestId !== assetListRequestId) return
-    total.value = nextTotal
+    agentServiceError.value = agentError
+    total.value = res.total || 0
     tableData.value = normalizedRecords
     if (preserveSelection && !typeChanged) {
       const currentRows = new Map(normalizedRecords.map(row => [getAssetRowId(row), row]))
@@ -1282,6 +1483,7 @@ const loadAssetList = async ({ preserveSelection = false } = {}) => {
       ElMessage.error('保留原筛选的已选设备失败，尚未应用新筛选，请重试')
       return
     }
+    agentServiceError.value = ''
     tableData.value = []
     console.error('加载设备列表失败:', error)
     ElMessage.error('加载设备列表失败')
@@ -1330,13 +1532,81 @@ const handleRefresh = () => {
   loadAssetList({ preserveSelection: true })
 }
 
-// [Agent 功能暂停] const handleAgentEnrollmentSuccess = async boundHostId => {
-// [Agent 功能暂停]   await loadAssetList()
-// [Agent 功能暂停]   if (boundHostId) {
-// [Agent 功能暂停]     currentAssetId.value = String(boundHostId)
-// [Agent 功能暂停]     detailDialogVisible.value = true
-// [Agent 功能暂停]   }
-// [Agent 功能暂停] }
+const handleAgentEnrollmentSuccess = async boundHostId => {
+  await loadAssetList()
+  if (boundHostId) {
+    currentAssetId.value = String(boundHostId)
+    detailDialogVisible.value = true
+  }
+}
+
+const openPendingAgentBinding = () => {
+  agentEnrollmentMode.value = 'pending'
+  agentEnrollmentVisible.value = true
+}
+
+const openAgentInstall = async row => {
+  const hosts = row ? [row] : await resolveSelectedRowsForAction('请先选择要安装 Agent 的设备')
+  if (!hosts?.length) return
+  agentInstallHosts.value = hosts
+  agentInstallVisible.value = true
+}
+
+function openAgentBatches(id = '') {
+  if (!canManageAgents.value) return
+  const query = { ...route.query, agentView: 'batches' }
+  delete query.agentMode
+  if (id) query.batchId = id
+  else delete query.batchId
+  router.replace({ path: '/acm/info', query })
+}
+
+function openBatchCreate() {
+  if (!canManageAgents.value) return
+  agentInstallHosts.value = []
+  agentInstallVisible.value = true
+}
+
+function handleAgentActionCommand(command) {
+  if (!canManageAgents.value) return
+  if (command === 'enroll') {
+    agentEnrollmentMode.value = 'enroll'
+    agentEnrollmentVisible.value = true
+  }
+  if (command === 'batch') openBatchCreate()
+  if (command === 'records') openAgentBatches()
+}
+
+const handleBatchCreated = result => {
+  agentInstallVisible.value = false
+  openAgentBatches(result.batch.id)
+}
+
+function openBatchPendingAgents() {
+  const query = { ...route.query, agentMode: 'pending' }
+  delete query.agentView
+  delete query.batchId
+  router.replace({ path: '/acm/info', query })
+}
+
+function handleBatchDrawerClosed() {
+  if (route.path?.replace(/\/$/, '') === '/acm/info') handleRefresh()
+}
+
+watch([() => route.path, () => route.query.agentMode], ([path, mode]) => {
+  if (path?.replace(/\/$/, '') === '/acm/info' && mode === 'pending' && canManageAgents.value) openPendingAgentBinding()
+}, { immediate: true })
+
+const unbindAgent = async row => {
+  try {
+    await ElMessageBox.confirm('确认解除当前资产与 Agent 的绑定？本机 Agent 将回到待处理列表，可重新绑定。', '解绑 Agent', { type: 'warning' })
+    await agentApi.unbindAgent({ hostId: String(row.id || row.hostId) })
+    ElMessage.success('Agent 已解绑')
+    await loadAssetList()
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(getAgentErrorMessage(error))
+  }
+}
 
 const loadCurrentTenantId = async () => {
   try {
@@ -1645,18 +1915,20 @@ onMounted(() => {
   if (route.query.ip) {
     searchText.value = route.query.ip
   }
+  openAssetFromRouteQuery(route.query)
   loadAssetTypes()
   loadCurrentTenantId()
 })
 
 // 监听路由参数变化进行联动搜索
-watch([() => route.path, () => route.query.ip], ([path, ip]) => {
+watch([() => route.path, () => route.query], ([path, query], previous) => {
   if (path.replace(/\/$/, '') !== '/acm/info') return
-  if (ip) {
-    searchText.value = ip
+  if (query.ip && (path !== previous?.[0] || query.ip !== previous?.[1]?.ip)) {
+    searchText.value = query.ip
     currentPage.value = 1
     loadAssetList()
   }
+  openAssetFromRouteQuery(query)
 })
 </script>
 <style scoped lang="scss">
@@ -1872,7 +2144,94 @@ watch([() => route.path, () => route.query.ip], ([path, ip]) => {
       font-size: 11px;
       color: var(--el-text-color-secondary);
     }
+
   }
+}
+
+.agent-address-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.agent-address-row {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  line-height: 18px;
+}
+
+.agent-address-label {
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+}
+
+.agent-address-value {
+  overflow: hidden;
+  color: var(--el-text-color-primary);
+  font-family: var(--el-font-family);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.is-mismatch {
+    color: var(--el-color-danger);
+    font-weight: 600;
+  }
+}
+
+.agent-address-warning {
+  margin-top: 1px;
+}
+
+.agent-context-action {
+  height: auto;
+  margin: 0;
+  padding: 1px 0;
+  font-size: 12px;
+}
+
+.agent-channel-cell {
+  display: flex;
+  align-items: flex-start;
+  min-height: 24px;
+}
+
+.agent-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 24px;
+}
+
+.agent-status-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 24px;
+  cursor: help;
+}
+
+.agent-capabilities-inline {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-offline-hint {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
 }
 
 .os-env-cell {

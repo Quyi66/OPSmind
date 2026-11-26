@@ -13,6 +13,13 @@
       <div class="ops-action-bar win-patch-task-detail__actions">
         <el-switch v-model="autoPollingEnabled" active-text="自动轮询 3 秒" />
         <span style="flex: 1"></span>
+        <PatchTaskRunControls
+          :task="taskDetail"
+          :enabled="visibleModel"
+          :disabled="loading || stepSubmitting"
+          @updated="handleAutoRunTaskUpdate"
+          @active-change="autoRunActive = $event"
+        />
         <el-button
           class="toolbar-icon-btn"
           circle
@@ -225,6 +232,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import PatchTaskRunControls from '@/modules/patches/components/patch-task/PatchTaskRunControls.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import ExecuteResultDialog from '@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue'
@@ -270,6 +278,7 @@ const visibleModel = computed({
 
 const loading = ref(false)
 const autoPollingEnabled = ref(true)
+const autoRunActive = ref(false)
 const taskDetail = ref(null)
 const taskHosts = ref([])
 const hostKeyword = ref('')
@@ -476,6 +485,7 @@ const availableExecuteRuns = computed(() => {
 const canExecuteCurrentStep = computed(() => {
   return (
     showStepActions.value &&
+    !autoRunActive.value &&
     Boolean(currentStepValue.value) &&
     currentStepValue.value !== 'COMPLETED' &&
     ![
@@ -506,6 +516,7 @@ const executeButtonText = computed(() => {
 })
 const stepActionHint = computed(() => {
   if (!showStepActions.value) return ''
+  if (autoRunActive.value) return '一键执行中，平台自动推进任务；需要重启时请确认重启策略。'
 
   if (['COMPLETED', 'SUCCESS', 'PASS'].includes(currentTaskStatusValue.value)) {
     return '任务已完成，无需继续处理。'
@@ -586,9 +597,15 @@ async function loadTaskDetail(options = {}) {
     taskAuditSteps.value = nextAuditSteps
     taskAuditLogs.value = nextAuditLogs
 
-    taskDetail.value = mergeTaskDetail(baseTask, null, nextHosts, nextAuditSteps, nextAuditLogs)
+    taskDetail.value = mergeTaskDetail(
+      baseTask,
+      options.taskSnapshot,
+      nextHosts,
+      nextAuditSteps,
+      nextAuditLogs
+    )
 
-    if (!autoPollingEnabled.value || !isTaskRunning(taskDetail.value)) {
+    if (autoRunActive.value || !autoPollingEnabled.value || !isTaskRunning(taskDetail.value)) {
       stop()
     } else if (!isPolling.value) {
       start(() => loadTaskDetail({ silent: true }))
@@ -599,6 +616,7 @@ async function loadTaskDetail(options = {}) {
     }
 
     console.error('加载任务详情失败:', error)
+    if (options.silent) return
     taskDetail.value = null
     taskHosts.value = []
     taskAuditSteps.value = []
@@ -613,6 +631,11 @@ async function loadTaskDetail(options = {}) {
       loading.value = false
     }
   }
+}
+
+function handleAutoRunTaskUpdate(task) {
+  applyTaskSnapshot(task)
+  loadTaskDetail({ silent: true, taskSnapshot: task })
 }
 
 async function handleExecuteStep() {
@@ -706,19 +729,16 @@ watch(
   { immediate: true }
 )
 
-watch(
-  () => autoPollingEnabled.value,
-  value => {
-    if (!value) {
-      stop()
-      return
-    }
-
-    if (visibleModel.value && currentTaskId.value && isTaskRunning(taskDetail.value)) {
-      start(() => loadTaskDetail({ silent: true }))
-    }
+watch([() => autoPollingEnabled.value, autoRunActive], ([value, autoActive]) => {
+  if (!value || autoActive) {
+    stop()
+    return
   }
-)
+
+  if (visibleModel.value && currentTaskId.value && isTaskRunning(taskDetail.value)) {
+    start(() => loadTaskDetail({ silent: true }))
+  }
+})
 
 watch(
   () => props.modelValue,

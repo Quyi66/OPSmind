@@ -189,7 +189,9 @@
           <el-button
             type="primary"
             :loading="submitting"
-            :disabled="submitting || (!allowEmpty && allSelectedHosts.length === 0)"
+            :disabled="
+              submitting || confirmDisabled || (!allowEmpty && allSelectedHosts.length === 0)
+            "
             @click="handleConfirm"
           >
             {{ confirmText }}
@@ -218,6 +220,7 @@ const props = defineProps({
   confirmText: { type: String, default: '确定' },
   description: { type: String, default: '' },
   submitting: { type: Boolean, default: false },
+  confirmDisabled: { type: Boolean, default: false },
   // 表单选择默认立即关闭且允许清空；直接执行时由业务页面在提交成功后关闭。
   closeOnConfirm: { type: Boolean, default: true },
   allowEmpty: { type: Boolean, default: true },
@@ -230,7 +233,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update:modelValue', 'confirm'])
+const emit = defineEmits(['update:modelValue', 'confirm', 'selection-change'])
 
 const visible = computed({
   get: () => props.modelValue,
@@ -250,6 +253,7 @@ const activeCiType = ref('')
 const currentMode = ref('host')
 const selectedHostsByCiType = ref([])
 const allSelectedHosts = ref([])
+watch(allSelectedHosts, hosts => emit('selection-change', [...hosts]), { deep: true })
 const showHosts = ref(true)
 
 // 已选主机性能优化与检索
@@ -480,7 +484,7 @@ function removeHost(host) {
 }
 
 function handleConfirm() {
-  if (props.submitting) return
+  if (props.submitting || props.confirmDisabled) return
   if (!props.allowEmpty && allSelectedHosts.value.length === 0) return
   emit('confirm', [...allSelectedHosts.value])
   if (props.closeOnConfirm) {

@@ -10,8 +10,20 @@
     :allow-empty="false"
     :close-on-confirm="false"
     :submitting="submitting"
+    :confirm-disabled="checkingCapability || capabilityIssues.length > 0"
+    @selection-change="selection = $event"
     @confirm="handleSubmit"
-  />
+  >
+    <template #context>
+      <el-alert
+        v-if="checkingCapability || capabilitySummary"
+        :title="checkingCapability ? '正在校验 Agent 实时状态…' : capabilitySummary"
+        :type="capabilityIssues.length ? 'warning' : 'info'"
+        :closable="false"
+        show-icon
+      />
+    </template>
+  </AcmDeviceSelectorDialog>
   <ExecuteResultDialog
     v-if="resultVisible"
     v-model:visible="resultVisible"
@@ -21,13 +33,15 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import AcmDeviceSelectorDialog from '@/modules/automation/components/job/schedule/components/AcmDeviceSelectorDialog.vue'
 import ExecuteResultDialog from '@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue'
 import { usePatchScanCompletion } from '@/modules/patches/composables/usePatchScanCompletion'
 import { winPatchApi } from '../../api'
 import { buildSelectorHostItems, extractHostIds, unwrapResponse } from '../../utils'
+import { getAgentHostId, validateAgentCapability } from '../../../utils/agentCapability'
+import { useAgentCapabilitySelection } from '../../../composables/useAgentCapabilitySelection'
 
 const props = defineProps({
   modelValue: {
@@ -60,8 +74,19 @@ const currentRunId = ref('')
 
 const submitting = ref(false)
 const selection = ref([])
+let requestVersion = 0
 
 const hostIds = computed(() => extractHostIds(selection.value))
+const capabilityHosts = computed(() => {
+  const originals = new Map(props.preselectedHosts.map(host => [getAgentHostId(host), host]))
+  return selection.value.map(host => ({ ...originals.get(getAgentHostId(host)), ...host }))
+})
+const {
+  checking: checkingCapability,
+  issues: capabilityIssues,
+  summary: capabilitySummary,
+  refresh: refreshCapabilities
+} = useAgentCapabilitySelection(capabilityHosts, 'scan', () => props.modelValue)
 
 const submitButtonText = computed(() => (submitting.value ? '提交中…' : '提交扫描任务'))
 
@@ -86,9 +111,18 @@ async function handleSubmit(nextSelection = selection.value) {
     return
   }
 
+  const version = ++requestVersion
+  const isCurrent = () => version === requestVersion && props.modelValue
   submitting.value = true
   try {
+    const targets = await refreshCapabilities()
+    if (!isCurrent() || !targets) return
+    if (!validateAgentCapability(targets, 'scan')) {
+      submitting.value = false
+      return
+    }
     const response = await winPatchApi.createScanTask(hostIds.value)
+    if (!isCurrent()) return
     const payload = unwrapResponse(response)
     const scanResult = Array.isArray(payload) ? payload[0] : payload
     if (['FAILED', 'ERROR'].includes(scanResult?.status)) {
@@ -107,20 +141,26 @@ async function handleSubmit(nextSelection = selection.value) {
       ElMessage.success('扫描任务已提交，请稍后刷新主机列表查看结果')
     }
   } catch (error) {
+    if (!isCurrent()) return
     console.error('提交扫描任务失败:', error)
     ElMessage.error(resolveScanErrorMessage(error))
   } finally {
-    submitting.value = false
+    if (version === requestVersion) submitting.value = false
   }
 }
 
 watch(
   () => props.modelValue,
   open => {
+    requestVersion++
+    submitting.value = false
     if (open) {
       resetForm()
     }
   },
   { immediate: true }
 )
+onBeforeUnmount(() => {
+  requestVersion++
+})
 </script>

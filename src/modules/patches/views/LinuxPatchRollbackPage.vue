@@ -215,7 +215,6 @@ import { getCveUrl } from '../composables/useFormatters'
 import { useTableSelectAll } from '../composables/useTableSelectAll'
 import PatchInstallWizard from '../components/patch-task/wizard/PatchInstallWizard.vue'
 import CveLinkList from '../components/common/CveLinkList.vue'
-// [Agent 功能暂停] import { resolveAgentCapabilityHosts, validateAgentCapability } from '../utils/agentCapability'
 import {
   flattenRollbackSourceRecords,
   getRollbackRecordIds,
@@ -421,9 +420,14 @@ function buildRollbackTargetHosts(rows) {
 
       const mapKey = `${hostId}-${hostKey}`
       if (!hostMap.has(mapKey)) {
-        // [Agent 功能暂停] const connType = row.connectionType || row.connection_type || hostObj.connectionType || hostObj.connection_type
-        // [Agent 功能暂停] const agentStatus = row.agentStatus || row.agent_status || hostObj.agentStatus || hostObj.agent_status
-        // [Agent 功能暂停] const capabilities = row.capabilities || hostObj.capabilities
+        const connType =
+          row.connectionType ||
+          row.connection_type ||
+          hostObj.connectionType ||
+          hostObj.connection_type
+        const agentStatus =
+          row.agentStatus || row.agent_status || hostObj.agentStatus || hostObj.agent_status
+        const capabilities = row.capabilities || hostObj.capabilities
 
         const targetObj = {
           hostId,
@@ -431,9 +435,9 @@ function buildRollbackTargetHosts(rows) {
           os_distro: row.os_distro || row.osDistro || hostObj.os_distro || hostObj.osDistro || '',
           os_version: row.os_version || row.osVersion || hostObj.os_version || hostObj.osVersion || ''
         }
-        // [Agent 功能暂停] if (connType) targetObj.connectionType = connType
-        // [Agent 功能暂停] if (agentStatus) targetObj.agentStatus = agentStatus
-        // [Agent 功能暂停] if (capabilities) targetObj.capabilities = capabilities
+        if (connType) targetObj.connectionType = connType
+        if (agentStatus) targetObj.agentStatus = agentStatus
+        if (capabilities) targetObj.capabilities = capabilities
 
         hostMap.set(mapKey, targetObj)
       }
@@ -462,11 +466,6 @@ function buildRollbackPackageCandidates(rows) {
   ).filter(Boolean)
 }
 
-// [Agent 功能暂停] async function enrichRollbackAgentInfo(targetHosts) {
-// [Agent 功能暂停]   return resolveAgentCapabilityHosts(targetHosts)
-// [Agent 功能暂停] }
-async function enrichRollbackAgentInfo(targetHosts) { return targetHosts } // [Agent 功能暂停]
-
 async function openRollbackWizard(rows) {
   if (!rows.length) {
     ElMessage.warning('请先选择要回滚的记录')
@@ -475,26 +474,13 @@ async function openRollbackWizard(rows) {
 
   const sourceRows = flattenRollbackSourceRecords(rows)
   const histUpdateIds = getRollbackRecordIds(rows)
-  let targetHosts = buildRollbackTargetHosts(sourceRows)
+  const targetHosts = buildRollbackTargetHosts(sourceRows)
   const patches = buildRollbackTaskPatches(sourceRows)
 
   if (targetHosts.length === 0) {
     ElMessage.warning('当前记录缺少主机ID，无法创建回滚任务')
     return
   }
-
-  // [Agent 功能暂停] try {
-  // [Agent 功能暂停]   // 回滚历史并不保证携带 Agent 字段，必须以 host-info 的实时结果为准。
-  // [Agent 功能暂停]   targetHosts = await enrichRollbackAgentInfo(targetHosts)
-  // [Agent 功能暂停] } catch (error) {
-  // [Agent 功能暂停]   console.error('加载回滚目标的 Agent 状态失败:', error)
-  // [Agent 功能暂停]   ElMessage.error('无法确认目标 Agent 状态，已阻止创建回滚任务')
-  // [Agent 功能暂停]   return
-  // [Agent 功能暂停] }
-  // [Agent 功能暂停] 
-  // [Agent 功能暂停] if (!validateAgentCapability(targetHosts, 'rollback', [])) {
-  // [Agent 功能暂停]   return
-  // [Agent 功能暂停] }
 
   if (histUpdateIds.length === 0) {
     ElMessage.warning('当前记录缺少历史更新ID，无法创建回滚任务')

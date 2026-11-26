@@ -29,6 +29,37 @@
           </div>
         </div>
 
+        <div v-if="isAgentAsset" class="agent-detail-card">
+          <el-alert
+            v-if="hasAgentIpMismatch(agentInfo)"
+            type="warning"
+            :closable="false"
+            show-icon
+            class="mb-3"
+          >
+            <template #title>
+              Agent 实际地址与 CMDB 主 IP 不一致，仅作提示，不影响任务下发。
+            </template>
+          </el-alert>
+          <div class="agent-detail-card__header">
+            <span>Agent 接入信息</span>
+            <el-tag size="small" :type="agentInfo?.agentStatus === 'online' ? 'success' : 'warning'">
+              {{ agentInfo?.agentStatus === 'online' ? '在线' : '离线' }}
+            </el-tag>
+          </div>
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item label="Agent 平台">{{ getAgentPlatformLabel(agentInfo) }}</el-descriptions-item>
+            <el-descriptions-item label="Agent 系统">{{ agentInfo?.os || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="Client ID">{{ agentInfo?.agentClientId || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="纳管模式">{{ agentInfo?.agentMode === 'gateway' ? 'Gateway 跳板' : 'Local 本机' }}</el-descriptions-item>
+            <el-descriptions-item label="接入节点">{{ getAgentNodeLabel(agentInfo) }}</el-descriptions-item>
+            <el-descriptions-item label="CMDB 主 IP">{{ getAgentCmdbIp(agentInfo) || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="Agent 当前 IP">{{ getAgentReportedIp(agentInfo) || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="最后在线">{{ formatAgentTimestamp(agentInfo?.lastSeenAt) }}</el-descriptions-item>
+          </el-descriptions>
+
+        </div>
+
         <!-- 扁平属性表格列表 -->
         <el-descriptions :column="2" border class="detail-descriptions mt-3">
           <el-descriptions-item
@@ -74,7 +105,15 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { assetApi } from '../../api'
+import { agentApi, assetApi } from '../../api'
+import {
+  formatAgentTimestamp,
+  getAgentCmdbIp,
+  getAgentNodeLabel,
+  getAgentPlatformLabel,
+  getAgentReportedIp,
+  hasAgentIpMismatch
+} from '../../utils/agentInfo'
 
 const props = defineProps({
   modelValue: {
@@ -87,7 +126,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update:modelValue', 'view-history'])
+const emit = defineEmits(['update:modelValue', 'saved', 'view-history'])
 
 const visible = computed({
   get: () => props.modelValue,
@@ -97,6 +136,10 @@ const visible = computed({
 const loading = ref(false)
 const assetType = ref(null)
 const attrValues = ref({})
+const agentInfo = ref(null)
+
+const isAgentAsset = computed(() => agentInfo.value?.connectionType === 'koreops_agent')
+
 
 const visibleAttrs = computed(() => {
   if (!assetType.value?.attrs) return []
@@ -137,13 +180,15 @@ const loadAssetDetail = async () => {
 
   loading.value = true
   try {
-    const [attrs, typeInfo] = await Promise.all([
+    const [attrs, typeInfo, agentInfoRes] = await Promise.all([
       assetApi.getAssetAttrs(props.assetId),
-      assetApi.getAssetTypeByAssetId(props.assetId)
+      assetApi.getAssetTypeByAssetId(props.assetId),
+      agentApi.getHostAgentInfo([props.assetId]).catch(() => [])
     ])
 
     attrValues.value = attrs || {}
     assetType.value = typeInfo
+    agentInfo.value = Array.isArray(agentInfoRes) ? agentInfoRes[0] || null : null
   } catch (error) {
     console.error('加载资产详情失败:', error)
     ElMessage.error('加载资产详情失败')
@@ -152,11 +197,13 @@ const loadAssetDetail = async () => {
   }
 }
 
+
 // 关闭弹窗
 const handleClose = () => {
   visible.value = false
   attrValues.value = {}
   assetType.value = null
+  agentInfo.value = null
 }
 
 // 监听弹窗打开
@@ -210,6 +257,34 @@ watch(visible, val => {
 
   :deep(.desc-value) {
     color: var(--el-text-color-primary);
+  }
+}
+
+.agent-detail-card {
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    font-weight: 600;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 12px;
+  }
+
+  &__hint {
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
   }
 }
 

@@ -11,13 +11,14 @@
   >
     <p>{{ description }}</p>
     <DeviceSelectionSummary :selection="selection" show-targets />
+    <slot name="context" />
     <template #footer>
       <el-button :disabled="submitting" @click="close()">取消</el-button>
       <el-button :disabled="submitting" @click="$emit('change-devices')">更改设备</el-button>
       <el-button
         type="primary"
         :loading="submitting"
-        :disabled="submitting || !selection.length"
+        :disabled="submitting || confirmDisabled || !selection.length"
         @click="$emit('confirm', selection)"
       >
         开始扫描
@@ -32,7 +33,8 @@ const props = defineProps({
   title: String,
   description: String,
   selection: { type: Array, default: () => [] },
-  submitting: Boolean
+  submitting: Boolean,
+  confirmDisabled: Boolean
 })
 const emit = defineEmits(['update:modelValue', 'confirm', 'change-devices'])
 function close(done) {

@@ -99,11 +99,12 @@
             <el-icon><ArrowRight /></el-icon>
           </el-button>
         </template>
-        <template #scan-action="{ hosts, loading }">
+        <template #scan-action="{ hosts, loading, blocked, hint }">
           <el-button
             size="small"
             plain
-            :disabled="loading || rescanLoading"
+            :disabled="loading || rescanLoading || (hosts.length > 0 && blocked)"
+            :title="hint"
             @click="handleRescan(hosts)"
           >
             <el-icon><Search /></el-icon>
@@ -531,9 +532,20 @@
       description="将对以下目标提交补丁扫描任务，可在运行记录中查看进度。"
       :selection="selectedHosts"
       :submitting="rescanLoading"
+      :confirm-disabled="selectedScanAgentLoading || selectedScanCapabilityIssues.length > 0"
       @confirm="executeRescan"
       @change-devices="changeRescanDevices"
-    />
+    >
+      <template #context>
+        <el-alert
+          v-if="selectedScanAgentLoading || selectedScanCapabilityHint"
+          :title="selectedScanAgentLoading ? '正在校验 Agent 实时状态…' : selectedScanCapabilityHint"
+          :type="selectedScanCapabilityIssues.length ? 'warning' : 'info'"
+          :closable="false"
+          show-icon
+        />
+      </template>
+    </DeviceActionConfirmDialog>
     <!-- 未指定目标或更改目标时打开设备选择器 -->
     <AcmDeviceSelectorDialog
       v-model="rescanDialogVisible"
@@ -546,8 +558,20 @@
       :allow-empty="false"
       :close-on-confirm="false"
       :submitting="rescanLoading"
+      :confirm-disabled="selectedScanAgentLoading || selectedScanCapabilityIssues.length > 0"
+      @selection-change="selectedHosts = $event"
       @confirm="executeRescan"
-    />
+    >
+      <template #context>
+        <el-alert
+          v-if="selectedScanAgentLoading || selectedScanCapabilityHint"
+          :title="selectedScanAgentLoading ? '正在校验 Agent 实时状态…' : selectedScanCapabilityHint"
+          :type="selectedScanCapabilityIssues.length ? 'warning' : 'info'"
+          :closable="false"
+          show-icon
+        />
+      </template>
+    </AcmDeviceSelectorDialog>
 
     <!-- 作业运行结果对话框 -->
     <ExecuteResultDialog
@@ -730,7 +754,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed, watch, nextTick } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { usePatchScanCompletion } from '../composables/usePatchScanCompletion'
 import { ElMessage } from 'element-plus'
@@ -757,14 +781,8 @@ import PatchInstallWizard from '../components/patch-task/wizard/PatchInstallWiza
 import RpmPackageDetailDialog from '../components/rpm/RpmPackageDetailDialog.vue'
 import CveLinkList from '../components/common/CveLinkList.vue'
 import RunLogStatusTag from '@/components/shared/RunLogStatusTag.vue'
-// import {
-//   validateAgentCapability,
-//   getAgentCapabilityIssues,
-//   formatAgentCapabilitySummary,
-//   getAgentHostId,
-//   resolveAgentCapabilityHosts
-// } from '../utils/agentCapability'
-// import { getRollbackSupportInfo } from '../utils/rollbackCapability'
+import { validateAgentCapability, resolveAgentCapabilityHosts } from '../utils/agentCapability'
+import { useAgentCapabilitySelection } from '../composables/useAgentCapabilitySelection'
 
 
 // ECharts
@@ -941,50 +959,19 @@ const vulnSelectedCount = computed(() => {
 const rescanDialogVisible = ref(false)
 const rescanConfirmVisible = ref(false)
 const rescanLoading = ref(false)
+let scanSubmitVersion = 0
+watch([rescanDialogVisible, rescanConfirmVisible], () => scanSubmitVersion++, { flush: 'sync' })
+onBeforeUnmount(() => scanSubmitVersion++)
 const selectedHosts = ref([])
-// const selectedScanAgentLoading = ref(false)
-// let selectedScanResolveSequence = 0
-// const selectedScanCapabilityIssues = computed(() =>
-//   getAgentCapabilityIssues(selectedHosts.value, 'scan', hostTableData.value || [])
-// )
-// const selectedScanCapabilityHint = computed(() => formatAgentCapabilityIssues(selectedScanCapabilityIssues.value))
-
-// const isAgentConnectionType = connectionType =>
-//   ['koreops_agent', 'agent', 'oplus_agent'].includes(connectionType)
-
-// watch(
-//   () => selectedHosts.value.map(getAgentHostId).join('|'),
-//   async hostKey => {
-//     const sequence = ++selectedScanResolveSequence
-//     if (!hostKey) {
-//       selectedScanAgentLoading.value = false
-//       return
-//     }
-// 
-//     selectedScanAgentLoading.value = true
-//     try {
-//       const resolvedHosts = await resolveAgentCapabilityHosts(selectedHosts.value)
-//       if (sequence !== selectedScanResolveSequence) return
-//       const infoByHostId = new Map(resolvedHosts.map(host => [getAgentHostId(host), host]))
-//       selectedHosts.value = selectedHosts.value.map(host => ({
-//         ...host,
-//         ...(infoByHostId.get(getAgentHostId(host)) || { agentInfoUnavailable: true })
-//       }))
-//     } catch (error) {
-//       if (sequence !== selectedScanResolveSequence) return
-//       console.error('Failed to resolve selected host Agent status:', error)
-//       selectedHosts.value = selectedHosts.value.map(host => ({
-//         ...host,
-//         agentInfoUnavailable: true
-//       }))
-//     } finally {
-//       if (sequence === selectedScanResolveSequence) {
-//         selectedScanAgentLoading.value = false
-//       }
-//     }
-//   },
-//   { flush: 'sync' }
-// )
+const {
+  checking: selectedScanAgentLoading,
+  issues: selectedScanCapabilityIssues,
+  summary: selectedScanCapabilityHint
+} = useAgentCapabilitySelection(
+  selectedHosts,
+  'scan',
+  () => rescanDialogVisible.value || rescanConfirmVisible.value
+)
 
 // 作业运行结果对话框
 const runResultDialogVisible = ref(false)
@@ -1229,6 +1216,13 @@ function buildRollbackWizardData(row) {
     {
       hostId,
       hostKey: row.host_key || row.hostKey || row.hosts || hostId,
+      ...(row.connectionType || row.connection_type
+        ? { connectionType: row.connectionType || row.connection_type }
+        : {}),
+      ...(row.agentStatus || row.agent_status
+        ? { agentStatus: row.agentStatus || row.agent_status }
+        : {}),
+      ...(row.capabilities ? { capabilities: row.capabilities } : {}),
       os_distro: row.os_distro || '',
       os_version: row.os_major_version || row.os_version || ''
     }
@@ -2005,36 +1999,27 @@ function normalizeRescanHost(host) {
 }
 
 async function submitRescan(hosts, { closeDialog = false } = {}) {
-  // let resolvedHosts
-  // try {
-  //   resolvedHosts = await resolveAgentCapabilityHosts(hosts)
-  // } catch (error) {
-  //   console.error('Failed to refresh scan target Agent status:', error)
-  //   ElMessage.error(error?.message || '无法确认目标主机的 Agent 状态，已阻止扫描')
-  //   return false
-  // }
-
-  // if (!validateAgentCapability(resolvedHosts, 'scan', [])) {
-  //   return false
-  // }
-  const resolvedHosts = hosts // [Agent 功能暂停] 跳过 Agent 能力校验
-
-  const normalizedHosts = resolvedHosts
-    .map(normalizeRescanHost)
-    .filter(item => item.value)
-
-  if (normalizedHosts.length === 0) {
-    ElMessage.warning('请输入或选择至少一个主机')
-    return false
-  }
-
+  if (rescanLoading.value) return false
+  const version = ++scanSubmitVersion
   rescanLoading.value = true
   try {
+    const resolvedHosts = await resolveAgentCapabilityHosts(hosts)
+    if (version !== scanSubmitVersion) return false
+    if (!validateAgentCapability(resolvedHosts, 'scan')) return false
+
+    const normalizedHosts = resolvedHosts.map(normalizeRescanHost).filter(item => item.value)
+
+    if (normalizedHosts.length === 0) {
+      ElMessage.warning('请输入或选择至少一个主机')
+      return false
+    }
+
     const { executeJob } = await import('@/modules/automation/api/jao')
     const response = await executeJob({
       jobId: '0g3GfW',
       params: { hosts: normalizedHosts }
     })
+    if (version !== scanSubmitVersion) return false
 
     const data = response?.data || response
     const runResult = Array.isArray(data) ? data[0] : data

@@ -80,6 +80,17 @@
               />
             </el-select>
           </el-form-item>
+          <el-form-item label="接入通道">
+            <el-select
+              v-model="hostFilters.connectionType"
+              style="width: 105px"
+              @change="handleConnectionTypeFilter"
+            >
+              <el-option label="全部" value="all" />
+              <el-option label="Agent" value="koreops_agent" />
+              <el-option label="SSH" value="ssh" />
+            </el-select>
+          </el-form-item>
           <el-form-item label="关键词">
             <el-input
               v-model="hostFilters.keyword"
@@ -112,17 +123,31 @@
         <el-button
           type="primary"
           size="small"
-          :disabled="hostLoading || batchSelectedHosts.length === 0"
+          :disabled="
+            hostLoading ||
+            batchSelectedHosts.length === 0 ||
+            batchInstallCapabilityIssues.length > 0
+          "
+          :title="batchInstallCapabilityHint"
           @click="handleOpenBatchInstallDrawer"
         >
           <i class="fa fa-chevron-circle-right" />
           安装选中主机补丁 ({{ batchSelectedHosts.length }})
         </el-button>
-        <slot name="scan-action" :hosts="batchSelectedHosts" :loading="hostLoading">
+        <slot
+          name="scan-action"
+          :hosts="batchSelectedHosts"
+          :loading="hostLoading"
+          :blocked="batchScanCapabilityIssues.length > 0"
+          :hint="batchScanCapabilityHint"
+        >
           <el-button
             plain
             size="small"
-            :disabled="batchSelectedHosts.length === 0"
+            :disabled="
+              hostLoading || batchSelectedHosts.length === 0 || batchScanCapabilityIssues.length > 0
+            "
+            :title="batchScanCapabilityHint"
             :loading="rescanLoading"
             @click="handleRescan"
           >
@@ -163,6 +188,18 @@
         </el-button>
       </div>
 
+      <el-alert
+        v-if="batchInstallCapabilityIssues.length > 0"
+        :title="'安装：' + batchInstallCapabilityHint"
+        type="warning"
+        :closable="false"
+      />
+      <el-alert
+        v-if="batchScanCapabilityIssues.length > 0"
+        :title="'扫描：' + batchScanCapabilityHint"
+        type="warning"
+        :closable="false"
+      />
       <!-- 主机表格 -->
       <div class="ops-table-wrapper">
         <el-table
@@ -256,6 +293,14 @@
             </template>
           </el-table-column>
           <el-table-column prop="hostname" label="主机名" min-width="120" show-overflow-tooltip />
+          <el-table-column label="接入通道" min-width="100">
+            <template #default="{ row }">
+              <el-tag size="small" :type="getConnectionTypeTag(row)">
+                {{ getConnectionTypeLabel(row) }}
+                <span v-if="isAgentAsset(row) && row.agentMode === 'gateway'">（跳板）</span>
+              </el-tag>
+            </template>
+          </el-table-column>
           <el-table-column prop="tags" label="标签" min-width="140">
             <template #default="{ row }">
               <div v-if="Array.isArray(row.tags) && row.tags.length" class="host-list-tags">
@@ -288,7 +333,8 @@
               <el-button
                 text
                 type="primary"
-                :disabled="hostLoading"
+                :disabled="hostLoading || getAgentCapabilityIssues([row], 'patch').length > 0"
+                :title="formatAgentCapabilityIssues(getAgentCapabilityIssues([row], 'patch'))"
                 @click="handleInstallHost(row)"
               >
                 安装补丁
@@ -296,7 +342,13 @@
               <el-button
                 text
                 type="primary"
-                :disabled="hostLoading || rescanLoading || scanLoading"
+                :disabled="
+                  hostLoading ||
+                  rescanLoading ||
+                  scanLoading ||
+                  getAgentCapabilityIssues([row], 'scan').length > 0
+                "
+                :title="formatAgentCapabilityIssues(getAgentCapabilityIssues([row], 'scan'))"
                 @click="handleScanHost(row)"
               >
                 扫描
@@ -312,7 +364,7 @@
           v-model:current-page="hostPagination.page"
           v-model:page-size="hostPagination.pageSize"
           :page-sizes="[10, 20, 50, 100]"
-          :total="hostPagination.total"
+          :total="hostFilteredData.length"
           layout="total, sizes, prev, pager, next, jumper"
           background
           @size-change="handleHostSizeChange"
@@ -598,12 +650,13 @@ import { useTableSelectAll } from '../composables/useTableSelectAll'
 import { usePatchScanCompletion } from '../composables/usePatchScanCompletion'
 import ExecuteResultDialog from '@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue'
 import OperationLogsDialog from '../components/logs/OperationLogsDialog.vue'
-// [Agent 功能暂停] import {
-// [Agent 功能暂停]   validateAgentCapability,
-// [Agent 功能暂停]   getAgentCapabilityIssues,
-// [Agent 功能暂停]   formatAgentCapabilityIssues,
-// [Agent 功能暂停]   resolveAgentCapabilityHosts
-// [Agent 功能暂停] } from '../utils/agentCapability'
+import {
+  validateAgentCapability,
+  getAgentCapabilityIssues,
+  formatAgentCapabilityIssues,
+  formatAgentCapabilitySummary,
+  resolveAgentCapabilityHosts
+} from '../utils/agentCapability'
 
 const props = defineProps({
   embedded: { type: Boolean, default: false },
@@ -644,6 +697,7 @@ const hostFilters = reactive({
   os_version: '',
   os_sp_version: '',
   tags: [],
+  connectionType: 'all',
   keyword: ''
 })
 
@@ -663,8 +717,35 @@ let hostLoadRequestId = 0
 
 const getHostSelectionKey = host => host.host_id || host.id || host.host_key || ''
 
+const isAgentConnection = connectionType => connectionType === 'koreops_agent'
+const isAgentAsset = record => isAgentConnection(record?.connectionType || record?.connection_type)
+
+const getConnectionType = record => {
+  const connectionType = record?.connectionType || record?.connection_type
+  if (isAgentConnection(connectionType)) return 'koreops_agent'
+  if (connectionType === 'ssh') return 'ssh'
+  return 'unknown'
+}
+
+const getConnectionTypeLabel = record => {
+  const connectionType = getConnectionType(record)
+  if (connectionType === 'koreops_agent') return 'Agent'
+  if (connectionType === 'ssh') return 'SSH'
+  return '未知'
+}
+
+const getConnectionTypeTag = record => {
+  const connectionType = getConnectionType(record)
+  if (connectionType === 'koreops_agent') return 'success'
+  if (connectionType === 'ssh') return 'info'
+  return 'warning'
+}
+
 const hostFilteredData = computed(() => {
-  return allHostData.value
+  if (hostFilters.connectionType === 'all') {
+    return allHostData.value
+  }
+  return allHostData.value.filter(host => getConnectionType(host) === hostFilters.connectionType)
 })
 
 const hostTableData = computed(() => {
@@ -673,14 +754,18 @@ const hostTableData = computed(() => {
   return hostFilteredData.value.slice(start, end)
 })
 
-// [Agent 功能暂停] const batchInstallCapabilityIssues = computed(() =>
-// [Agent 功能暂停]   getAgentCapabilityIssues(batchSelectedHosts.value, 'patch', hostTableData.value || [])
-// [Agent 功能暂停] )
-// [Agent 功能暂停] const batchScanCapabilityIssues = computed(() =>
-// [Agent 功能暂停]   getAgentCapabilityIssues(batchSelectedHosts.value, 'scan', hostTableData.value || [])
-// [Agent 功能暂停] )
-// [Agent 功能暂停] const batchInstallCapabilityHint = computed(() => formatAgentCapabilityIssues(batchInstallCapabilityIssues.value))
-// [Agent 功能暂停] const batchScanCapabilityHint = computed(() => formatAgentCapabilityIssues(batchScanCapabilityIssues.value))
+const batchInstallCapabilityIssues = computed(() =>
+  getAgentCapabilityIssues(batchSelectedHosts.value, 'patch')
+)
+const batchScanCapabilityIssues = computed(() =>
+  getAgentCapabilityIssues(batchSelectedHosts.value, 'scan')
+)
+const batchInstallCapabilityHint = computed(() =>
+  formatAgentCapabilitySummary(batchSelectedHosts.value, batchInstallCapabilityIssues.value)
+)
+const batchScanCapabilityHint = computed(() =>
+  formatAgentCapabilitySummary(batchSelectedHosts.value, batchScanCapabilityIssues.value)
+)
 
 const {
   allSelected: hostAllSelected,
@@ -699,6 +784,7 @@ const {
 
 // 重新扫描相关状态
 const rescanLoading = ref(false)
+let scanSubmitVersion = 0
 const runResultDialogVisible = ref(false)
 const runResultRunId = ref('')
 const operationLogsVisible = ref(false)
@@ -725,13 +811,11 @@ async function loadHostData() {
       : Array.isArray(data.content)
         ? data.content
         : []
-    await enrichRebootStatus(records)
+    await enrichConnectionChannel(records)
     if (requestId !== hostLoadRequestId) return
-    // [Agent 功能暂停] try {
-    //   await enrichHostAgentInfo(records)
-    // } catch (error) {
-    //   console.warn('获取主机 Agent 信息失败:', error)
-    // }
+    const resolvedRecords = await resolveAgentCapabilityHosts(records)
+    if (requestId !== hostLoadRequestId) return
+    records.forEach((record, index) => Object.assign(record, resolvedRecords[index]))
     mergeHostOsVersionOptions(records)
 
     allHostData.value = records
@@ -758,8 +842,9 @@ async function loadHostData() {
   }
 }
 
-// 沿用原概览的资产查询补充重启要求；资产信息不可用时不猜测状态。
-async function enrichRebootStatus(records) {
+// 从 list-asset-selector 补充接入通道信息；need_reboot 直接使用 machine-list 返回值。
+async function enrichConnectionChannel(records) {
+  if (!Array.isArray(records) || records.length === 0) return
   try {
     const assetParams = {
       hostKeys: '@@',
@@ -770,42 +855,44 @@ async function enrichRebootStatus(records) {
       system_name: ' ',
       os_version: ' '
     }
-    const response = await assetApi.getAssetList(assetParams, { size: 1000 })
-    const byIp = new Map((response?.records || []).map(asset => [asset.IP, asset]))
+    const batchSize = 1000
+    let page = 1
+    let totalCount = 0
+    const assets = []
+
+    while (true) {
+      const response = await assetApi.getAssetList(assetParams, { size: batchSize, page })
+      const pageRows = Array.isArray(response?.records) ? response.records : []
+      assets.push(...pageRows)
+      if (!totalCount) {
+        totalCount = Number(response?.total || 0)
+      }
+      if (pageRows.length < batchSize || (totalCount > 0 && assets.length >= totalCount)) {
+        break
+      }
+      page += 1
+    }
+
+    const byId = new Map()
+    const byIp = new Map()
+    assets.forEach(asset => {
+      if (asset?.id) byId.set(String(asset.id), asset)
+      if (asset?.IP) byIp.set(asset.IP, asset)
+    })
+
     records.forEach(host => {
-      const asset = byIp.get(host.host_key)
-      if (asset) host.need_reboot = asset.needReboot
+      const hostId = String(host.host_id || host.hostId || host.id || '')
+      // 已有资产 ID 时只按 ID 关联，避免复用 IP 的其他资产提供错误通道。
+      const asset = hostId ? byId.get(hostId) : byIp.get(host.host_key)
+      if (!asset) return
+      const connectionType = asset.connectionType || asset.connection_type
+      if (connectionType) host.connectionType = connectionType
+      if (asset.agentMode) host.agentMode = asset.agentMode
     })
   } catch (error) {
-    console.warn('Failed to load reboot status:', error)
+    console.warn('Failed to load connection channel:', error)
   }
 }
-
-// [Agent 功能暂停] async function enrichHostAgentInfo(records) {
-// [Agent 功能暂停]   const hostIds = [...new Set(records
-// [Agent 功能暂停]     .map(row => row.host_id || row.hostId || row.id || row.hosts_id || row.hostsId)
-// [Agent 功能暂停]     .filter(Boolean))]
-// [Agent 功能暂停]   if (hostIds.length === 0) return
-// [Agent 功能暂停]
-// [Agent 功能暂停]   const infoByHostId = new Map()
-// [Agent 功能暂停]   for (let index = 0; index < hostIds.length; index += 100) {
-// [Agent 功能暂停]     const result = await agentApi.getHostAgentInfo(hostIds.slice(index, index + 100))
-// [Agent 功能暂停]     if (Array.isArray(result)) {
-// [Agent 功能暂停]       result.forEach(info => {
-// [Agent 功能暂停]         if (info?.hostId) infoByHostId.set(String(info.hostId), info)
-// [Agent 功能暂停]       })
-// [Agent 功能暂停]     }
-// [Agent 功能暂停]   }
-// [Agent 功能暂停]
-// [Agent 功能暂停]   records.forEach(row => {
-// [Agent 功能暂停]     const hostId = String(row.host_id || row.hostId || row.id || row.hosts_id || row.hostsId || '')
-// [Agent 功能暂停]     const info = infoByHostId.get(hostId)
-// [Agent 功能暂停]     if (!info) return
-// [Agent 功能暂停]     row.connectionType = info.connectionType || row.connectionType
-// [Agent 功能暂停]     row.agentStatus = info.agentStatus ?? row.agentStatus
-// [Agent 功能暂停]     row.capabilities = info.capabilities ?? row.capabilities
-// [Agent 功能暂停]   })
-// [Agent 功能暂停] }
 
 function mergeHostOsVersionOptions(records = []) {
   const optionMap = new Map(hostOsVersionOptions.value.map(item => [item.value, item]))
@@ -875,6 +962,14 @@ function handleHostFilter() {
   loadHostData()
 }
 
+function handleConnectionTypeFilter() {
+  resetHostAllSelected()
+  hostPagination.page = 1
+  nextTick(() => {
+    restoreHostPageSelection()
+  })
+}
+
 function handleHostVersionChange(value) {
   const option = hostOsVersionOptions.value.find(item => item.value === value)
   const parsedValue = parseOsVersionFilter(value)
@@ -890,6 +985,7 @@ function handleHostReset() {
   hostFilters.os_sp_version = ''
   hostFilters.tags = []
   hostVersionFilter.value = ''
+  hostFilters.connectionType = 'all'
   hostFilters.keyword = ''
   hostPagination.page = 1
   hostPagination.pageSize = 20
@@ -967,29 +1063,21 @@ function normalizeRescanHost(host) {
 }
 
 async function submitRescan(hosts) {
-  // [Agent 功能暂停]   let resolvedHosts
-  // [Agent 功能暂停]   try {
-  // [Agent 功能暂停]     resolvedHosts = await resolveAgentCapabilityHosts(hosts)
-  // [Agent 功能暂停]   } catch (error) {
-  // [Agent 功能暂停]     console.error('Failed to refresh Agent status before scan:', error)
-  // [Agent 功能暂停]     ElMessage.error(error?.message || '无法确认目标主机的 Agent 状态，已阻止扫描')
-  // [Agent 功能暂停]     return false
-  // [Agent 功能暂停]   }
-  // [Agent 功能暂停]
-  // [Agent 功能暂停]   if (!validateAgentCapability(resolvedHosts, 'scan', [])) {
-  // [Agent 功能暂停]     return false
-  // [Agent 功能暂停]   }
-  const resolvedHosts = hosts // [Agent 功能暂停] 跳过 Agent 能力校验
-
-  const normalizedHosts = resolvedHosts.map(normalizeRescanHost).filter(item => item.value)
-
-  if (normalizedHosts.length === 0) {
-    ElMessage.warning('请选择至少一个有效的待扫描主机')
-    return false
-  }
-
+  if (rescanLoading.value) return false
+  const version = ++scanSubmitVersion
   rescanLoading.value = true
   try {
+    const resolvedHosts = await resolveAgentCapabilityHosts(hosts)
+    if (version !== scanSubmitVersion) return false
+    if (!validateAgentCapability(resolvedHosts, 'scan')) return false
+
+    const normalizedHosts = resolvedHosts.map(normalizeRescanHost).filter(item => item.value)
+
+    if (normalizedHosts.length === 0) {
+      ElMessage.warning('请选择至少一个有效的待扫描主机')
+      return false
+    }
+
     const { executeJob } = await import('@/modules/automation/api/jao')
     const response = await executeJob({
       jobId: '0g3GfW',
@@ -1119,6 +1207,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  scanSubmitVersion++
   affectedHostsRequestId += 1
   hostLoadRequestId += 1
   patchLoadRequestId += 1
@@ -1132,7 +1221,7 @@ function handleInstallAffectedPatch() {
 }
 
 function handleInstallHost(host) {
-  if (hostLoading.value) return
+  if (hostLoading.value || !validateAgentCapability([host], 'patch')) return
   installTargetHosts.value = [host]
   batchInstallDrawerVisible.value = true
 }
@@ -1145,19 +1234,11 @@ function handleSeverityCountClick(host, severity) {
 
 async function handleOpenBatchInstallDrawer() {
   if (hostLoading.value || !batchSelectedHosts.value.length) return
-  // [Agent 功能暂停]   let resolvedHosts
-  // [Agent 功能暂停]   try {
-  // [Agent 功能暂停]     resolvedHosts = await resolveAgentCapabilityHosts(batchSelectedHosts.value)
-  // [Agent 功能暂停]   } catch (error) {
-  // [Agent 功能暂停]     console.error('Failed to refresh Agent status before install:', error)
-  // [Agent 功能暂停]     ElMessage.error(error?.message || '无法确认目标主机的 Agent 状态，已阻止安装')
-  // [Agent 功能暂停]     return
-  // [Agent 功能暂停]   }
-  // [Agent 功能暂停]
-  // [Agent 功能暂停]   if (!validateAgentCapability(resolvedHosts, 'patch', [])) {
-  // [Agent 功能暂停]     return
-  // [Agent 功能暂停]   }
-  const resolvedHosts = batchSelectedHosts.value // [Agent 功能暂停] 跳过 Agent 能力校验
+  const selectedHosts = batchSelectedHosts.value
+  const requestId = hostLoadRequestId
+  const resolvedHosts = await resolveAgentCapabilityHosts(selectedHosts)
+  if (requestId !== hostLoadRequestId || selectedHosts !== batchSelectedHosts.value) return
+  if (!validateAgentCapability(resolvedHosts, 'patch')) return
   batchSelectedHosts.value = resolvedHosts
   installTargetHosts.value = [...resolvedHosts]
   batchInstallDrawerVisible.value = true

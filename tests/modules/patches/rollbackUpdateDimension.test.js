@@ -67,6 +67,62 @@ beforeEach(() => api.getHistUpdatePkgs.mockReset())
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 
 describe('rollback/install history update dimension', () => {
+  it('构造回滚目标时保留已确认的 Agent 通道、状态和能力', async () => {
+    api.getHistUpdatePkgs.mockResolvedValue({
+      data: {
+        records: [
+          {
+            id: 'hist-agent',
+            patch_id: 'RHSA-1',
+            hosts_id: 'agent-host',
+            hosts: '192.0.2.1',
+            connectionType: 'koreops_agent',
+            agentStatus: 'offline',
+            capabilities: ['scan']
+          }
+        ]
+      }
+    })
+    const wrapper = mount(LinuxPatchRollbackPage)
+    await flushPromises()
+    const state = wrapper.vm.$.setupState
+    await state.openRollbackWizard(state.allData)
+    expect(state.rollbackTargetHosts[0]).toMatchObject({
+      hostId: 'agent-host',
+      connectionType: 'koreops_agent',
+      agentStatus: 'offline',
+      capabilities: ['scan']
+    })
+  })
+  it('缺少旧 rollbackSupported 字段的普通历史记录仍能进入回滚向导，合并行保留全部原始 ID', async () => {
+    api.getHistUpdatePkgs.mockResolvedValue({ data: { records: [
+          {
+            id: 'hist-a',
+            patch_id: 'RHSA-1',
+            hosts_id: 'host-a',
+            hosts: '192.0.2.1',
+            update_time: '2026-10-29'
+          },
+          {
+            id: 'hist-b',
+            patch_id: 'RHSA-1',
+            hosts_id: 'host-b',
+            hosts: '192.0.2.2',
+            update_time: '2026-10-29'
+          }
+        ]
+      }
+    })
+    const wrapper = mount(LinuxPatchRollbackPage)
+    await flushPromises()
+    const state = wrapper.vm.$.setupState
+    expect(state.allData).toHaveLength(1)
+    await state.openRollbackWizard(state.allData)
+    expect(state.rollbackWizardVisible).toBe(true)
+    expect(state.rollbackHistUpdateIds).toEqual(['hist-a', 'hist-b'])
+    expect(state.rollbackTargetHosts.map(host => host.hostId)).toEqual(['host-a', 'host-b'])
+  })
+
   it('renders every comma-separated CVE as a separate link while packages stays plain text', async () => {
     const cves = ['CVE-2024-30205', 'CVE-2024-39331', 'CVE-2025-1244']
     api.getHistUpdatePkgs.mockResolvedValue({

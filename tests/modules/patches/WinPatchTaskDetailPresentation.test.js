@@ -50,8 +50,8 @@ const response = (rows = hosts, overrides = {}) => ({
   data: { task: { ...task, hostCount: 99, ...overrides }, hosts: rows, steps: [], logs: [] }
 })
 const table = () => wrapper.findComponent(ElTable)
-const input = () => wrapper.findComponent(ElInput)
-const select = () => wrapper.findComponent(ElSelect)
+const input = () => wrapper.get('.ops-filter-bar').findComponent(ElInput)
+const select = () => wrapper.get('.ops-filter-bar').findComponent(ElSelect)
 const visibleIds = () =>
   table()
     .props('data')

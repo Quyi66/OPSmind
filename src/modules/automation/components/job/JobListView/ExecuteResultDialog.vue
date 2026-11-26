@@ -20,7 +20,7 @@
           <template v-if="tab.name === 'overview'">
             <el-scrollbar class="overview-scroll">
               <template v-if="result">
-                <div v-if="!hasHostInfo" class="overview-header">
+                <div v-if="!hasHostInfo || summary.isAgentConnection || summary.connectionType === 'mixed'" class="overview-header">
                   <div class="overview-status">
                     <div class="status-chip" :class="statusClass">{{ summary.statusLabel }}</div>
                     <div class="status-duration">{{ summary.duration }}</div>
@@ -46,6 +46,18 @@
                       <span class="meta-label">Agent 版本</span>
                       <span class="meta-value">{{ summary.agentVersion }}</span>
                     </div>
+                    <div v-if="summary.agentNode" class="meta-item">
+                      <span class="meta-label">接入节点</span>
+                      <span class="meta-value">{{ summary.agentNode }}</span>
+                    </div>
+                    <div v-if="summary.relayTraceId" class="meta-item">
+                      <span class="meta-label">Relay 追踪 ID</span>
+                      <span class="meta-value">{{ summary.relayTraceId }}</span>
+                    </div>
+                    <div v-if="summary.dispatchStatus" class="meta-item">
+                      <span class="meta-label">下发状态</span>
+                      <span class="meta-value">{{ summary.dispatchStatus }}</span>
+                    </div>
                     <div class="meta-item">
                       <span class="meta-label">执行人</span>
                       <span class="meta-value">{{ summary.username }}</span>
@@ -53,6 +65,15 @@
                   </div>
                 </div>
                 <JobUpgradeOverview v-if="isAnsibleJob" :ansible-contents="ansibleContents" />
+
+                <div v-if="agentRouteMismatchMessage" class="result-error route-mismatch-error">
+                  <div class="error-title-bar">
+                    <i class="fa fa-shield-alt error-icon" />
+                    <span class="error-title">Agent 路由安全检查未通过</span>
+                  </div>
+                  <pre class="route-mismatch-details">{{ agentRouteMismatchMessage }}</pre>
+
+                </div>
 
                 <div
                   v-if="
@@ -436,6 +457,7 @@
       </el-tabs>
     </div>
   </el-dialog>
+
 </template>
 
 <script setup>
@@ -447,6 +469,7 @@ import { JOB_STATUS_LABELS, JOB_STATUS_TAG_TYPES } from '@/modules/automation/co
 import { isActiveRunStatus, isSuccessfulRunStatus, normalizeRunStatus } from '@/utils/taskStatus'
 import { AGENT_ERROR_MESSAGES, agentApi } from '@/modules/asset/api'
 import { authService } from '@/core/auth'
+import { extractAgentRouteMismatchMessage } from '@/modules/asset/utils/agentRouteMismatch'
 import { translateText } from '@/utils/i18n'
 import { getAutomationRunTitle } from '@/modules/automation/utils/resourcePresentation'
 import AnsibleLogViewer from '../AnsibleLogViewer.vue'
@@ -528,6 +551,7 @@ const ansibleRawOutput = computed(() => {
   const contents = ansibleContents.value
   return contents.length ? JSON.stringify(contents, null, 2) : ''
 })
+const agentRouteMismatchMessage = computed(() => extractAgentRouteMismatchMessage(result.value))
 const ansibleHostRows = computed(() =>
   visitedTabs.value.list ? summarizeHostRows(ansibleContents.value) : []
 )
@@ -751,6 +775,7 @@ function handleClose() {
   resetState()
 }
 
+
 function resetState() {
   activeTab.value = 'overview'
   visitedTabs.value = { overview: true }
@@ -833,6 +858,17 @@ const KNOWN_MSG_MAP = {
 function translateAgentErrorText(value) {
   const text = String(value || '').trim()
   if (!text) return text
+
+  if (/No module named\s+['"]requests['"]/i.test(text)) {
+    return `执行机 Ansible 解释器缺少 requests 依赖，请联系平台运维处理（不是目标主机问题）。（${text}）`
+  }
+  if (/Request failed with status code 502|\bHTTP\s*502\b|\b502 Bad Gateway\b/i.test(text)) {
+    return `平台网关或后端暂时不可用，本次执行结果未知，请核验目标主机和任务最终状态后再决定是否重试。（${text}）`
+  }
+  if (/client.?id/i.test(text) && /not bound|unbound|missing|未绑定|缺少/i.test(text)) {
+    return `目标主机尚未绑定有效的 Agent Client ID，请先完成资产绑定。（${text}）`
+  }
+
   const matchedCode = Object.keys(AGENT_ERROR_MESSAGES).find(code => text.includes(code))
   if (!matchedCode) return text
   const translated = AGENT_ERROR_MESSAGES[matchedCode]
@@ -1060,11 +1096,9 @@ function parseJobExecutionError(errorRaw, ansibleContents = [], jobStatus = '') 
   }
 }
 
-const AGENT_CONNECTION_TYPES = ['koreops_agent', 'agent', 'oplus_agent']
-
 function normalizeConnectionType(value) {
   const connectionType = String(value || '').toLowerCase()
-  if (AGENT_CONNECTION_TYPES.includes(connectionType)) return 'koreops_agent'
+  if (connectionType === 'koreops_agent') return 'koreops_agent'
   if (connectionType === 'ssh') return 'ssh'
   if (connectionType === 'mixed') return 'mixed'
   return ''
@@ -1087,26 +1121,50 @@ function joinDisplayValues(value) {
 function getDirectExecutionChannelInfo(data) {
   const detail = data?.detail || {}
   return {
-    connectionType: normalizeConnectionType(
-      firstDefined(
-        data?.executionChannel,
-        data?.execution_channel,
-        data?.connectionType,
-        data?.connection_type,
-        detail.executionChannel,
-        detail.execution_channel,
-        detail.connectionType,
-        detail.connection_type
-      )
-    ),
-    agentVersion: joinDisplayValues(
-      firstDefined(
-        data?.agentVersion,
-        data?.agent_version,
-        detail.agentVersion,
-        detail.agent_version
-      )
-    )
+    connectionType: normalizeConnectionType(firstDefined(
+      data?.executionChannel,
+      data?.execution_channel,
+      data?.connectionType,
+      data?.connection_type,
+      detail.executionChannel,
+      detail.execution_channel,
+      detail.connectionType,
+      detail.connection_type
+    )),
+    agentClientId: joinDisplayValues(firstDefined(
+      data?.agentClientId,
+      data?.agent_client_id,
+      detail.agentClientId,
+      detail.agent_client_id
+    )),
+    agentVersion: joinDisplayValues(firstDefined(
+      data?.agentVersion,
+      data?.agent_version,
+      detail.agentVersion,
+      detail.agent_version
+    )),
+    agentNode: joinDisplayValues(firstDefined(
+      data?.agentNode,
+      data?.agent_node,
+      detail.agentNode,
+      detail.agent_node
+    )),
+    relayTraceId: joinDisplayValues(firstDefined(
+      data?.relayTraceId,
+      data?.relay_trace_id,
+      data?.traceId,
+      data?.trace_id,
+      detail.relayTraceId,
+      detail.relay_trace_id,
+      detail.traceId,
+      detail.trace_id
+    )),
+    dispatchStatus: joinDisplayValues(firstDefined(
+      data?.dispatchStatus,
+      data?.dispatch_status,
+      detail.dispatchStatus,
+      detail.dispatch_status
+    ))
   }
 }
 
@@ -1174,7 +1232,13 @@ async function refreshExecutionChannelInfo(data) {
       connectionType: channels.length > 1 ? 'mixed' : channels[0] || directInfo.connectionType,
       agentVersion: joinDisplayValues(
         infos.map(info => info?.agentVersion).filter(Boolean)
-      ) || directInfo.agentVersion
+      ) || directInfo.agentVersion,
+      agentNode: joinDisplayValues(
+        infos
+          .filter(info => info?.connectionType === 'koreops_agent')
+          .map(info => info?.agentNode || '平台直连')
+      ) || directInfo.agentNode,
+      dispatchStatus: directInfo.dispatchStatus
     }
   } catch (error) {
     if (sequence === executionChannelRequestSequence) {
@@ -1188,7 +1252,9 @@ const summary = computed(() => {
   const start = data.startTime || data.start_time
   const end = data.endTime || data.end_time
   const status = data.status || ''
-  const parsedError = parseJobExecutionError(data.error || '', ansibleContents.value, status)
+  const parsedError = agentRouteMismatchMessage.value
+    ? { title: '', list: [], details: '' }
+    : parseJobExecutionError(data.error || '', ansibleContents.value, status)
   const connectionType = executionChannelInfo.value.connectionType || ''
   const isAgentConnection = connectionType === 'koreops_agent'
   return {
@@ -1208,6 +1274,9 @@ const summary = computed(() => {
           ? 'SSH'
           : '未知',
     agentVersion: executionChannelInfo.value.agentVersion || '',
+    agentNode: executionChannelInfo.value.agentNode || '',
+    relayTraceId: executionChannelInfo.value.relayTraceId || '',
+    dispatchStatus: executionChannelInfo.value.dispatchStatus || '',
     errorTitle: parsedError.title,
     errorList: parsedError.list,
     errorDetails: parsedError.details
@@ -1996,6 +2065,30 @@ onBeforeUnmount(() => {
   max-height: 360px;
   overflow-y: auto;
   padding-right: 4px;
+}
+
+.route-mismatch-error {
+  border-color: var(--el-color-danger-light-7);
+}
+
+.route-mismatch-details {
+  margin: 10px 0 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--el-color-danger-light-8);
+  border-radius: 6px;
+  background: var(--el-color-danger-light-9);
+  color: var(--el-text-color-primary);
+  font: inherit;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.route-mismatch-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
 }
 
 .result-section {
