@@ -166,7 +166,11 @@ export function useCronJobActions(refreshCallback) {
       })
 
       await jaoApi.executeCronJob(row.id)
-      ElMessage.success(t('automation.cron.executionTriggered', { name: taskName(row) }))
+      if (String(row.jobType).toLowerCase() === 'pipeline') {
+        ElMessage.info(t('automation.cron.pipelineExecutionRequested', { name: taskName(row) }))
+      } else {
+        ElMessage.success(t('automation.cron.executionTriggered', { name: taskName(row) }))
+      }
     } catch (error) {
       if (error !== 'cancel') {
         ElMessage.error(error?.message || t('automation.list.cronFailed', { name: taskName(row) }))

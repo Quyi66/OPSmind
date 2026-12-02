@@ -1,0 +1,1432 @@
+<template>
+  <Teleport to="body" :disabled="!isFullscreen">
+    <div class="bk-run-detail" :class="{ 'is-fullscreen': isFullscreen }">
+      <!-- 1. 顶部概览卡片（合并顶栏操作与单行构建概要） -->
+      <section class="bk-run-overview">
+        <header class="bk-run-topbar" :class="{ 'is-collapsed': summaryCollapsed }">
+          <div class="bk-run-topbar__left">
+            <strong v-if="isFullscreen && run.pipelineName" class="bk-run-fullscreen-name">
+              <i class="fas fa-project-diagram" aria-hidden="true" />
+              {{ run.pipelineName }}
+            </strong>
+            <el-tag :type="statusTagType(run.status)" size="small" effect="dark">
+            <i :class="['fas', statusMeta(run.status).icon]" style="margin-right: 4px" aria-hidden="true" />
+            {{ statusMeta(run.status).label }}
+          </el-tag>
+          <strong class="bk-build-title">
+            {{ run.buildAlias || `#${run.number}` }}
+            <span v-if="run.buildAlias && run.buildAlias !== `#${run.number}`" class="bk-build-seq">
+              (#{{ run.number }})
+            </span>
+          </strong>
+          <el-tag v-if="run.executor?.startsWith('patch-')" size="small" type="primary" effect="plain">
+            Linux 补丁向导联动构建
+          </el-tag>
+        </div>
+
+        <div class="bk-run-topbar__right">
+          <el-button
+            size="small"
+            text
+            class="bk-summary-toggle-btn"
+            @click="summaryCollapsed = !summaryCollapsed"
+          >
+            {{ summaryCollapsed ? '展开概要' : '收起概要' }}
+            <i
+              class="fas"
+              :class="summaryCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'"
+              style="margin-left: 4px"
+              aria-hidden="true"
+            />
+          </el-button>
+          <el-button
+            v-if="isFullscreen"
+            type="primary"
+            size="small"
+            @click="emit('back-editor')"
+          >
+            <i class="fas fa-arrow-left" style="margin-right: 5px" aria-hidden="true" />
+            返回编排
+          </el-button>
+          <el-button
+            size="small"
+            :title="isFullscreen ? '退出全屏 (Esc)' : '全屏查看'"
+            @click="toggleFullscreen"
+          >
+            <i
+              class="fas"
+              :class="isFullscreen ? 'fa-compress' : 'fa-expand'"
+              style="margin-right: 5px"
+              aria-hidden="true"
+            />
+            {{ isFullscreen ? '退出全屏' : '全屏' }}
+          </el-button>
+          <el-button v-if="active" size="small" type="danger" plain @click="emit('cancel')">
+            取消构建
+          </el-button>
+          <template v-else>
+            <el-button
+              v-if="run.status === 'failed'"
+              size="small"
+              type="warning"
+              plain
+              @click="emit('restart', true)"
+            >
+              <i class="fas fa-redo" style="margin-right: 4px" aria-hidden="true" />
+              从失败处重试
+            </el-button>
+            <el-button size="small" @click="emit('restart', false)">
+              <i class="fas fa-sync-alt" style="margin-right: 4px" aria-hidden="true" />
+              重新构建
+            </el-button>
+          </template>
+        </div>
+      </header>
+
+      <div v-if="!summaryCollapsed" class="bk-summary-strip">
+        <span class="bk-summary-item">
+          <span class="bk-summary-label">目标主机：</span>
+          <span class="bk-summary-val" :title="run.params?.environment">
+            {{ run.params?.environment || '默认主机组' }}
+          </span>
+        </span>
+        <span class="bk-summary-divider" />
+        <span class="bk-summary-item">
+          <span class="bk-summary-label">版本：</span>
+          <span class="bk-summary-val">v{{ run.version }}</span>
+        </span>
+        <span class="bk-summary-divider" />
+        <span class="bk-summary-item">
+          <span class="bk-summary-label">触发：</span>
+          <span class="bk-summary-val">
+            {{ run.triggerUser || 'admin' }} · {{ TRIGGERS[run.trigger]?.label || run.trigger }} ({{ formatFullTime(run.createdAt) }})
+          </span>
+        </span>
+        <span class="bk-summary-divider" />
+        <span class="bk-summary-item">
+          <span class="bk-summary-label">总耗时：</span>
+          <span class="bk-summary-val">{{ elapsed }} · 第 {{ run.attempts.length }} 次</span>
+        </span>
+        <span class="bk-summary-divider" />
+        <span class="bk-summary-item bk-summary-item--remark">
+          <span class="bk-summary-label">备注：</span>
+          <span class="bk-summary-val">{{ run.remark || run.params?.note || '无' }}</span>
+        </span>
+      </div>
+    </section>
+
+      <!-- Stage 人工审核横幅（REVIEWING 状态激活） -->
+      <section v-if="run.status === 'approval' && currentApprovalStage" class="bk-review-banner">
+        <div class="bk-review-banner__main">
+          <div class="bk-review-banner__title">
+            <i class="fas fa-user-check" aria-hidden="true" />
+            <strong>Stage 准入人工审核：{{ currentApprovalStage.name }}</strong>
+            <el-tag size="small" type="warning" effect="plain">
+              {{ approvalTimeoutText }}
+            </el-tag>
+          </div>
+          <p>{{ approvalDescription }}</p>
+        </div>
+      <div v-if="reviewableStageId" class="bk-review-banner__actions">
+        <el-button size="small" type="danger" plain @click="openReviewDialog('reject')">驳回终止</el-button>
+        <el-button size="small" type="warning" @click="openReviewDialog('approve')">审核并放行</el-button>
+      </div>
+      <div v-else-if="currentReviewers.length" class="bk-review-banner__actions">
+        <el-tag size="small" type="info" effect="plain">
+          仅审核人 ({{ currentReviewers.join(', ') }}) 可操作
+        </el-tag>
+      </div>
+    </section>
+
+    <!-- 审核驳回 / 超时驳回原因横幅 -->
+    <section
+      v-for="item in rejectedReviewStages"
+      :key="item.id"
+      class="bk-reject-banner"
+    >
+      <div class="bk-reject-banner__title">
+        <i class="fas fa-user-times" aria-hidden="true" />
+        <strong>
+          {{ item.isTimeout ? '阶段人工审核超时已自动驳回' : '阶段人工审核已被驳回' }}：{{ item.name }}
+        </strong>
+        <el-tag size="small" type="danger" effect="plain">
+          操作人：{{ item.operator || (item.isTimeout ? 'system' : '未知') }}
+        </el-tag>
+        <span v-if="item.time" class="bk-reject-banner__time">{{ formatFullTime(item.time) }}</span>
+      </div>
+      <p v-if="item.comment" class="bk-reject-banner__comment">驳回意见：{{ item.comment }}</p>
+    </section>
+
+    <!-- 3. 构建执行详情（对齐接口文档，移除非标准「执行报告」Tab） -->
+    <section class="bk-detail-tabs-card bk-detail-tabs-card--single">
+          <div class="bk-detail-toolbar">
+            <div class="bk-detail-timeline">
+              <span class="bk-attempt-pill">
+                第 {{ run.attempts.length }}/{{ run.attempts.length }} 次 · {{ statusMeta(run.status).label }}
+              </span>
+              <span class="bk-time-node">
+                <i>○</i> 触发：{{ formatTime(run.createdAt) }}
+              </span>
+              <span class="bk-time-sep">—</span>
+              <span class="bk-time-node">
+                <i>○</i> 开始：{{ formatTime(run.startedAt) }}
+              </span>
+              <span class="bk-time-sep">—</span>
+              <span class="bk-time-node">
+                <i>○</i> 结束：{{ run.endedAt ? formatTime(run.endedAt) : '执行中' }}
+              </span>
+              <span class="bk-duration-chip">耗时 {{ elapsed }}</span>
+            </div>
+
+            <div class="bk-detail-tools">
+              <el-radio-group v-model="canvasViewMode" size="small">
+                <el-radio-button value="ui">UI 方式</el-radio-button>
+                <el-radio-button value="code">Code 方式</el-radio-button>
+              </el-radio-group>
+              <el-checkbox v-model="hideSkipped" size="small">隐藏跳过的步骤</el-checkbox>
+              <el-button size="small" type="primary" plain :loading="downloadingLogs" @click="downloadLogs">
+                <i v-show="!downloadingLogs" class="fas fa-download" style="margin-right: 4px" aria-hidden="true" />
+                下载全量日志
+              </el-button>
+            </div>
+          </div>
+
+          <!-- 实时运行态画布 / JSON Code 视图 -->
+          <PipelineCanvas
+            v-if="canvasViewMode === 'ui'"
+            :config="run.snapshot"
+            mode="run"
+            :run="run"
+            :selected-type="selectedTask ? 'task' : ''"
+            :selected-id="selectedTask?.id || ''"
+            :focused-task-id="focusedErrorTaskId"
+            :hide-skipped="hideSkipped"
+            :reviewable-stage-id="reviewableStageId"
+            @select-task="onSelectRunTask"
+            @approve-stage="openReviewDialog('both')"
+            @retry-stage="emit('restart', true)"
+            @retry-task="emit('retry-task', $event)"
+          />
+          <pre v-else class="bk-json-view">{{ JSON.stringify(run.snapshot, null, 2) }}</pre>
+
+          <!-- 终端风格分步日志查看面板 -->
+          <div v-if="selectedTask" class="bk-log-panel">
+            <header class="bk-log-panel__head">
+              <div class="bk-log-panel__title">
+                <span class="bk-log-dot" :style="{ background: statusMeta(taskStatus(run, selectedTask)).color }" />
+                <strong>{{ selectedTask.name }}</strong>
+                <el-tag :type="statusTagType(taskStatus(run, selectedTask))" size="small" effect="plain">
+                  {{ statusMeta(taskStatus(run, selectedTask)).label }}
+                </el-tag>
+                <el-tag
+                  v-if="Number(run.states?.[selectedTask.id]?.attempt || 0) > 1"
+                  :type="taskStatus(run, selectedTask) === 'failed' ? 'danger' : 'warning'"
+                  size="small"
+                  effect="plain"
+                >
+                  已重试 {{ Number(run.states[selectedTask.id].attempt) - 1 }} 次（共执行 {{ run.states[selectedTask.id].attempt }} 次）
+                </el-tag>
+                <el-tag
+                  v-else-if="selectedTask.flowControl?.retryOnFail"
+                  type="info"
+                  size="small"
+                  effect="plain"
+                >
+                  重试×{{ selectedTask.flowControl.retryCount || 1 }}
+                </el-tag>
+                <el-tag
+                  v-if="Number(selectedTask.flowControl?.waitBeforeSec || 0) > 0"
+                  type="info"
+                  size="small"
+                  effect="plain"
+                >
+                  等待 {{ selectedTask.flowControl.waitBeforeSec }}s
+                </el-tag>
+                <small>{{ selectedTask.target }}</small>
+              </div>
+              <div class="bk-log-panel__actions">
+                <el-input
+                  v-model.trim="logKeyword"
+                  size="small"
+                  clearable
+                  placeholder="过滤日志关键词"
+                  style="width: 180px"
+                />
+                <el-button size="small" text type="primary" @click="selectedTaskId = ''">收起日志</el-button>
+              </div>
+            </header>
+            <div v-if="selectedTaskOutputs.length" :key="selectedTask.id" class="bk-task-outputs-strip">
+              <span class="bk-task-outputs-label">步骤输出：</span>
+              <el-tag
+                v-for="out in selectedTaskOutputs"
+                :key="out.key"
+                size="small"
+                type="success"
+                effect="plain"
+                disable-transitions
+              >
+                {{ out.key }}={{ out.value }}
+              </el-tag>
+            </div>
+            <div v-if="selectedTaskHostResults.length" class="bk-task-host-results">
+              <el-table :data="selectedTaskHostResults" size="small" max-height="160">
+                <el-table-column prop="host" label="目标主机" min-width="140" show-overflow-tooltip />
+                <el-table-column prop="status" label="状态" width="100" />
+                <el-table-column prop="message" label="执行摘要" min-width="200" show-overflow-tooltip />
+              </el-table>
+            </div>
+            <div class="bk-log-terminal">
+              <div
+                v-for="(line, lIdx) in filteredLogLines"
+                :key="lIdx"
+                class="bk-log-line"
+                :class="logLineClass(line)"
+              >
+                <span class="bk-log-ln">{{ lIdx + 1 }}</span>
+                <span class="bk-log-txt">{{ line }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 底部可折叠 Errors 定位抽屉（蓝盾标志性功能） -->
+          <section v-if="errors.length" class="bk-errors-drawer">
+            <header class="bk-errors-drawer__head" @click="errorsCollapsed = !errorsCollapsed">
+              <div class="bk-errors-drawer__left">
+                <strong>Errors</strong>
+                <span class="bk-error-count">{{ errors.length }}</span>
+              </div>
+              <i class="fas" :class="errorsCollapsed ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true" />
+              <span class="bk-errors-drawer__tip">点击异常行可自动定位并打开报错插件日志</span>
+            </header>
+            <el-table
+              v-if="!errorsCollapsed"
+              :data="errors"
+              size="small"
+              row-key="id"
+              @row-click="focusErrorTask"
+            >
+              <el-table-column prop="name" label="错误位置 (插件名称)" width="240" show-overflow-tooltip />
+              <el-table-column label="错误信息" min-width="360">
+                <template #default="{ row }">
+                  <span class="bk-err-msg">{{ run.states[row.id]?.error }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="100" align="center" header-align="center">
+                <template #default="{ row }">
+                  <el-button
+                    type="primary"
+                    link
+                    size="small"
+                    style="padding: 0"
+                    @click.stop="focusErrorTask(row)"
+                  >
+                    查看日志
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </section>
+    </section>
+
+    <!-- 人工审核确认弹窗 -->
+    <el-dialog
+      v-model="reviewDialogVisible"
+      :title="reviewDialogTitle"
+      width="480px"
+      append-to-body
+    >
+      <el-form label-position="top" size="small">
+        <el-form-item label="审核说明">
+          <p class="bk-review-desc">{{ approvalDescription }}</p>
+        </el-form-item>
+        <el-form-item :label="reviewDialogMode === 'reject' ? '驳回原因' : '审批意见'">
+          <el-input
+            v-model.trim="reviewComment"
+            type="textarea"
+            :rows="2"
+            :placeholder="reviewDialogMode === 'reject' ? '请输入驳回原因' : '请输入审批意见'"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reviewDialogVisible = false">取消</el-button>
+        <el-button
+          v-if="reviewDialogMode === 'reject' || reviewDialogMode === 'both'"
+          type="danger"
+          :plain="reviewDialogMode === 'both'"
+          @click="submitReview(false)"
+        >
+          {{ reviewDialogMode === 'reject' ? '确认驳回' : '驳回终止' }}
+        </el-button>
+        <el-button
+          v-if="reviewDialogMode === 'approve' || reviewDialogMode === 'both'"
+          type="primary"
+          @click="submitReview(true)"
+        >
+          确认放行
+        </el-button>
+      </template>
+      </el-dialog>
+    </div>
+  </Teleport>
+</template>
+
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PipelineCanvas from './PipelineCanvas.vue'
+import {
+  ACTIVE_STATUSES,
+  formatDuration,
+  formatFullTime,
+  formatTime,
+  getApprovalTimeoutMs,
+  getRunErrors,
+  runTasks,
+  statusMeta,
+  statusTagType,
+  taskLog,
+  taskStatus,
+  TRIGGERS
+} from './pipelineDemoModel.js'
+import {
+  fetchPipelineRunLogResult,
+  fetchPipelineRunLogText,
+  unwrapPipelineData
+} from '@/modules/automation/api/pipeline'
+
+const props = defineProps({
+  run: { type: Object, required: true },
+  now: { type: Number, required: true },
+  currentUser: { type: String, default: '' },
+  fullscreen: { type: Boolean, default: false }
+})
+const emit = defineEmits(['approve', 'cancel', 'restart', 'retry-task', 'back-editor', 'update:fullscreen'])
+
+const isFullscreen = ref(Boolean(props.fullscreen))
+let prevBodyOverflow = ''
+
+watch(
+  () => props.fullscreen,
+  val => {
+    if (isFullscreen.value !== Boolean(val)) {
+      isFullscreen.value = Boolean(val)
+      setBodyOverflow(isFullscreen.value)
+    }
+  }
+)
+
+function setBodyOverflow(lock) {
+  if (typeof document === 'undefined' || !document.body) return
+  if (lock) {
+    if (document.body.style.overflow !== 'hidden') {
+      prevBodyOverflow = document.body.style.overflow
+    }
+    document.body.style.overflow = 'hidden'
+  } else {
+    document.body.style.overflow = prevBodyOverflow
+  }
+}
+
+function toggleFullscreen() {
+  isFullscreen.value = !isFullscreen.value
+  emit('update:fullscreen', isFullscreen.value)
+  setBodyOverflow(isFullscreen.value)
+}
+
+function handleKeydown(event) {
+  if (event.key === 'Escape' && isFullscreen.value) {
+    isFullscreen.value = false
+    emit('update:fullscreen', false)
+    setBodyOverflow(false)
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+  if (isFullscreen.value) setBodyOverflow(true)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
+  if (isFullscreen.value) setBodyOverflow(false)
+})
+
+const canvasViewMode = ref('ui')
+const hideSkipped = ref(false)
+const summaryCollapsed = ref(false)
+const errorsCollapsed = ref(false)
+const selectedTaskId = ref('')
+const focusedErrorTaskId = ref('')
+const logKeyword = ref('')
+
+const reviewDialogVisible = ref(false)
+const reviewDialogMode = ref('both') // 'approve' | 'reject' | 'both'
+const reviewComment = ref('')
+const reviewParamDraft = ref([])
+
+const reviewDialogTitle = computed(() => {
+  const stageName = currentApprovalStage.value?.name || ''
+  if (reviewDialogMode.value === 'approve') return `审核并放行 · ${stageName}`
+  if (reviewDialogMode.value === 'reject') return `驳回终止 · ${stageName}`
+  return `人工审核 · ${stageName}`
+})
+
+const active = computed(() => ACTIVE_STATUSES.includes(props.run.status))
+const errors = computed(() => getRunErrors(props.run))
+const tasks = computed(() => runTasks(props.run))
+const elapsed = computed(() => {
+  const { startedAt, endedAt } = props.run
+  return startedAt ? formatDuration((endedAt || props.now) - startedAt) : '—'
+})
+
+const currentApprovalStage = computed(() => {
+  if (props.run.isRemote) {
+    return (props.run.stages || []).find(s => s.status === 'approval') || null
+  }
+  return props.run.snapshot?.stages?.[props.run.stageIndex] || null
+})
+
+const rejectedReviewStages = computed(() => {
+  const list = Array.isArray(props.run?.stages) ? props.run.stages : []
+  return list
+    .filter(s => {
+      const action = String(s?.approvalState?.action || '').toUpperCase()
+      return action === 'REJECT' || (action === 'TIMEOUT' && s.status === 'failed')
+    })
+    .map(s => ({
+      id: s.id,
+      name: s.name || s.id,
+      isTimeout: String(s.approvalState?.action || '').toUpperCase() === 'TIMEOUT',
+      operator: s.approvalState?.operator || '',
+      comment: String(s.approvalState?.comment || '').trim(),
+      time: Number(s.approvalState?.time || 0)
+    }))
+})
+
+const approvalDescription = computed(() =>
+  currentApprovalStage.value?.approvalState?.description ||
+  currentApprovalStage.value?.checkIn?.description ||
+  '请核对构建参数与前置阶段状态后决定是否放行。'
+)
+
+const currentReviewers = computed(() => {
+  const fromState = currentApprovalStage.value?.approvalState?.reviewers
+  if (Array.isArray(fromState) && fromState.length) return fromState
+  const fromCfg = currentApprovalStage.value?.checkIn?.reviewers
+  return Array.isArray(fromCfg) ? fromCfg : []
+})
+
+const reviewableStageId = computed(() => {
+  const stageId = currentApprovalStage.value?.id || ''
+  if (props.run.status !== 'approval' || !stageId) return ''
+  if (!props.run.isRemote) return stageId
+  const login = String(props.currentUser || '').trim()
+  return login && currentReviewers.value.includes(login) ? stageId : ''
+})
+
+watch(reviewableStageId, () => {
+  reviewDialogVisible.value = false
+})
+
+const approvalTimeoutText = computed(() => {
+  const stage = currentApprovalStage.value
+  if (!stage) return ''
+  let remainMs = 0
+  if (props.run.isRemote && stage.approvalState?.deadline) {
+    remainMs = Math.max(0, Number(stage.approvalState.deadline) - props.now)
+  } else {
+    const timeoutMs = getApprovalTimeoutMs(stage)
+    const requestedAt = props.run.gateRequestedAt?.[stage.id] || props.run.startedAt || props.run.createdAt || props.now
+    remainMs = Math.max(0, timeoutMs - Math.max(0, props.now - requestedAt))
+  }
+  const action = String(stage.checkIn?.timeoutAction || 'REJECT').toUpperCase()
+  const actionLabel = action === 'APPROVE' || action === 'AUTO_APPROVE' ? '超时自动通过' : '超时自动驳回'
+  return `${actionLabel} · 剩余 ${formatDuration(remainMs)}`
+})
+
+const remoteTaskResults = ref({})
+const LOG_POLL_MS = 4000
+
+const selectedTask = computed(() => {
+  if (selectedTaskId.value) {
+    return tasks.value.find(t => t.id === selectedTaskId.value) || null
+  }
+  return null
+})
+
+const selectedTaskOutputs = computed(() => {
+  const outputs = selectedTask.value?.outputs
+  if (!outputs || typeof outputs !== 'object') return []
+  return Object.keys(outputs).map(key => ({ key, value: String(outputs[key] ?? '') }))
+})
+
+function taskResultKey(task) {
+  return task?.runIds?.length ? JSON.stringify([task.id, task.runIds]) : ''
+}
+
+const selectedTaskResultKey = computed(() => props.run.isRemote ? taskResultKey(selectedTask.value) : '')
+const selectedTaskIsActive = computed(() => ACTIVE_STATUSES.includes(selectedTask.value?.status))
+const selectedTaskResult = computed(() => remoteTaskResults.value[selectedTaskResultKey.value])
+const selectedTaskHostResults = computed(() => selectedTaskResult.value?.hostRows || [])
+
+function ansibleHostStatus(host) {
+  if (host.unreachable) return '不可达'
+  if (host.ignored) return '已忽略'
+  if (host.failed || (typeof host.rc === 'number' && host.rc !== 0)) return '失败'
+  if (host.skipped || host.skipping) return '已跳过'
+  if (host.changed) return '已变更'
+  if (host.ok || host.rc === 0) return '成功'
+  return host.running ? '执行中' : '—'
+}
+
+function hostResultRow(item, taskName = '') {
+  const name = item?.hostKey || item?.host || item?.ip || item?.target || item?.name
+  if (!name) return null
+  const output = [item.message, item.msg, item.stdout, item.stderr, item.output].find(
+    value => typeof value === 'string' && value.trim()
+  )
+  return {
+    host: String(name),
+    status: String(item.status ?? item.result ?? ansibleHostStatus(item)),
+    message: `${taskName ? `${taskName} · ` : ''}${output || '—'}`.slice(0, 180)
+  }
+}
+
+function extractHostResultRows(raw) {
+  const batches = [raw, raw?.data, raw?.detail, raw?.hosts].find(Array.isArray) || [raw]
+  return batches.flatMap(batch => {
+    let artifact = batch?.output ?? batch
+    if (typeof artifact === 'string') {
+      try {
+        artifact = JSON.parse(artifact)
+      } catch {
+        artifact = null
+      }
+    }
+    if (!Array.isArray(artifact?.plays)) return [hostResultRow(batch)].filter(Boolean)
+    return artifact.plays.flatMap(play => {
+      if (!Array.isArray(play?.tasks)) return []
+      return play.tasks.flatMap(task => {
+        const hosts = Array.isArray(task?.hosts)
+          ? task.hosts
+          : Object.entries(task?.hosts || {}).map(([hostKey, host]) => ({ ...host, hostKey }))
+        return hosts.map(host => hostResultRow(host, task?.task?.name)).filter(Boolean)
+      })
+    })
+  })
+}
+
+watch(
+  [selectedTaskResultKey, selectedTaskIsActive],
+  ([key, isActive], _, onCleanup) => {
+    if (!key || (!isActive && remoteTaskResults.value[key]?.complete)) return
+    const runIds = selectedTask.value.runIds
+    let current = true
+    let timer
+    onCleanup(() => {
+      current = false
+      clearTimeout(timer)
+    })
+
+    async function refresh() {
+      const responses = await Promise.all(runIds.map(async runId => {
+        const [log, result] = await Promise.all([
+          fetchPipelineRunLogText(runId).catch(() => null),
+          fetchPipelineRunLogResult(runId).catch(() => null)
+        ])
+        return { runId, log, result }
+      }))
+      if (!current) return
+
+      remoteTaskResults.value[key] = {
+        lines: responses.flatMap(({ runId, log }) => {
+          if (!log) return [`[WARN] 暂无法拉取作业日志 ${runId}`]
+          const text = unwrapPipelineData(log)
+          return typeof text === 'string' && text.trim() ? [`=== RunLog ${runId} ===`, ...text.split(/\r?\n/)] : []
+        }),
+        hostRows: responses.flatMap(({ result }) => result ? extractHostResultRows(unwrapPipelineData(result)) : []),
+        complete: !isActive && responses.every(({ log, result }) => log && result)
+      }
+      if (isActive) timer = setTimeout(refresh, LOG_POLL_MS)
+    }
+    void refresh()
+  },
+  { immediate: true }
+)
+
+const filteredLogLines = computed(() => {
+  if (!selectedTask.value) return []
+  let lines
+  if (props.run.isRemote) {
+    const t = selectedTask.value
+    const fetched = selectedTaskResult.value?.lines || []
+    lines = [...(t.logs || []), ...fetched]
+    if (!lines.length) {
+      if (t.waitUntil && t.waitUntil > props.now) {
+        lines = [`[WAITING] 等待执行中，剩余 ${formatDuration(t.waitUntil - props.now)}`]
+      } else {
+        lines = ['暂无日志输出']
+      }
+    }
+  } else {
+    lines = taskLog(props.run, selectedTask.value)
+  }
+  if (!logKeyword.value) return lines
+  const needle = logKeyword.value.toLowerCase()
+  return lines.filter(line => line.toLowerCase().includes(needle))
+})
+
+watch(
+  () => errors.value[0]?.id,
+  errId => {
+    if (errId && !selectedTaskId.value) {
+      focusedErrorTaskId.value = errId
+      selectedTaskId.value = errId
+    }
+  },
+  { immediate: true }
+)
+
+function onSelectRunTask({ taskId }) {
+  selectedTaskId.value = taskId
+}
+
+function focusErrorTask(task) {
+  focusedErrorTaskId.value = task.id
+  selectedTaskId.value = task.id
+}
+
+function openReviewDialog(mode = 'both') {
+  if (!reviewableStageId.value) return
+  const resolvedMode = mode === true ? 'approve' : mode === false ? 'reject' : (mode || 'both')
+  reviewDialogMode.value = resolvedMode
+  const params = currentApprovalStage.value?.checkIn?.reviewParams || []
+  reviewParamDraft.value = params.map(p => ({ key: p.key, value: p.value }))
+  reviewComment.value = resolvedMode === 'approve' ? '核验通过，准予放行' : ''
+  reviewDialogVisible.value = true
+}
+
+function submitReview(approved) {
+  if (!reviewDialogVisible.value || !reviewableStageId.value) return
+  const reviewParams = {}
+  for (const p of reviewParamDraft.value) {
+    if (p.key) reviewParams[p.key] = p.value
+  }
+  emit('approve', {
+    approved,
+    comment: reviewComment.value || (approved ? '同意放行' : '审核驳回'),
+    reviewParams
+  })
+  reviewDialogVisible.value = false
+}
+
+function logLineClass(line) {
+  if (line.includes('[ERROR]') || line.includes('[EXIT] 退出码：1')) return 'is-err'
+  if (line.includes('[OK]')) return 'is-ok'
+  if (line.includes('[WARN]') || line.includes('[RETRY]')) return 'is-warn'
+  return ''
+}
+
+function downloadText(name, content) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+const downloadingLogs = ref(false)
+
+async function downloadLogs() {
+  if (downloadingLogs.value) return
+  if (props.run.isRemote) {
+    downloadingLogs.value = true
+    try {
+      const sections = [
+        `# 流水线：${props.run.pipelineName || props.run.pipelineId}`,
+        `# 构建号：#${props.run.number}  状态：${statusMeta(props.run.status).label}`
+      ]
+      for (const stage of props.run.stages || []) {
+        for (const job of stage.jobs || []) {
+          for (const task of job.tasks || []) {
+            const lines = [`=== [${stage.name} / ${job.name} / ${task.name}] (${statusMeta(task.status).label}) ===`]
+            if (task.error) lines.push(`[ERROR] ${task.error}`)
+            if (task.outputs && Object.keys(task.outputs).length) {
+              Object.keys(task.outputs).forEach(k => lines.push(`[OUTPUT] ${k}=${task.outputs[k]}`))
+            }
+            const runIds = Array.isArray(task.runIds) ? task.runIds : []
+            if (runIds.length) {
+              const cached = remoteTaskResults.value[taskResultKey(task)]
+              if (cached?.complete) {
+                lines.push(...cached.lines)
+              } else {
+                const fetched = []
+                for (const runId of runIds) {
+                  try {
+                    const res = await fetchPipelineRunLogText(runId)
+                    const text = unwrapPipelineData(res)
+                    if (typeof text === 'string' && text.trim()) {
+                      fetched.push(`--- RunLog ${runId} ---`, ...text.split(/\r?\n/))
+                    }
+                  } catch {
+                    fetched.push(`[WARN] 暂无法拉取作业日志 ${runId}`)
+                  }
+                }
+                lines.push(...fetched)
+              }
+            } else if (!task.error && !(task.outputs && Object.keys(task.outputs).length)) {
+              lines.push('(无作业日志)')
+            }
+            sections.push(lines.join('\n'))
+          }
+        }
+      }
+      downloadText(`build-${props.run.number}.log`, sections.join('\n\n'))
+    } finally {
+      downloadingLogs.value = false
+    }
+    return
+  }
+  const logs = tasks.value.map(task => `### ${task.name}\n${taskLog(props.run, task).join('\n')}`)
+  downloadText(`build-${props.run.number}.log`, [...(props.run.notes || []), ...logs].join('\n\n'))
+}
+</script>
+
+<style scoped lang="scss">
+.bk-run-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  &.is-fullscreen {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1950;
+    width: 100vw;
+    height: 100vh;
+    padding: 10px 14px;
+    box-sizing: border-box;
+    background: var(--el-bg-color-page);
+    overflow-y: auto;
+
+    .bk-detail-tabs-card {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+
+      :deep(.bk-canvas-wrapper) {
+        max-height: calc(100vh - 250px);
+      }
+    }
+  }
+}
+
+.bk-run-fullscreen-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+  margin-right: 2px;
+  border-right: 1px solid var(--el-border-color-light);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+
+  i {
+    color: var(--el-color-primary);
+  }
+}
+
+.bk-run-overview {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  overflow: hidden;
+}
+
+.bk-run-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+
+  &.is-collapsed {
+    border-bottom: none;
+  }
+}
+
+.bk-run-topbar__left,
+.bk-run-topbar__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bk-summary-toggle-btn {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+
+  &:hover {
+    color: var(--el-color-primary);
+  }
+}
+
+.bk-random-fail-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--el-color-warning-light-5);
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning-dark-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+
+  i {
+    font-size: 11px;
+    color: var(--el-color-warning);
+  }
+
+  &.is-active {
+    border-color: var(--el-color-warning);
+    background: var(--el-color-warning-light-8);
+    box-shadow: 0 0 0 2px var(--el-color-warning-light-9);
+    font-weight: 600;
+  }
+}
+
+.bk-build-title {
+  font-size: 15px;
+  color: var(--el-text-color-primary);
+}
+
+.bk-build-seq {
+  color: var(--el-text-color-secondary);
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.bk-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 16px;
+  background: var(--el-fill-color-lighter);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bk-summary-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bk-summary-label {
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.bk-summary-val {
+  color: var(--el-text-color-primary);
+  font-weight: 500;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-summary-divider {
+  width: 1px;
+  height: 12px;
+  background: var(--el-border-color);
+  flex-shrink: 0;
+}
+
+.bk-edit-remark-btn {
+  border: none;
+  background: transparent;
+  color: var(--el-color-primary);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 4px;
+
+  &:hover {
+    background: var(--el-color-primary-light-9);
+  }
+}
+
+.bk-review-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--el-color-warning-light-5);
+  border-radius: 8px;
+  background: var(--el-color-warning-light-9);
+}
+
+.bk-review-banner__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--el-color-warning-dark-2);
+  font-size: 14px;
+}
+
+.bk-review-banner__main p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.bk-review-banner__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.bk-reject-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 16px;
+  border: 1px solid var(--el-color-danger-light-5);
+  border-radius: 8px;
+  background: var(--el-color-danger-light-9);
+}
+
+.bk-reject-banner__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--el-color-danger);
+  font-size: 13px;
+}
+
+.bk-reject-banner__time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.bk-reject-banner__comment {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.bk-detail-tabs-card {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  padding: 4px 16px 16px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+
+  &.bk-detail-tabs-card--single {
+    padding: 14px 16px 16px;
+  }
+
+  :deep(.el-tabs__content),
+  :deep(.el-tab-pane) {
+    min-width: 0;
+  }
+
+  :deep(.bk-canvas-wrapper) {
+    max-height: calc(100vh - 340px);
+    min-height: 360px;
+  }
+}
+
+.bk-detail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.bk-detail-timeline,
+.bk-detail-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.bk-attempt-pill {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.bk-time-node i {
+  font-style: normal;
+  color: var(--el-color-primary);
+}
+
+.bk-time-sep {
+  color: var(--el-border-color);
+}
+
+.bk-duration-chip {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
+}
+
+.bk-json-view {
+  margin: 0;
+  padding: 14px;
+  border-radius: 6px;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  min-height: calc(100vh - 280px);
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+.bk-log-panel {
+  margin-top: 12px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--el-bg-color);
+}
+
+.bk-log-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  color: var(--el-text-color-primary);
+}
+
+.bk-log-panel__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  small {
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.bk-log-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.bk-log-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bk-log-terminal {
+  background: #1e1e1e;
+  color: #d4d4d4;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 8px 0;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.bk-log-line {
+  display: flex;
+  align-items: flex-start;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  &.is-err {
+    background: rgba(241, 76, 76, 0.14);
+    color: #f14c4c;
+  }
+  &.is-ok {
+    color: #4ec9b0;
+  }
+  &.is-warn {
+    color: #dcdcaa;
+  }
+}
+
+.bk-log-ln {
+  width: 44px;
+  flex-shrink: 0;
+  padding: 1px 8px;
+  margin-right: 12px;
+  text-align: right;
+  background: #252526;
+  border-right: 1px solid #3c3c3c;
+  color: #858585;
+  user-select: none;
+}
+
+.bk-log-txt {
+  padding: 1px 12px 1px 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.bk-errors-drawer {
+  margin-top: 12px;
+  border: 1px solid var(--el-color-danger-light-5);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  overflow: hidden;
+}
+
+.bk-errors-drawer__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--el-color-danger-light-9);
+  cursor: pointer;
+}
+
+.bk-errors-drawer__left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--el-color-danger);
+}
+
+.bk-error-count {
+  padding: 0 7px;
+  border-radius: 10px;
+  background: var(--el-color-danger);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.bk-errors-drawer__tip {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.bk-err-msg {
+  color: var(--el-color-danger);
+}
+
+.bk-err-ops {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.bk-artifacts-split {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  min-height: 280px;
+  overflow: hidden;
+}
+
+.bk-artifacts-side {
+  border-right: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+  padding: 8px;
+}
+
+.bk-artifact-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+
+  strong {
+    display: block;
+    font-size: 13px;
+    color: var(--el-text-color-primary);
+  }
+
+  small {
+    font-size: 11px;
+    color: var(--el-text-color-secondary);
+  }
+
+  &:hover {
+    background: var(--el-fill-color-light);
+  }
+
+  &.is-active {
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary);
+    strong {
+      color: var(--el-color-primary);
+    }
+  }
+}
+
+.bk-artifacts-preview {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bk-artifacts-preview__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  h3 {
+    margin: 0;
+    font-size: 15px;
+    color: var(--el-text-color-primary);
+  }
+
+  small {
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.bk-report-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bk-kpi-box {
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+
+  span {
+    font-size: 11px;
+    color: var(--el-text-color-secondary);
+  }
+
+  strong {
+    font-size: 16px;
+    color: var(--el-text-color-primary);
+  }
+}
+
+.bk-report-content {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  color: var(--el-text-color-primary);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.bk-changes-panel,
+.bk-params-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+
+  h4 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: var(--el-text-color-primary);
+  }
+}
+
+.bk-tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bk-event-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+  line-height: 1.7;
+}
+
+.bk-review-desc {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--el-color-warning-light-9);
+  border-radius: 6px;
+  color: var(--el-color-warning-dark-2);
+  font-size: 12px;
+}
+
+.bk-task-outputs-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+  font-size: 12px;
+}
+
+.bk-task-outputs-label {
+  color: var(--el-text-color-secondary);
+  font-weight: 500;
+}
+
+.bk-task-host-results {
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+@media (max-width: 900px) {
+  .bk-summary-cols,
+  .bk-report-kpis,
+  .bk-artifacts-split {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

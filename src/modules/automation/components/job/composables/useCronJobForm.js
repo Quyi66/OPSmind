@@ -4,8 +4,19 @@ import { useLocalizedValidation } from '@/core/i18n/validation'
 
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import * as jaoApi from '@/modules/automation/api/jao'
+import {
+  extractPipelineErrorMessage,
+  fetchAllPipelines,
+  fetchPipelineDetail,
+  unwrapPipelineData
+} from '@/modules/automation/api/pipeline'
 import { ElMessage } from 'element-plus'
 import { getAutomationToolTitle } from '@/modules/automation/utils/resourcePresentation'
+import {
+  createPipelineCronParams,
+  parseCronJobParams,
+  serializePipelineCronParams
+} from '@/modules/automation/utils/pipelineCronParams'
 
 function normalizeHostSelection(value) {
   if (Array.isArray(value)) {
@@ -102,6 +113,11 @@ export function useCronJobForm(props, emit) {
   const multipleJobIds = ref([])
   const isMultipleJobType = ref(false)
   const jobParams = ref([])
+  const pipelineParamsLoading = ref(false)
+  const pipelineParamsError = ref('')
+  const pipelineFileUploading = computed(() => jobParams.value.some(param => param.uploading))
+  let pipelineLoadId = 0
+  let savedPipeline = null
 
   const formData = ref({
     jobDesc: '',
@@ -151,6 +167,9 @@ export function useCronJobForm(props, emit) {
       formData.value.isEncrypt &&
       formData.value.scheduleConf &&
       formData.value.jobType &&
+      !pipelineParamsLoading.value &&
+      !pipelineParamsError.value &&
+      !pipelineFileUploading.value &&
       hasJobId
     )
   })
@@ -159,6 +178,8 @@ export function useCronJobForm(props, emit) {
    * 重置表单
    */
   function resetForm() {
+    savedPipeline = null
+    resetPipelineParamsLoad()
     formData.value = {
       jobDesc: '',
       scheduleConf: '',
@@ -180,20 +201,26 @@ export function useCronJobForm(props, emit) {
    * 加载编辑数据
    */
   async function loadEditData(id) {
+    const isCurrent = () => props.modelValue && props.editingId === id
     try {
       const response = await jaoApi.fetchCronJobById(id)
+      if (!isCurrent()) return
       const cronJob = response.data || response
       const normalizedJobType = normalizeCronJobType(cronJob.jobType)
 
       // 保存 jobId，因为 handleJobTypeChange 会清空它
       const savedJobId = cronJob.jobId
+      const savedParams = parseCronJobParams(cronJob.jobParam)
+      savedPipeline = normalizedJobType === 'pipeline'
+        ? { id: String(savedJobId), params: savedParams }
+        : null
 
       formData.value = {
         jobDesc: cronJob.jobDesc,
         scheduleConf: cronJob.scheduleConf,
         triggerStatus: cronJob.triggerStatus,
         jobId: '',
-        jobParam: cronJob.jobParam || {},
+        jobParam: savedParams,
         jobType: normalizedJobType,
         appCode: cronJob.appCode || '',
         logOutput: cronJob.logOutput === true ? '0' : '1',
@@ -201,7 +228,8 @@ export function useCronJobForm(props, emit) {
       }
 
       // 加载运维工具列表
-      await handleJobTypeChange(normalizedJobType)
+      await handleJobTypeChange(normalizedJobType, isCurrent)
+      if (!isCurrent()) return
 
       // 处理多选类型和单选类型的 jobId 回显
       const multipleTypes = ['audit', 'cmd', 'flows']
@@ -212,10 +240,15 @@ export function useCronJobForm(props, emit) {
         formData.value.jobId = savedJobId
       }
 
+      if (normalizedJobType === 'pipeline') {
+        if (savedJobId) await loadPipelineParams(savedJobId, isCurrent)
+        return
+      }
+
       // 加载参数
-      if (cronJob.jobParam) {
+      if (Object.keys(savedParams).length) {
         const params = []
-        for (const [key, value] of Object.entries(cronJob.jobParam)) {
+        for (const [key, value] of Object.entries(savedParams)) {
           const existingParam = jobParams.value.find(p => p.name === key)
           if (existingParam) {
             existingParam.defaultValue = normalizeParamDefaultValue(existingParam, value)
@@ -235,17 +268,18 @@ export function useCronJobForm(props, emit) {
         }
       }
 
-      // 如果是script/rest类型,加载运维工具参数定义
+      // 如果是 script/rest 类型，加载参数定义
       if (!multipleTypes.includes(normalizedJobType) && cronJob.jobId) {
         try {
           const jobResponse = await jaoApi.fetchJobById(cronJob.jobId)
+          if (!isCurrent()) return
           const job = jobResponse.data || jobResponse
           if (job && job.params) {
             jobParams.value = job.params.map(param => ({
               ...param,
               defaultValue: normalizeParamDefaultValue(
                 param,
-                cronJob.jobParam[param.name] ?? param.defaultValue
+                savedParams[param.name] ?? param.defaultValue
               )
             }))
           }
@@ -253,9 +287,37 @@ export function useCronJobForm(props, emit) {
           console.warn('获取运维工具参数失败:', error)
         }
       }
+    } catch {
+      if (isCurrent()) ElMessage.error(t('automation.schedule.detailFailed'))
+    }
+  }
+
+  function resetPipelineParamsLoad() {
+    pipelineLoadId++
+    pipelineParamsLoading.value = false
+    pipelineParamsError.value = ''
+  }
+
+  async function loadPipelineParams(jobId, isCurrent) {
+    const loadId = ++pipelineLoadId
+    const isLatest = () => loadId === pipelineLoadId && isCurrent()
+    jobParams.value = []
+    pipelineParamsLoading.value = true
+    pipelineParamsError.value = ''
+    try {
+      const detail = unwrapPipelineData(await fetchPipelineDetail(jobId))
+      if (!isLatest()) return null
+      if (!detail?.model) throw new Error(t('automation.schedule.loadParamsRetry'))
+      const savedParams = savedPipeline?.id === String(jobId) ? savedPipeline.params : {}
+      jobParams.value = createPipelineCronParams(detail.model.variables, savedParams)
+      return detail
     } catch (error) {
-      ElMessage.error(t('automation.schedule.detailFailed'))
-      throw error
+      if (isLatest()) {
+        pipelineParamsError.value = extractPipelineErrorMessage(error, t('automation.schedule.loadParamsRetry'))
+      }
+      return null
+    } finally {
+      if (isLatest()) pipelineParamsLoading.value = false
     }
   }
 
@@ -265,6 +327,7 @@ export function useCronJobForm(props, emit) {
   async function handleJobTypeChange(jobType, isCurrent = () => true) {
     const normalizedJobType = normalizeCronJobType(jobType)
 
+    resetPipelineParamsLoad()
     formData.value.jobType = normalizedJobType
     formData.value.jobId = ''
     multipleJobIds.value = []
@@ -327,6 +390,17 @@ export function useCronJobForm(props, emit) {
           if (!isCurrent()) return false
           jobList.value = response.data || response || []
           break
+        case 'pipeline': {
+          const list = await fetchAllPipelines()
+          if (!isCurrent()) return false
+          jobList.value = list.map(p => ({
+            ...p,
+            id: String(p.id),
+            title: p.name || p.id,
+            name: p.name || p.id
+          }))
+          break
+        }
       }
     } catch {
       if (isCurrent()) ElMessage.error(t('automation.schedule.listFailed'))
@@ -344,6 +418,10 @@ export function useCronJobForm(props, emit) {
    */
   async function handleJobChange(jobId, isCurrent = () => true) {
     if (!jobId) return
+
+    if (formData.value.jobType === 'pipeline') {
+      return loadPipelineParams(jobId, () => isCurrent() && props.modelValue)
+    }
 
     const multipleTypes = ['audit', 'cmd', 'flows']
     if (multipleTypes.includes(formData.value.jobType)) {
@@ -449,7 +527,8 @@ export function useCronJobForm(props, emit) {
    * 提交表单
    */
   async function handleSubmit() {
-    if (initializing.value || initializationError.value) return
+    if (submitting.value || initializing.value || initializationError.value) return
+    if (pipelineParamsLoading.value || pipelineParamsError.value || pipelineFileUploading.value) return
     if (!formRef.value) return
 
     // 验证运维工具选择
@@ -485,6 +564,13 @@ export function useCronJobForm(props, emit) {
       }
     }
 
+    const isPipeline = formData.value.jobType === 'pipeline'
+    const pipelineParams = isPipeline ? serializePipelineCronParams(jobParams.value) : null
+    if (pipelineParams?.error) {
+      ElMessage.warning(pipelineParams.error)
+      return
+    }
+
     submitting.value = true
     try {
       // 处理多选作业ID
@@ -494,7 +580,7 @@ export function useCronJobForm(props, emit) {
       }
 
       // 构建jobParam
-      const jobParam = {}
+      const jobParam = pipelineParams?.jobParam || {}
       const multipleTypes = ['audit', 'cmd', 'flows']
       const needParams =
         multipleTypes.includes(formData.value.jobType) ||
@@ -569,6 +655,7 @@ export function useCronJobForm(props, emit) {
     () => [props.modelValue, props.editingId, props.initialJob?.id, props.initialJob?.type],
     ([visible]) => {
       initializationId++
+      if (!visible) resetPipelineParamsLoad()
       initializing.value = false
       initializationError.value = ''
       if (visible && !props.editingId) {
@@ -581,6 +668,7 @@ export function useCronJobForm(props, emit) {
 
   onBeforeUnmount(() => {
     initializationId++
+    resetPipelineParamsLoad()
   })
 
   return {
@@ -595,6 +683,8 @@ export function useCronJobForm(props, emit) {
     multipleJobIds,
     isMultipleJobType,
     jobParams,
+    pipelineParamsLoading,
+    pipelineParamsError,
     isFormValid,
     resetForm,
     loadEditData,

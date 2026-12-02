@@ -160,7 +160,7 @@
 
 <script setup>
 import { ref, reactive, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { authService } from '@/core/auth'
 import { accountService } from '@/core/account'
@@ -168,6 +168,7 @@ import { t } from '@/core/i18n'
 import { message, messageRef } from '@/core/i18n/feedback'
 
 const router = useRouter()
+const route = useRoute()
 
 // 本地存储键名
 const REMEMBER_KEY = 'ops_remember_me'
@@ -261,7 +262,11 @@ const handleLogin = async () => {
       console.warn('⚠️ Failed to fetch account info after login:', e)
     }
 
-    await router.push('/home')
+    const redirect = route.query.redirect
+    const target = typeof redirect === 'string' && /^\/(?![/\\])/.test(redirect)
+      ? router.resolve(redirect)
+      : null
+    await router.replace(target?.meta.requiresAuth ? target.fullPath : '/home')
   } catch (error) {
     console.error('❌ Login failed:', error)
     authError.value = true

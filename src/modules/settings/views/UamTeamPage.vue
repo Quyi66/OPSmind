@@ -1,5 +1,15 @@
 <template>
   <div class="ops-page-layout">
+    <el-tabs v-model="activeTab" class="team-page-tabs" :before-leave="handleTabBeforeLeave">
+      <el-tab-pane label="业务组列表" name="teams" />
+      <el-tab-pane label="流水线" name="pipeline" />
+      <el-tab-pane label="脚本" name="script" />
+    </el-tabs>
+
+    <TeamModulePermissionTable v-if="activeTab === 'pipeline'" ref="permTableRef" module="PIPELINE" />
+    <TeamModulePermissionTable v-else-if="activeTab === 'script'" ref="permTableRef" module="SCRIPT" />
+
+    <template v-else>
     <!-- 筛选区 -->
     <div class="ops-filter-bar">
       <el-form :model="filters" inline size="small" @submit.prevent>
@@ -125,6 +135,7 @@
       :mode="dialogMode"
       @saved="loadData"
     />
+    </template>
   </div>
 </template>
 
@@ -142,11 +153,31 @@ import {
   onDeactivated
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Refresh, RefreshRight } from '@element-plus/icons-vue'
+import { Search, Refresh } from '@element-plus/icons-vue'
 import * as teamApi from '@/modules/settings/api/team'
 import TeamEditDialog from '../components/team/TeamEditDialog.vue'
+import TeamModulePermissionTable from '../components/team/TeamModulePermissionTable.vue'
 
+const activeTab = ref('teams')
+const permTableRef = ref(null)
 const loading = ref(false)
+
+async function handleTabBeforeLeave(nextTab, prevTab) {
+  if (nextTab === prevTab) return true
+  if (permTableRef.value?.hasPendingChanges) {
+    try {
+      await ElMessageBox.confirm(
+        '当前权限页签存在未保存的修改，切换后将丢失这些更改，是否继续？',
+        '未保存提示',
+        { type: 'warning', confirmButtonText: '放弃并切换', cancelButtonText: '留在当前页' }
+      )
+      return true
+    } catch {
+      return false
+    }
+  }
+  return true
+}
 const loadError = messageRef('')
 let active = true
 let readRequestId = 0
@@ -239,7 +270,7 @@ function handleSearch() {
   pagination.value.page = 1
 }
 
-function handleReset() {
+function _handleReset() {
   filters.keyword = ''
   appliedFilters.keyword = ''
   pagination.value.page = 1

@@ -1,0 +1,1548 @@
+<template>
+  <Teleport to="body" :disabled="!isFullscreen">
+    <section class="bk-editor-shell" :class="{ 'is-fullscreen': isFullscreen }">
+      <!-- 顶部蓝盾编辑器工具栏 -->
+      <header class="bk-editor-topbar">
+        <div class="bk-editor-topbar__left">
+          <strong v-if="isFullscreen" class="bk-fullscreen-title">
+            <i class="fas fa-project-diagram" aria-hidden="true" />
+            {{ pipeline.name }}
+          </strong>
+          <span v-if="dirty" class="bk-dirty-pill">
+            <i class="fas fa-circle" aria-hidden="true" />
+            未保存更改
+          </span>
+          <span class="bk-version-text">
+            当前编排版本：v{{ loadedVersion }} · 保存于 {{ formatTime(activeVersionMeta?.savedAt) }}
+          </span>
+          <span v-if="versionPending" class="bk-version-text" role="status">
+            正在加载 v{{ selectedVersion }}
+          </span>
+          <el-select
+            v-if="pipeline.versions.length > 1"
+            v-model="selectedVersion"
+            size="small"
+            style="width: 175px"
+            aria-label="切换历史编排版本"
+            @change="loadVersion"
+          >
+            <el-option
+              v-for="ver in [...pipeline.versions].reverse()"
+              :key="ver.number"
+              :value="ver.number"
+              :label="`v${ver.number} · ${formatTime(ver.savedAt)}`"
+            />
+          </el-select>
+          <el-button
+            v-if="pipeline.isRemote && loadedVersion !== currentVersion"
+            size="small"
+            type="warning"
+            plain
+            :disabled="versionPending"
+            @click="confirmRollbackVersion"
+          >
+            回滚到此版本
+          </el-button>
+        </div>
+
+        <div class="bk-editor-topbar__right">
+          <el-button
+            size="small"
+            :title="orchestrationMode === 'drag' ? '当前：拖拽编排（点击切换为点击添加）' : '当前：点击添加（点击切换为拖拽编排）'"
+            @click="setOrchestrationMode(orchestrationMode === 'drag' ? 'click' : 'drag')"
+          >
+            <i
+              class="fas"
+              :class="orchestrationMode === 'drag' ? 'fa-th-large' : 'fa-mouse-pointer'"
+              style="margin-right: 4px"
+              aria-hidden="true"
+            />
+            {{ orchestrationMode === 'drag' ? '拖拽' : '点击' }}
+          </el-button>
+          <el-button
+            size="small"
+            @click="varsDialogVisible = true"
+          >
+            <i class="fas fa-sliders-h" style="margin-right: 5px" aria-hidden="true" />
+            流水线变量 ({{ (draft.variables || []).length }})
+          </el-button>
+          <el-button
+            size="small"
+            @click="cronDrawerVisible = true"
+          >
+            <i class="fas fa-clock" style="margin-right: 5px" aria-hidden="true" />
+            定时触发
+          </el-button>
+          <el-button
+            size="small"
+            :title="isFullscreen ? '退出全屏 (Esc)' : '全屏编排'"
+            @click="toggleFullscreen"
+          >
+            <i
+              class="fas"
+              :class="isFullscreen ? 'fa-compress' : 'fa-expand'"
+              style="margin-right: 5px"
+              aria-hidden="true"
+            />
+            {{ isFullscreen ? '退出全屏' : '全屏' }}
+          </el-button>
+          <el-button size="small" :disabled="versionPending || !dirty" @click="saveDraft(false)">
+            保存
+          </el-button>
+          <el-button type="primary" size="small" :disabled="!canSaveAndExecute" @click="saveAndExecute">
+            <i class="fas fa-play" style="margin-right: 5px" aria-hidden="true" />
+            保存并执行
+          </el-button>
+          <el-dropdown trigger="click" @command="handleMoreCommand">
+            <el-button size="small" circle title="更多操作">
+              <i class="fas fa-ellipsis-v" aria-hidden="true" />
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="export">导出流水线 JSON</el-dropdown-item>
+                <el-dropdown-item command="duplicate">复制为新流水线</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </header>
+
+      <el-alert
+        v-if="validationMessage"
+        :title="validationMessage"
+        type="error"
+        :closable="false"
+        show-icon
+      />
+
+      <!-- 拖拽编排模式：顶部横向插件卡片栏（可收起，释放完整横向画布空间） -->
+      <template v-if="orchestrationMode === 'drag'">
+        <button
+          v-if="dragSideCollapsed"
+          type="button"
+          class="bk-drag-top-expand-bar"
+          @click="dragSideCollapsed = false"
+        >
+          <i class="fas fa-th-large" aria-hidden="true" />
+          <span>展开插件卡片栏（按住卡片可拖入下方任意节点）</span>
+          <i class="fas fa-chevron-down" aria-hidden="true" />
+        </button>
+
+        <PipelineAtomMarketDrawer
+          v-else
+          :visible="true"
+          inline
+          drag-mode
+          horizontal
+          :custom-plugins="customPlugins"
+          @collapse="dragSideCollapsed = true"
+          @atom-drag-start="draggingAtom = $event"
+          @atom-drag-end="draggingAtom = null"
+          @edit-custom-plugin="emit('edit-custom-plugin', $event)"
+          @delete-custom-plugin="emit('delete-custom-plugin', $event)"
+        />
+      </template>
+
+      <!-- 简易版：流水线编排画布 + 按需展开右侧配置/插件商店 -->
+      <div class="bk-editor-workspace">
+        <div class="bk-editor-canvas-col" @click="handleCanvasBlankClick">
+          <PipelineCanvas
+            :config="draft"
+            mode="edit"
+            :distinct-final-stage="!pipeline.isRemote"
+            :show-trigger-stage="false"
+            :selected-type="selection.type"
+            :selected-id="selectedEntityId"
+            :dragging-atom="draggingAtom"
+            @select-stage="openConfig('stage', { stageId: $event })"
+            @select-checkin="openConfig('checkin', { stageId: $event })"
+            @select-job="openConfig('job', $event)"
+            @select-task="openConfig('task', $event)"
+            @add-stage="handleAddStage"
+            @insert-stage="handleInsertStage"
+            @copy-stage="handleCopyStage"
+            @move-stage="handleMoveStage"
+            @remove-stage="handleRemoveStage"
+            @add-job="handleAddJob"
+            @add-task="openAtomMarketForAdd"
+            @drop-node="handleDropNode"
+            @drop-atom="handleDropAtom"
+            @save-as-plugin="handleSaveAsPlugin"
+          />
+        </div>
+
+        <PipelineAtomMarketDrawer
+          v-if="orchestrationMode === 'click' && atomMarketVisible"
+          v-model:visible="atomMarketVisible"
+          inline
+          :can-back="Boolean(reselectingTask)"
+          :current-atom-code="reselectingTask?.atomCode || ''"
+          :custom-plugins="customPlugins"
+          @back="handleBackFromAtomMarket"
+          @select="applySelectedAtom"
+          @edit-custom-plugin="emit('edit-custom-plugin', $event)"
+          @delete-custom-plugin="emit('delete-custom-plugin', $event)"
+        />
+
+        <PipelineConfigDrawer
+          v-else
+          v-model:visible="drawerVisible"
+          inline
+          :config="draft"
+          :selection-type="selection.type"
+          :stage="selectedStage"
+          :job="selectedJob"
+          :task="selectedTask"
+          :system-tools="systemTools"
+          :system-commands="systemCommands"
+          :cac-templates="cacTemplates"
+          :gfs-scripts="gfsScripts"
+          @reselect-atom="openAtomMarketForReselect"
+          @move-task="moveSelectedTask"
+          @change-task-position="handleChangeTaskPosition"
+          @copy-job="handleCopyJob"
+          @remove-selected="removeSelectedEntity"
+          @save-as-plugin="handleSaveAsPlugin"
+        />
+      </div>
+    </section>
+
+    <!-- 流水线全局变量配置弹窗（对齐后端 variables[].type：string/text/select/boolean/hosts/file） -->
+    <el-dialog
+      v-model="varsDialogVisible"
+      title="流水线全局变量（全链路共享）"
+      width="820px"
+      append-to-body
+    >
+      <div class="bk-vars-dialog">
+        <div class="bk-vars-dialog__top">
+          <span>
+            在任意节点的参数或脚本中通过 <code v-pre>${key}</code> 引用；<code>file</code> 类型变量支持
+            <code v-pre>${key}</code>（下载地址）与 <code v-pre>${key.name}</code>（文件名）
+          </span>
+          <el-button size="small" type="primary" plain @click="addVariable">
+            <i class="fas fa-plus" style="margin-right: 4px" aria-hidden="true" />
+            新增变量
+          </el-button>
+        </div>
+        <el-table :data="draft.variables || []" size="small" empty-text="暂无流水线变量，点击上方新增">
+          <el-table-column label="变量名" width="130">
+            <template #default="{ row }">
+              <el-input v-model.trim="row.key" size="small" placeholder="如：env" />
+            </template>
+          </el-table-column>
+          <el-table-column label="显示名称" width="110">
+            <template #default="{ row }">
+              <el-input v-model.trim="row.label" size="small" placeholder="中文名" />
+            </template>
+          </el-table-column>
+          <el-table-column label="类型" width="115">
+            <template #default="{ row }">
+              <el-select v-model="row.type" size="small" style="width: 100%">
+                <el-option label="单行文本" value="string" />
+                <el-option label="多行文本" value="text" />
+                <el-option label="下拉选项" value="select" />
+                <el-option label="布尔开关" value="boolean" />
+                <el-option label="主机列表" value="hosts" />
+                <el-option label="文件上传" value="file" />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="默认值 / 下拉选项" min-width="170">
+            <template #default="{ row }">
+              <template v-if="String(row.type || '').toLowerCase() === 'file'">
+                <span class="bk-var-file-tip">执行启动时上传文件</span>
+              </template>
+              <template v-else-if="String(row.type || '').toLowerCase() === 'select' || row.type === 'ENUM'">
+                <el-input
+                  :model-value="Array.isArray(row.options) ? row.options.join(',') : ''"
+                  size="small"
+                  placeholder="选项用逗号分隔，如 test,prod"
+                  @change="val => setVariableOptions(row, val)"
+                />
+                <el-select v-model="row.defaultValue" clearable placeholder="选择默认值" @clear="row.defaultValue = ''">
+                  <el-option v-for="option in row.options || []" :key="option" :label="option" :value="option" />
+                </el-select>
+              </template>
+              <el-switch v-else-if="row.type === 'boolean'" v-model="row.defaultValue" aria-label="默认值" />
+              <el-input
+                v-else
+                v-model="row.defaultValue"
+                size="small"
+                :type="row.secret ? 'password' : (row.type === 'text' ? 'textarea' : 'text')"
+                placeholder="默认值"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="必填" width="56" align="center">
+            <template #default="{ row }">
+              <el-checkbox v-model="row.required" />
+            </template>
+          </el-table-column>
+          <el-table-column label="启动可改" width="76" align="center">
+            <template #default="{ row }">
+              <el-checkbox v-model="row.isParam" />
+            </template>
+          </el-table-column>
+          <el-table-column label="保密" width="56" align="center">
+            <template #default="{ row }">
+              <el-checkbox v-model="row.secret" />
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="60" align="center">
+            <template #default="{ $index }">
+              <el-button type="danger" link size="small" @click="draft.variables.splice($index, 1)">
+                删除
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+      <template #footer>
+        <el-button type="primary" size="small" @click="varsDialogVisible = false">完成</el-button>
+      </template>
+    </el-dialog>
+
+    <PipelineCronDrawer
+      v-model:visible="cronDrawerVisible"
+      :pipeline="pipeline"
+      :variables="draft.variables || []"
+    />
+  </Teleport>
+</template>
+
+<script setup>
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import PipelineCanvas from './PipelineCanvas.vue'
+import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
+import PipelineAtomMarketDrawer from './PipelineAtomMarketDrawer.vue'
+import PipelineCronDrawer from './PipelineCronDrawer.vue'
+import { ATOM_MAP } from './pipelineConstants.js'
+import {
+  extractPipelineErrorMessage,
+  fetchPipelineComponentDetail,
+  fetchPipelineVersionModel,
+  unwrapPipelineData
+} from '@/modules/automation/api/pipeline'
+import { cloneComponentWithFreshKeys, fromApiComponent, fromApiModel } from './pipelineApiAdapter.js'
+import {
+  clone,
+  formatTime,
+  latestVersion,
+  makeId,
+  makeJob,
+  makeStage,
+  makeTask,
+  normalizeConfig,
+  validateConfig
+} from './pipelineDemoModel.js'
+import {
+  applyCanvasDrop,
+  expandAtomSelection,
+  insertAtomAtCanvasDrop,
+  repositionTaskInPatchJob,
+  syncDefaultStageNames,
+  syncJobTaskPositions
+} from './patchPipelineModel.js'
+
+const props = defineProps({
+  pipeline: { type: Object, required: true },
+  mode: { type: String, default: 'editor' },
+  fullscreen: { type: Boolean, default: false },
+  customPlugins: { type: Array, default: () => [] },
+  systemTools: { type: Array, default: () => [] },
+  systemSchedules: { type: Array, default: () => [] },
+  systemCommands: { type: Array, default: () => [] },
+  cacTemplates: { type: Array, default: () => [] },
+  gfsScripts: { type: Array, default: () => [] }
+})
+
+const emit = defineEmits([
+  'save',
+  'try-trigger',
+  'duplicate',
+  'export-json',
+  'rollback-version',
+  'update:fullscreen',
+  'save-custom-plugin',
+  'edit-custom-plugin',
+  'delete-custom-plugin'
+])
+
+const currentVersion = computed(() => latestVersion(props.pipeline)?.number || 1)
+const selectedVersion = ref(currentVersion.value)
+const loadedVersion = ref(currentVersion.value)
+const savedConfig = ref(normalizeConfig(latestVersion(props.pipeline)?.config || {}))
+const draft = ref(clone(savedConfig.value))
+const versionPending = computed(() => selectedVersion.value !== loadedVersion.value)
+let versionRequestId = 0
+const validationMessage = ref('')
+
+const drawerVisible = ref(false)
+const atomMarketVisible = ref(false)
+const varsDialogVisible = ref(false)
+const cronDrawerVisible = ref(false)
+const addingTarget = ref(null)
+const reselectingTask = ref(null)
+const orchestrationMode = ref('drag') // 'drag' | 'click'
+const dragSideCollapsed = ref(false)
+const draggingAtom = ref(null)
+const isFullscreen = ref(Boolean(props.fullscreen))
+let prevBodyOverflow = ''
+
+watch(
+  () => props.fullscreen,
+  val => {
+    if (isFullscreen.value !== Boolean(val)) {
+      isFullscreen.value = Boolean(val)
+      setBodyOverflow(isFullscreen.value)
+    }
+  }
+)
+
+function setOrchestrationMode(nextMode) {
+  if (orchestrationMode.value === nextMode) return
+  orchestrationMode.value = nextMode
+  draggingAtom.value = null
+  if (nextMode === 'drag') {
+    addingTarget.value = null
+    reselectingTask.value = null
+    atomMarketVisible.value = false
+    drawerVisible.value = false
+    dragSideCollapsed.value = false
+  } else {
+    atomMarketVisible.value = false
+  }
+}
+
+function setBodyOverflow(lock) {
+  if (typeof document === 'undefined' || !document.body) return
+  if (lock) {
+    if (document.body.style.overflow !== 'hidden') {
+      prevBodyOverflow = document.body.style.overflow
+    }
+    document.body.style.overflow = 'hidden'
+  } else {
+    document.body.style.overflow = prevBodyOverflow
+  }
+}
+
+function toggleFullscreen() {
+  isFullscreen.value = !isFullscreen.value
+  emit('update:fullscreen', isFullscreen.value)
+  setBodyOverflow(isFullscreen.value)
+}
+
+function handleKeydown(event) {
+  if (event.key === 'Escape' && isFullscreen.value) {
+    isFullscreen.value = false
+    emit('update:fullscreen', false)
+    setBodyOverflow(false)
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+  if (isFullscreen.value) setBodyOverflow(true)
+})
+
+onBeforeUnmount(() => {
+  versionRequestId += 1
+  window.removeEventListener('keydown', handleKeydown)
+  if (isFullscreen.value) setBodyOverflow(false)
+})
+
+const selection = reactive({
+  type: '', // 'stage' | 'checkin' | 'job' | 'task'
+  stageId: '',
+  jobId: '',
+  taskId: ''
+})
+
+const activeVersionMeta = computed(() =>
+  props.pipeline.versions.find(v => v.number === loadedVersion.value) || latestVersion(props.pipeline)
+)
+
+const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(savedConfig.value))
+const canSaveAndExecute = computed(
+  () => !versionPending.value && (loadedVersion.value === currentVersion.value || dirty.value)
+)
+
+const selectedStage = computed(() =>
+  draft.value.stages.find(s => s.id === selection.stageId) || null
+)
+const selectedJob = computed(() =>
+  selectedStage.value?.jobs.find(j => j.id === selection.jobId) || null
+)
+const selectedTask = computed(() =>
+  selectedJob.value?.tasks.find(t => t.id === selection.taskId) || null
+)
+
+const selectedEntityId = computed(() => {
+  if (selection.type === 'task') return selection.taskId
+  if (selection.type === 'job') return selection.jobId
+  if (selection.type === 'stage' || selection.type === 'checkin') return selection.stageId
+  return ''
+})
+
+watch([() => props.pipeline.id, currentVersion], () => {
+  versionRequestId += 1
+  selectedVersion.value = currentVersion.value
+  applyLoadedVersion(currentVersion.value, latestVersion(props.pipeline)?.config)
+})
+
+function openConfig(type, ids = {}) {
+  atomMarketVisible.value = false
+  dragSideCollapsed.value = false
+  addingTarget.value = null
+  reselectingTask.value = null
+  selection.type = type
+  selection.stageId = ids.stageId || ''
+  selection.jobId = ids.jobId || ''
+  selection.taskId = ids.taskId || ''
+  drawerVisible.value = true
+}
+
+function handleCanvasBlankClick(event) {
+  if (!drawerVisible.value && !atomMarketVisible.value) return
+  const target = event?.target
+  if (
+    target &&
+    typeof target.closest === 'function' &&
+    target.closest('.bk-stage-card, .bk-add-stage-box, .bk-conn-plus, button, input, .el-select, .el-popper')
+  ) {
+    return
+  }
+  drawerVisible.value = false
+  atomMarketVisible.value = false
+  selection.type = ''
+  selection.stageId = ''
+  selection.jobId = ''
+  selection.taskId = ''
+}
+
+function handleAddStage(runAfterFailure = false) {
+  const isFinally = runAfterFailure && !props.pipeline.isRemote
+  const needsBusinessRole =
+    !isFinally &&
+    Boolean(draft.value.patchMode) &&
+    !draft.value.stages.some(s => s.role === 'business' || s.id === 'patch-business')
+  const defaultTask = makeTask(
+    'wait-window',
+    isFinally ? '收尾等待步骤' : '等待步骤',
+    '',
+    { flowControl: { waitBeforeSec: 5 } }
+  )
+  const stage = makeStage(
+    isFinally ? 'Final 收尾阶段' : `阶段 ${draft.value.stages.length + 1}`,
+    [makeJob(isFinally ? '收尾作业' : '执行作业', [defaultTask], '未指定主机', { hosts: [] })],
+    false,
+    { isFinally, ...(needsBusinessRole ? { role: 'business' } : {}) }
+  )
+  if (runAfterFailure && !isFinally) stage.flowControl.runCondition = 'ALWAYS'
+  if (isFinally) {
+    draft.value.stages.push(stage)
+  } else {
+    const finalIdx = draft.value.stages.findIndex(s => s.isFinally)
+    if (finalIdx >= 0) draft.value.stages.splice(finalIdx, 0, stage)
+    else draft.value.stages.push(stage)
+  }
+  syncDefaultStageNames(draft.value)
+  openConfig('stage', { stageId: stage.id })
+}
+
+function handleInsertStage(index) {
+  const defaultTask = makeTask('wait-window', '等待步骤', '', { flowControl: { waitBeforeSec: 5 } })
+  const stage = makeStage(`阶段 ${index + 1}`, [makeJob('执行作业', [defaultTask], '未指定主机', { hosts: [] })])
+  draft.value.stages.splice(index, 0, stage)
+  syncDefaultStageNames(draft.value)
+  openConfig('stage', { stageId: stage.id })
+}
+
+function handleCopyStage(stageId) {
+  const idx = draft.value.stages.findIndex(s => s.id === stageId)
+  if (idx < 0) return
+  const src = draft.value.stages[idx]
+  if (src.isFinally) {
+    ElMessage.warning('一条流水线最多只能有一个 Final 阶段')
+    return
+  }
+  const copy = cloneComponentWithFreshKeys(src, 'stage')
+  copy.name = `${src.name}_copy`
+  draft.value.stages.splice(idx + 1, 0, copy)
+  syncDefaultStageNames(draft.value)
+}
+
+function handleMoveStage({ index, direction }) {
+  const dest = index + direction
+  if (dest < 0 || dest >= draft.value.stages.length) return
+  if (draft.value.stages[dest]?.isFinally) return
+  const [item] = draft.value.stages.splice(index, 1)
+  draft.value.stages.splice(dest, 0, item)
+  syncDefaultStageNames(draft.value)
+}
+
+function handleRemoveStage(stageId) {
+  if (draft.value.stages.length <= 1) return
+  draft.value.stages = draft.value.stages.filter(s => s.id !== stageId)
+  syncDefaultStageNames(draft.value)
+  if (selection.stageId === stageId) drawerVisible.value = false
+}
+
+function handleAddJob(stageId) {
+  const stage = draft.value.stages.find(s => s.id === stageId)
+  if (!stage) return
+  const isPatchBusiness = Boolean(
+    draft.value.patchMode && (stage.role === 'business' || stage.id === 'patch-business')
+  )
+  const isRollback = draft.value.patchMode === 'rollback'
+  const tasks = isPatchBusiness
+    ? isRollback
+      ? [
+          makeTask('patch-rollback', '补丁回滚', 'yum history undo', { fixed: true }),
+          makeTask('system-reboot', 'reboot', 'reboot', { fixed: true })
+        ]
+      : [makeTask('patch-upgrade-bundle', '升级软件包', 'yum update + reboot', { fixed: true })]
+    : [makeTask('wait-window', '等待步骤', '', { flowControl: { waitBeforeSec: 5 } })]
+  const job = makeJob(
+    isPatchBusiness ? `业务系统 ${stage.jobs.length + 1}` : `并行作业 ${stage.jobs.length + 1}`,
+    tasks,
+    isPatchBusiness ? '由补丁向导指定目标主机' : '未指定主机',
+    isPatchBusiness ? {} : { hosts: [] }
+  )
+  stage.jobs.push(job)
+  openConfig('job', { stageId: stage.id, jobId: job.id })
+}
+
+function handleCopyJob(jobId) {
+  if (!selectedStage.value) return
+  const idx = selectedStage.value.jobs.findIndex(j => j.id === jobId)
+  if (idx < 0) return
+  const copy = cloneComponentWithFreshKeys(selectedStage.value.jobs[idx], 'job')
+  copy.name = `${copy.name}_copy`
+  copy.tasks.forEach(t => {
+    delete t.fixed
+  })
+  selectedStage.value.jobs.splice(idx + 1, 0, copy)
+  openConfig('job', { stageId: selectedStage.value.id, jobId: copy.id })
+}
+
+function openAtomMarketForAdd(target) {
+  if (orchestrationMode.value === 'drag') {
+    dragSideCollapsed.value = false
+    ElMessage.info('请从上方「插件卡片」直接拖拽到目标位置')
+    return
+  }
+  addingTarget.value = target
+  reselectingTask.value = null
+  selection.type = 'job'
+  selection.stageId = target.stageId
+  selection.jobId = target.jobId
+  selection.taskId = ''
+  drawerVisible.value = false
+  atomMarketVisible.value = true
+}
+
+function openAtomMarketForReselect(task) {
+  if (orchestrationMode.value === 'drag') {
+    orchestrationMode.value = 'click'
+  }
+  reselectingTask.value = task
+  addingTarget.value = null
+  drawerVisible.value = false
+  atomMarketVisible.value = true
+}
+
+function handleBackFromAtomMarket() {
+  atomMarketVisible.value = false
+  reselectingTask.value = null
+  addingTarget.value = null
+  if (selection.type) drawerVisible.value = true
+}
+
+async function resolveRemoteAtomIfNeeded(atom) {
+  if (!atom?.isRemote || atom.contentLoaded) return atom
+  try {
+    const res = await fetchPipelineComponentDetail(atom.remoteId || atom.id)
+    const hydrated = fromApiComponent(unwrapPipelineData(res))
+    Object.assign(atom, hydrated)
+    return hydrated
+  } catch (err) {
+    ElMessage.error(extractPipelineErrorMessage(err, `加载组件「${atom.name}」详情失败`))
+    return null
+  }
+}
+
+async function applySelectedAtom(rawAtom) {
+  const atom = await resolveRemoteAtomIfNeeded(rawAtom)
+  if (!atom) return
+  if (atom.template && ['stage', 'job'].includes(atom.scope)) {
+    const target = addingTarget.value || selection
+    const inserted = insertAtomAtCanvasDrop(draft.value, atom, target)
+    if (inserted) openConfig(inserted.type, inserted)
+    return
+  }
+  if (reselectingTask.value) {
+    if (atom.scope === 'task' && atom.template) {
+      const current = reselectingTask.value
+      const replacement = clone(atom.template)
+      Object.assign(current, replacement, {
+        id: current.id,
+        apiKey: current.apiKey,
+        stepId: current.stepId,
+        fixed: current.fixed
+      })
+      openConfig('task', selection)
+      return
+    }
+    if (atom.isBundle && selectedJob.value) {
+      const idx = selectedJob.value.tasks.indexOf(reselectingTask.value)
+      const tasks = expandAtomSelection(atom)
+      if (idx >= 0) {
+        selectedJob.value.tasks.splice(idx, 1, ...tasks)
+        syncJobTaskPositions(selectedJob.value)
+        selection.taskId = tasks[0].id
+      }
+      reselectingTask.value = null
+      atomMarketVisible.value = false
+      drawerVisible.value = true
+      ElMessage.success(`已替换为「${atom.name}」组合（${atom.bundlePreview}）`)
+      return
+    }
+    const task = reselectingTask.value
+    task.atomCode = atom.atomCode
+    task.type = atom.legacyType
+    task.name = atom.name
+    task.target = atom.defaultTarget
+    task.version = atom.version
+    task.params = clone(atom.defaultParams)
+    reselectingTask.value = null
+    atomMarketVisible.value = false
+    drawerVisible.value = true
+    return
+  }
+  if (addingTarget.value) {
+    const stage = draft.value.stages.find(s => s.id === addingTarget.value.stageId)
+    const job = stage?.jobs.find(j => j.id === addingTarget.value.jobId)
+    if (!job) return
+    const tasks = expandAtomSelection(atom)
+    job.tasks.push(...tasks)
+    syncJobTaskPositions(job)
+    addingTarget.value = null
+    atomMarketVisible.value = false
+    if (atom.isBundle) {
+      ElMessage.success(`已添加「${atom.name}」组合（${atom.bundlePreview}）`)
+    }
+    openConfig('task', { stageId: stage.id, jobId: job.id, taskId: tasks[0].id })
+  }
+}
+
+function moveSelectedTask(direction) {
+  if (!selectedJob.value || !selectedTask.value || selectedTask.value.fixed) return
+  const idx = selectedJob.value.tasks.indexOf(selectedTask.value)
+  const dest = idx + direction
+  if (dest < 0 || dest >= selectedJob.value.tasks.length) return
+  const [item] = selectedJob.value.tasks.splice(idx, 1)
+  selectedJob.value.tasks.splice(dest, 0, item)
+  syncJobTaskPositions(selectedJob.value)
+}
+
+function handleChangeTaskPosition(position) {
+  if (!selectedJob.value || !selectedTask.value || selectedTask.value.fixed) return
+  repositionTaskInPatchJob(selectedJob.value, selectedTask.value, position)
+}
+
+function handleDropNode(payload) {
+  const moved = applyCanvasDrop(draft.value, payload)
+  if (moved && drawerVisible.value) {
+    selection.type = moved.type
+    selection.stageId = moved.stageId || ''
+    selection.jobId = moved.jobId || ''
+    selection.taskId = moved.taskId || ''
+  }
+}
+
+async function handleDropAtom(payload) {
+  draggingAtom.value = null
+  const atom = await resolveRemoteAtomIfNeeded(payload?.atom)
+  if (!atom) return
+  const inserted = insertAtomAtCanvasDrop(draft.value, atom, payload)
+  if (inserted) {
+    selection.type = inserted.type
+    selection.stageId = inserted.stageId || ''
+    selection.jobId = inserted.jobId || ''
+    selection.taskId = inserted.taskId || ''
+    ElMessage.success(`已拖入「${atom.name}」`)
+  }
+}
+
+function removeSelectedEntity() {
+  if (selection.type === 'task' && selectedJob.value && selectedTask.value) {
+    if (selectedTask.value.fixed || selectedJob.value.tasks.length <= 1) return
+    const idx = selectedJob.value.tasks.indexOf(selectedTask.value)
+    selectedJob.value.tasks.splice(idx, 1)
+    drawerVisible.value = false
+  } else if (selection.type === 'job' && selectedStage.value && selectedJob.value) {
+    if (selectedStage.value.jobs.length <= 1) return
+    const idx = selectedStage.value.jobs.indexOf(selectedJob.value)
+    selectedStage.value.jobs.splice(idx, 1)
+    drawerVisible.value = false
+  } else if (selection.type === 'stage' && selectedStage.value) {
+    handleRemoveStage(selectedStage.value.id)
+  }
+}
+
+function addVariable() {
+  draft.value.variables.push({
+    key: `var_${draft.value.variables.length + 1}`,
+    label: `变量 ${draft.value.variables.length + 1}`,
+    type: 'string',
+    options: [],
+    defaultValue: '',
+    description: '',
+    isParam: true,
+    required: false,
+    secret: false,
+    readOnly: false
+  })
+}
+
+function setVariableOptions(variable, value) {
+  variable.options = Array.from(new Set(String(value || '').split(/[,，\n]/).map(s => s.trim()).filter(Boolean)))
+  if (!variable.options.includes(variable.defaultValue)) variable.defaultValue = ''
+}
+
+function applyLoadedVersion(number, config) {
+  loadedVersion.value = number
+  savedConfig.value = normalizeConfig(config || {})
+  draft.value = clone(savedConfig.value)
+  validationMessage.value = ''
+  drawerVisible.value = false
+  atomMarketVisible.value = false
+}
+
+async function loadVersion(number) {
+  const requestId = ++versionRequestId
+  if (number === loadedVersion.value) return
+  const version = props.pipeline.versions.find(v => v.number === number)
+  try {
+    let config = version?.config
+    if (!config && version && props.pipeline.isRemote) {
+      const res = await fetchPipelineVersionModel(props.pipeline.id, number)
+      const body = unwrapPipelineData(res)
+      config = fromApiModel(body?.model || body || {})
+    }
+    if (requestId !== versionRequestId) return
+    if (!config) throw new Error(`未找到编排版本 v${number}`)
+    applyLoadedVersion(number, config)
+  } catch (err) {
+    if (requestId !== versionRequestId) return
+    selectedVersion.value = loadedVersion.value
+    ElMessage.error(extractPipelineErrorMessage(err, `加载版本 v${number} 失败`))
+  }
+}
+
+async function confirmRollbackVersion() {
+  if (!props.pipeline.isRemote || versionPending.value || loadedVersion.value === currentVersion.value) return
+  const version = loadedVersion.value
+  const pipelineId = props.pipeline.id
+  try {
+    await ElMessageBox.confirm(
+      `确认将流水线回滚到 v${version}？后端将基于该版本另存为新的最新版本。`,
+      '回滚编排版本',
+      { type: 'warning', confirmButtonText: '确认回滚', cancelButtonText: '取消' }
+    )
+    if (!versionPending.value && loadedVersion.value === version && props.pipeline.id === pipelineId) {
+      emit('rollback-version', version)
+    }
+  } catch {
+    /* cancelled */
+  }
+}
+
+function saveDraft(silent = false) {
+  if (versionPending.value) return false
+  validationMessage.value = validateConfig(draft.value)
+  if (validationMessage.value) return false
+  if (dirty.value) emit('save', clone(draft.value))
+  else if (!silent) ElMessage.info('当前编排无未保存修改')
+  return true
+}
+
+function saveAndExecute() {
+  if (!canSaveAndExecute.value) return
+  validationMessage.value = validateConfig(draft.value)
+  if (validationMessage.value) return
+  if (draft.value.settings?.disabled) {
+    ElMessage.warning('该流水线已在基础设置中禁用，请先取消禁用后再执行。')
+    return
+  }
+  emit('try-trigger', {
+    trigger: 'manual',
+    config: dirty.value ? clone(draft.value) : null
+  })
+}
+
+function handleMoreCommand(command) {
+  if (command === 'export') emit('export-json', clone(draft.value))
+  else if (command === 'duplicate') emit('duplicate', clone(draft.value))
+}
+
+async function handleSaveAsPlugin(payload) {
+  if (!payload) return
+  const kind = payload.kind || 'task'
+  const sourceNode =
+    kind === 'stage' ? payload.stage : kind === 'job' ? payload.job : payload.task || payload
+  if (!sourceNode) return
+
+  const comboTasks =
+    kind === 'stage'
+      ? (sourceNode.jobs || []).flatMap(j => j.tasks || [])
+      : kind === 'job'
+        ? sourceNode.tasks || []
+        : null
+
+  if (comboTasks && !comboTasks.length) {
+    ElMessage.warning('当前节点下暂无可保存的步骤')
+    return
+  }
+
+  const existingNames = new Set(
+    (props.customPlugins || []).map(item => String(item?.name || '').trim().toLowerCase())
+  )
+
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '保存后将出现在顶部「插件卡片 / 我的插件」中，可在任意流水线中直接拖入复用。',
+      '保存节点为可复用组件',
+      {
+        inputValue: sourceNode.name || '自定义组件',
+        inputPlaceholder: '请输入组件名称',
+        confirmButtonText: '保存',
+        cancelButtonText: '取消',
+        inputValidator: val => {
+          const trimmed = String(val || '').trim()
+          if (!trimmed) return '请输入组件名称'
+          if (existingNames.has(trimmed.toLowerCase())) return `已存在同名组件「${trimmed}」，请更换名称`
+          return true
+        }
+      }
+    )
+    const pluginName = String(value || '').trim()
+    if (!pluginName) return
+    const id = makeId('cplug')
+
+    if (comboTasks) {
+      emit('save-custom-plugin', {
+        id,
+        atomCode: `custom:${id}`,
+        baseAtomCode: comboTasks[0]?.atomCode || 'cmd-exec',
+        category: 'custom',
+        isCustom: true,
+        isBundle: comboTasks.length > 1,
+        bundlePreview: `${comboTasks.length} 个步骤组合`,
+        name: pluginName,
+        scope: kind,
+        template: clone(sourceNode),
+        version: 'custom',
+        icon: 'fa-puzzle-piece',
+        color: '#6366f1',
+        legacyType: 'command',
+        defaultTarget: `${comboTasks.length} 个步骤`,
+        comboTasks: clone(comboTasks)
+      })
+      dragSideCollapsed.value = false
+      return
+    }
+
+    const baseAtom = ATOM_MAP[sourceNode.atomCode] || {}
+    emit('save-custom-plugin', {
+      id,
+      atomCode: `custom:${id}`,
+      baseAtomCode: sourceNode.atomCode || 'cmd-exec',
+      category: 'custom',
+      isCustom: true,
+      name: pluginName,
+      scope: 'task',
+      template: clone(sourceNode),
+      version: 'custom',
+      icon: 'fa-puzzle-piece',
+      color: '#6366f1',
+      legacyType: sourceNode.type || baseAtom.legacyType || 'command',
+      defaultTarget: sourceNode.target || '',
+      defaultParams: clone(sourceNode.params || {}),
+      flowControl: clone(sourceNode.flowControl || {}),
+      port: sourceNode.port,
+      timeout: sourceNode.timeout,
+      patchType: sourceNode.patchType,
+      toolId: sourceNode.toolId
+    })
+    dragSideCollapsed.value = false
+  } catch {
+    /* User canceled */
+  }
+}
+</script>
+
+<style scoped lang="scss">
+.bk-editor-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: calc(100vh - 186px);
+  min-height: 520px;
+
+  &.is-fullscreen {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1950;
+    width: 100vw;
+    height: 100vh;
+    padding: 8px 12px;
+    box-sizing: border-box;
+    background: var(--el-bg-color-page);
+    overflow: hidden;
+
+    .bk-editor-workspace {
+      flex: 1;
+      height: auto;
+      min-height: 0;
+    }
+
+    .bk-editor-canvas-col {
+      display: flex;
+      flex-direction: column;
+      overflow: auto;
+    }
+
+    :deep(.bk-canvas-wrapper) {
+      flex: 1;
+      min-height: 100%;
+    }
+  }
+}
+
+.bk-drag-top-expand-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 14px;
+  border: 1px dashed var(--el-border-color);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+
+  i:first-child {
+    color: var(--el-color-primary);
+  }
+
+  &:hover {
+    border-color: var(--el-color-primary);
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+  }
+}
+
+.bk-fullscreen-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+  margin-right: 2px;
+  border-right: 1px solid var(--el-border-color-light);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+
+  i {
+    color: var(--el-color-primary);
+  }
+}
+
+.bk-editor-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+}
+
+.bk-editor-topbar__left,
+.bk-editor-topbar__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bk-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+  border: 1px solid var(--el-border-color-lighter);
+}
+
+.bk-mode-switch__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    color: var(--el-color-primary);
+  }
+
+  &.is-active {
+    background: var(--el-bg-color);
+    color: var(--el-color-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+}
+
+.bk-drag-side-dock {
+  width: 360px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bk-drag-side-tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+  flex-shrink: 0;
+}
+
+.bk-drag-side-collapse-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--el-bg-color);
+    color: var(--el-color-primary);
+  }
+}
+
+.bk-drag-side-expand-bar {
+  width: 34px;
+  flex-shrink: 0;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  color: var(--el-text-color-regular);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 4px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+
+  span {
+    writing-mode: vertical-rl;
+    letter-spacing: 2px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  &:hover {
+    border-color: var(--el-color-primary-light-5);
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+  }
+}
+
+.bk-drag-side-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover:not(:disabled) {
+    color: var(--el-color-primary);
+  }
+
+  &.is-active {
+    background: var(--el-bg-color);
+    color: var(--el-color-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.bk-drag-side-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  :deep(.bk-atom-inline-panel),
+  :deep(.bk-config-inline-panel) {
+    width: 100%;
+    border: none;
+    border-radius: 0;
+  }
+}
+
+.bk-dirty-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning-dark-2);
+  font-size: 12px;
+  font-weight: 500;
+
+  i {
+    font-size: 7px;
+    color: var(--el-color-warning);
+  }
+}
+
+.bk-version-text {
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.bk-editor-tabs {
+  :deep(.el-tabs__header) {
+    margin: 0 0 12px;
+    background: var(--el-bg-color);
+    padding: 0 16px;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 8px;
+  }
+
+  :deep(.el-tabs__nav-wrap::after) {
+    display: none;
+  }
+}
+
+.bk-panel-card {
+  padding: 16px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bk-panel-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  h3 {
+    margin: 0;
+    font-size: 14px;
+    color: var(--el-text-color-primary);
+  }
+
+  p {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.bk-predefined-vars {
+  padding-top: 10px;
+  border-top: 1px dashed var(--el-border-color);
+
+  h4 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: var(--el-text-color-primary);
+  }
+}
+
+.bk-predefined-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.bk-predefined-item {
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  code {
+    font-size: 11px;
+    color: var(--el-color-primary);
+  }
+
+  span {
+    font-size: 11px;
+    color: var(--el-text-color-regular);
+  }
+}
+
+.bk-trigger-grid,
+.bk-notice-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bk-trigger-card,
+.bk-notice-card {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--el-bg-color);
+}
+
+.bk-trigger-card__head,
+.bk-notice-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  strong {
+    display: block;
+    font-size: 13px;
+    color: var(--el-text-color-primary);
+  }
+
+  small {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.bk-trigger-card__body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.bk-cron-basic,
+.bk-webhook-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.bk-remote-curl {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  overflow-x: auto;
+}
+
+.bk-settings-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  min-height: 280px;
+  overflow: hidden;
+}
+
+.bk-settings-menu {
+  border-right: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  button {
+    padding: 9px 12px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--el-text-color-regular);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--el-fill-color-light);
+    }
+
+    &.is-active {
+      background: var(--el-color-primary-light-9);
+      color: var(--el-color-primary);
+      font-weight: 600;
+    }
+  }
+}
+
+.bk-editor-workspace {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.bk-editor-canvas-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color-page);
+
+  :deep(.bk-canvas-wrapper) {
+    flex: 1;
+    min-height: 100%;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+  }
+}
+
+.bk-settings-panel {
+  padding: 18px 20px;
+
+  :deep(.el-input-number) {
+    width: 180px;
+    height: 30px !important;
+    line-height: 28px !important;
+
+    .el-input__wrapper {
+      padding-left: 36px !important;
+      padding-right: 36px !important;
+    }
+
+    .el-input__inner {
+      text-align: center !important;
+      height: 28px !important;
+      line-height: 28px !important;
+    }
+
+    .el-input-number__decrease,
+    .el-input-number__increase {
+      width: 30px;
+      height: 28px !important;
+      line-height: 28px !important;
+      top: 1px;
+    }
+  }
+}
+
+.bk-alias-preview {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+
+  strong {
+    color: var(--el-color-primary);
+  }
+}
+
+.bk-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bk-vars-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bk-vars-dialog__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+
+  code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--el-fill-color-light);
+    color: var(--el-color-primary);
+  }
+}
+
+.bk-var-file-tip {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+</style>

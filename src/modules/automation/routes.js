@@ -16,6 +16,15 @@ export const AUTO_WORKBENCH_ROUTE_DEFS = [
     icon: 'fas fa-th-large',
     name: 'auto-workbench-overview',
     component: () => import('./views/AutomationWorkbenchPage.vue')
+  },
+  {
+    key: 'pipelines',
+    path: 'pipelines',
+    title: '流水线',
+    navLabel: '流水线',
+    icon: 'fas fa-stream',
+    name: 'automation-pipeline-demo',
+    component: () => import('./views/pipeline-demo/PipelineDemoPage.vue')
   }
 ]
 

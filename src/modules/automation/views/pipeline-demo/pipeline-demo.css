@@ -1,0 +1,102 @@
+.pd-stage-progress {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  gap: 5px;
+  padding: 2px 0;
+}
+
+.pd-stage-progress__summary,
+.pd-stage-progress__track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pd-stage-progress__count {
+  flex: none;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pd-stage-progress__count strong {
+  color: var(--el-text-color-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pd-stage-progress__focus {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pd-state-color, var(--el-text-color-regular));
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-stage-progress__track {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pd-stage-progress__track li {
+  position: relative;
+  display: flex;
+}
+
+.pd-stage-progress__track li:not(:last-child)::after {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 1px);
+  width: 6px;
+  height: 1px;
+  background: var(--el-border-color);
+  content: '';
+}
+
+.pd-stage-progress__marker,
+.pd-stage-progress__extra {
+  display: inline-grid;
+  min-width: 19px;
+  height: 19px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--pd-state-fill, var(--el-fill-color-light));
+  color: var(--pd-state-color, var(--el-text-color-secondary));
+  font-size: 10px;
+}
+
+.pd-stage-progress__track .pd-stage-progress__extra {
+  padding: 0 5px;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pd-state--success {
+  --pd-state-color: var(--el-color-success);
+  --pd-state-fill: var(--el-color-success-light-9);
+}
+
+.pd-state--failed,
+.pd-state--review_abort {
+  --pd-state-color: var(--el-color-danger);
+  --pd-state-fill: var(--el-color-danger-light-9);
+}
+
+.pd-state--approval,
+.pd-state--waiting {
+  --pd-state-color: var(--el-color-warning);
+  --pd-state-fill: var(--el-color-warning-light-9);
+}
+
+.pd-state--running,
+.pd-state--preparing {
+  --pd-state-color: var(--el-color-primary);
+  --pd-state-fill: var(--el-color-primary-light-9);
+}

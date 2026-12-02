@@ -4,7 +4,8 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { useCronJobForm } from '@/modules/automation/components/job/composables/useCronJobForm'
 import { useCronJobActions } from '@/modules/automation/components/job/composables/useCronJobActions'
 import * as api from '@/modules/automation/api/jao'
-import { ElMessageBox } from 'element-plus'
+import { fetchAllPipelines, fetchPipelineDetail } from '@/modules/automation/api/pipeline'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 vi.mock('@/modules/automation/api/jao', () => ({
   fetchCronJobById: vi.fn(),
@@ -23,8 +24,13 @@ vi.mock('@/modules/automation/api/jao', () => ({
   copyCronJob: vi.fn(),
   deleteCronJob: vi.fn()
 }))
+vi.mock('@/modules/automation/api/pipeline', async importOriginal => ({
+  ...await importOriginal(),
+  fetchAllPipelines: vi.fn(),
+  fetchPipelineDetail: vi.fn()
+}))
 vi.mock('element-plus', () => ({
-  ElMessage: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+  ElMessage: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() },
   ElMessageBox: { confirm: vi.fn() }
 }))
 vi.mock('@/utils/i18n', () => ({ translateText: value => value || '' }))
@@ -109,6 +115,44 @@ describe('定时任务去除应用展示后的接口兼容', () => {
       jobParam: {}
     })
   })
+
+  it('编辑流水线计划时校验已保存的选项，保留主机 ID 和 false，并忽略不可编辑变量', async () => {
+    const fixture = {
+      id: 42,
+      jobType: 'pipeline',
+      jobDesc: '流水线定时检查',
+      scheduleConf: '0 0 12 * * ?',
+      jobId: 'pipeline-a',
+      jobParam: JSON.stringify({
+        env: 'invalid',
+        targets: [{ key: 'host-1', value: 'server-1' }],
+        locked: 'stale'
+      })
+    }
+    api.fetchCronJobById.mockResolvedValue({ data: fixture })
+    fetchAllPipelines.mockResolvedValue([{ id: 'pipeline-a' }])
+    fetchPipelineDetail.mockResolvedValue({ data: {
+      model: { variables: [
+        { key: 'env', type: 'select', options: ['qa', 'prod'], required: true },
+        { key: 'enabled', type: 'boolean', value: false, required: true },
+        { key: 'targets', type: 'hosts' },
+        { key: 'attachment', type: 'file' },
+        { key: 'token', type: 'string', secret: true, value: '******' },
+        { key: 'locked', type: 'string', value: 'readonly', editable: false }
+      ] }
+    } })
+    const form = openForm({ editingId: 42, modelValue: true })
+    await flushPromises()
+    await form.handleSubmit()
+    expect(ElMessage.warning).toHaveBeenCalled()
+    expect(api.updateCronJob).not.toHaveBeenCalled()
+    form.jobParams.value.find(p => p.name === 'env').defaultValue = 'qa'
+    form.jobParams.value.find(p => p.name === 'attachment').defaultValue = 'file-1'
+    await form.handleSubmit()
+    expect(api.updateCronJob).toHaveBeenCalledWith(expect.objectContaining({
+      jobParam: { env: 'qa', enabled: false, targets: ['host-1'], attachment: 'file-1' }
+    }))
+  })
 })
 
 describe('操作确认身份与真实标识调用接口', () => {
@@ -133,5 +177,15 @@ describe('操作确认身份与真实标识调用接口', () => {
     }
     expect(ElMessageBox.confirm.mock.calls[0][0]).toContain('每日检查')
     expect(ElMessageBox.confirm.mock.calls[0][0]).toContain('internal-id')
+  })
+
+  it('流水线定时任务只反馈请求已提交', async () => {
+    await useCronJobActions(vi.fn()).handleExecuteOnce({
+      id: 'pipeline-cron',
+      jobDesc: '流水线定时检查',
+      jobType: 'pipeline'
+    })
+    expect(ElMessage.info).toHaveBeenCalledOnce()
+    expect(ElMessage.success).not.toHaveBeenCalled()
   })
 })

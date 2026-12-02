@@ -1,0 +1,1741 @@
+<!-- eslint-disable vue/no-mutating-props -->
+<template>
+  <Transition name="bk-side-slide">
+    <component
+      :is="inline ? 'aside' : ElDrawer"
+      v-if="inline ? visible && Boolean(selectionType) : true"
+      v-bind="shellBindProps"
+    >
+    <div v-if="selectionType" class="bk-drawer-shell">
+      <!-- 抽屉顶部栏 -->
+      <div class="bk-drawer-header">
+        <div class="bk-drawer-title-bar">
+          <div class="bk-drawer-title-main">
+            <span class="bk-drawer-kind">{{ headingPrefix }}</span>
+            <el-input
+              v-if="editableNameTarget && !isFixedTask"
+              v-model.trim="editableNameTarget.name"
+              size="small"
+              class="bk-inline-title-input"
+              maxlength="60"
+            />
+            <strong v-else>{{ staticHeading }}</strong>
+          </div>
+          <small class="bk-drawer-path">{{ breadcrumbPath }}</small>
+        </div>
+
+        <div class="bk-drawer-header__actions">
+          <el-button
+            text
+            circle
+            size="small"
+            title="收起配置面板"
+            @click="emit('update:visible', false)"
+          >
+            <i class="fas fa-times" aria-hidden="true" />
+          </el-button>
+        </div>
+      </div>
+
+      <!-- 抽屉内容主体（精简版：聚焦阶段、作业与插件核心配置） -->
+      <div class="bk-drawer-body">
+        <!-- 1. Stage 配置 & 准入审核 -->
+        <template v-if="selectionType === 'stage' || selectionType === 'checkin'">
+          <div class="bk-collapse-section">
+            <header class="bk-collapse-head">
+              <span>Stage 基础信息</span>
+              <el-button
+                size="small"
+                type="primary"
+                plain
+                title="将此阶段内的步骤保存为可复用组件"
+                @click="emit('save-as-plugin', { kind: 'stage', stage })"
+              >
+                <i class="fas fa-bookmark" style="margin-right: 4px" aria-hidden="true" />
+                保存为组件
+              </el-button>
+            </header>
+            <div class="bk-collapse-body">
+              <el-form label-position="top" size="small" require-asterisk-position="right">
+                <el-form-item label="阶段名称" required>
+                  <el-input v-model.trim="stage.name" maxlength="40" />
+                </el-form-item>
+                <div class="bk-two-col">
+                  <el-form-item label="执行时机">
+                    <el-select v-model="stageRunIf" style="width: 100%">
+                      <el-option label="前置成功时" value="success" />
+                      <el-option label="总是执行" value="always" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="条件表达式">
+                    <el-input v-model.trim="stage.when" placeholder="如：${env} == prod" />
+                  </el-form-item>
+                </div>
+              </el-form>
+            </div>
+          </div>
+
+          <div class="bk-collapse-section">
+            <header class="bk-collapse-head">
+              <span>阶段准入控制</span>
+              <el-tag size="small" :type="stage.checkIn.mode === 'manual' ? 'warning' : 'info'" effect="plain">
+                {{ stage.checkIn.mode === 'manual' ? '人工审核' : '自动放行' }}
+              </el-tag>
+            </header>
+            <div class="bk-collapse-body">
+              <el-form label-position="top" size="small" require-asterisk-position="right">
+                <el-form-item label="准入方式">
+                  <el-radio-group v-model="stage.checkIn.mode" @change="syncStageApproval">
+                    <el-radio value="auto">自动放行</el-radio>
+                    <el-radio value="manual">人工审核</el-radio>
+                  </el-radio-group>
+                </el-form-item>
+
+                <template v-if="stage.checkIn.mode === 'manual'">
+                  <el-form-item label="审核人" required>
+                    <el-select
+                      v-model="stageReviewers"
+                      multiple
+                      filterable
+                      allow-create
+                      default-first-option
+                      placeholder="选择或输入审核人"
+                      style="width: 100%"
+                    >
+                      <el-option v-for="u in presetReviewers" :key="u" :label="u" :value="u" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="审核说明">
+                    <el-input
+                      v-model="stage.checkIn.description"
+                      type="textarea"
+                      :rows="2"
+                      placeholder="填写审核说明或验收要求"
+                    />
+                  </el-form-item>
+                  <div class="bk-two-col">
+                    <el-form-item label="审核超时时间 (分钟)">
+                      <el-input-number
+                        v-model="stage.checkIn.timeoutMinutes"
+                        :min="1"
+                        :max="10080"
+                      />
+                    </el-form-item>
+                    <el-form-item label="超时处理策略">
+                      <el-select v-model="stage.checkIn.timeoutAction" style="width: 100%">
+                        <el-option label="自动驳回（判失败）" value="REJECT" />
+                        <el-option label="超时自动通过" value="APPROVE" />
+                      </el-select>
+                    </el-form-item>
+                  </div>
+                </template>
+              </el-form>
+            </div>
+          </div>
+        </template>
+
+        <!-- 2. Job 配置面板 -->
+        <template v-else-if="selectionType === 'job'">
+          <div class="bk-collapse-section">
+            <header class="bk-collapse-head">
+              <span>作业基础配置</span>
+              <el-button
+                size="small"
+                type="primary"
+                plain
+                title="将此作业内的步骤保存为可复用组件"
+                @click="emit('save-as-plugin', { kind: 'job', job })"
+              >
+                <i class="fas fa-bookmark" style="margin-right: 4px" aria-hidden="true" />
+                保存为组件
+              </el-button>
+            </header>
+            <div class="bk-collapse-body">
+              <el-form label-position="top" size="small" require-asterisk-position="right">
+                <el-form-item label="作业名称" required>
+                  <el-input v-model.trim="job.name" maxlength="50" />
+                </el-form-item>
+                <el-form-item label="作业 Key">
+                  <el-input :model-value="jobApiKey" readonly />
+                </el-form-item>
+                <el-form-item label="目标主机" :required="currentJobHostReq.required">
+                  <AcmDeviceSelector
+                    v-model="jobDevices"
+                    ci-types="[auto]"
+                    mcheck-type="map"
+                  />
+                </el-form-item>
+                <div v-if="currentJobMissingHosts" class="bk-required-alert">
+                  <i class="fas fa-exclamation-circle" aria-hidden="true" />
+                  <span>{{ currentJobHostReq.reason }}（请在上方选择 CMDB 主机，或在下方填写主机变量引用）</span>
+                </div>
+                <el-form-item label="主机变量引用（可选，逗号分隔）">
+                  <el-input
+                    v-model.trim="jobHostVarsText"
+                    placeholder="如：${hosts} 或直接输入主机 ID（逗号分隔）"
+                  />
+                </el-form-item>
+                <el-form-item label="条件表达式">
+                  <el-input v-model.trim="job.when" placeholder="如：${env} == prod" />
+                </el-form-item>
+              </el-form>
+            </div>
+          </div>
+        </template>
+
+        <!-- 3. Task 插件配置面板 -->
+        <template v-else-if="selectionType === 'task'">
+          <div class="bk-collapse-section">
+            <header class="bk-collapse-head">
+              <span>插件与参数配置</span>
+              <el-button
+                size="small"
+                type="primary"
+                plain
+                title="将当前节点配置保存为可复用的自定义组件"
+                @click="emit('save-as-plugin', { kind: 'task', task })"
+              >
+                <i class="fas fa-bookmark" style="margin-right: 4px" aria-hidden="true" />
+                保存为组件
+              </el-button>
+            </header>
+            <div class="bk-collapse-body">
+              <div class="bk-atom-selected-bar">
+                <span class="bk-atom-badge" :style="{ background: currentAtom?.color || '#409eff' }">
+                  <i :class="['fas', currentAtom?.icon || 'fa-cog']" aria-hidden="true" />
+                </span>
+                <div class="bk-atom-selected-info">
+                  <strong>{{ currentAtom?.name || task.atomCode }}</strong>
+                </div>
+                <el-button
+                  v-if="!isFixedTask"
+                  type="primary"
+                  size="small"
+                  @click="emit('reselect-atom', task)"
+                >
+                  重选
+                </el-button>
+                <el-tag v-else size="small" type="info">核心锁定</el-tag>
+              </div>
+
+              <div v-if="currentTaskIssues.length" class="bk-required-alert" style="margin-top: 10px">
+                <i class="fas fa-exclamation-circle" aria-hidden="true" />
+                <span>必填项未完成：{{ currentTaskIssues.join('；') }}</span>
+              </div>
+
+              <el-form label-position="top" size="small" require-asterisk-position="right" style="margin-top: 12px">
+                <el-form-item v-if="isPatchBusinessJob" label="执行位置">
+                  <el-select
+                    :model-value="inferredTaskPosition"
+                    style="width: 100%"
+                    @change="val => emit('change-task-position', val)"
+                  >
+                    <el-option label="升级/回滚前" value="before" />
+                    <el-option label="升级后 / 重启前" value="between" />
+                    <el-option label="升级重启后" value="after" />
+                  </el-select>
+                </el-form-item>
+
+                <!-- 插件专属输入参数表单 -->
+                <template v-if="task.atomCode === 'jao-job'">
+                  <el-form-item label="关联系统 JAO 运维工具" required>
+                    <el-select
+                      v-model="task.params.toolId"
+                      filterable
+                      allow-create
+                      placeholder="选择已有运维工具或输入工具 ID"
+                      style="width: 100%"
+                      @change="onSelectJaoTool"
+                    >
+                      <el-option
+                        v-for="tool in systemTools"
+                        :key="tool.id"
+                        :label="tool.name"
+                        :value="tool.id"
+                      />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="主机参数名（可选）">
+                    <el-select
+                      v-model="task.params.hostsParam"
+                      clearable
+                      filterable
+                      allow-create
+                      default-first-option
+                      :loading="loadingJaoJobParams"
+                      placeholder="若作业主机来源为“参数”，请选择对应参数名"
+                      style="width: 100%"
+                    >
+                      <el-option
+                        v-for="p in selectedJaoJobParams"
+                        :key="p.name"
+                        :label="p.type === 'host' ? `${p.name}（${p.label || '主机参数'}）` : `${p.name}${p.label ? `（${p.label}）` : ''}`"
+                        :value="p.name"
+                      />
+                    </el-select>
+                    <div
+                      v-if="task.params.hostsParam && currentJobHostsEmpty"
+                      class="bk-required-alert"
+                      style="margin-top: 6px"
+                    >
+                      <i class="fas fa-exclamation-triangle" aria-hidden="true" />
+                      <span>已配置主机参数名，但外层作业尚未选择目标主机，请点击外层作业卡片选择目标主机。</span>
+                    </div>
+                  </el-form-item>
+
+                  <template v-if="nonHostJaoParams.length">
+                    <el-form-item
+                      v-for="p in nonHostJaoParams"
+                      :key="p.name"
+                      :label="p.label || p.name"
+                    >
+                      <el-input
+                        v-model="task.params.jobParams[p.name]"
+                        :type="p.secret ? 'password' : 'text'"
+                        :show-password="Boolean(p.secret)"
+                        :placeholder="p.description || `支持 \${key} 流水线变量引用`"
+                      />
+                    </el-form-item>
+                  </template>
+                  <div v-else-if="task.params.toolId && !loadingJaoJobParams" class="bk-jao-no-params">
+                    当前所选作业无额外自定义运行参数
+                  </div>
+                </template>
+
+                <template v-else-if="task.atomCode === 'gfs-script'">
+                  <el-form-item label="GFS 脚本路径" required>
+                    <el-input
+                      v-model.trim="task.target"
+                      clearable
+                      placeholder="点击右侧「选择脚本」浏览目录，或手动输入路径/变量"
+                      @input="onGfsLocationInput"
+                      @clear="onGfsLocationInput('')"
+                    >
+                      <template #append>
+                        <el-button @click="openGfsFileSelector">
+                          <i class="fas fa-folder-open" style="margin-right: 4px" aria-hidden="true" />
+                          选择脚本
+                        </el-button>
+                      </template>
+                    </el-input>
+                    <div
+                      v-if="currentJobHostsEmpty"
+                      class="bk-required-alert"
+                      style="margin-top: 6px"
+                    >
+                      <i class="fas fa-exclamation-triangle" aria-hidden="true" />
+                      <span>GFS 脚本需要在目标主机上执行，外层作业尚未选择目标主机，请点击外层作业卡片选择目标主机。</span>
+                    </div>
+                  </el-form-item>
+                  <div class="bk-two-col">
+                    <el-form-item label="脚本类型">
+                      <el-select v-model="task.params.scriptType" style="width: 100%">
+                        <el-option label="脚本/命令" value="adhoc" />
+                        <el-option label="Ansible 剧本" value="playbook" />
+                      </el-select>
+                    </el-form-item>
+                    <el-form-item label="脚本参数">
+                      <el-input v-model="task.params.argline" placeholder="支持 ${key} 与 ${jobKey.taskKey.KEY}" />
+                    </el-form-item>
+                  </div>
+                </template>
+
+                <template v-else-if="task.atomCode === 'wait-window'">
+                  <el-form-item label="纯等待时长（秒）" required>
+                    <el-input-number v-model="task.flowControl.waitBeforeSec" :min="1" :max="86400" />
+                  </el-form-item>
+                </template>
+
+                <template v-else-if="task.atomCode === 'cmd-exec'">
+                  <el-form-item label="选用系统已审批命令（可选）">
+                    <el-select
+                      v-model="task.params.commandId"
+                      clearable
+                      filterable
+                      placeholder="从 CMD 中心选择已审批命令或直接编写脚本"
+                      style="width: 100%"
+                      @change="onSelectApprovedCommand"
+                    >
+                      <el-option
+                        v-for="cmd in systemCommands"
+                        :key="cmd.id"
+                        :label="cmd.name"
+                        :value="cmd.id"
+                      />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="命令摘要 / 目标" required>
+                    <el-input v-model.trim="task.target" />
+                  </el-form-item>
+                  <el-form-item label="Shell 脚本">
+                    <el-input v-model="task.params.script" type="textarea" :rows="4" />
+                  </el-form-item>
+                </template>
+
+                <template v-else-if="task.atomCode === 'cac-audit'">
+                  <el-form-item label="CAC 基线巡检模板" required>
+                    <el-select
+                      v-model="task.target"
+                      filterable
+                      allow-create
+                      default-first-option
+                      style="width: 100%"
+                    >
+                      <el-option
+                        v-for="tpl in cacTemplates"
+                        :key="tpl.id"
+                        :label="tpl.name"
+                        :value="tpl.name"
+                      />
+                      <el-option label="Linux 等保安全基线检查" value="Linux 等保安全基线检查" />
+                    </el-select>
+                  </el-form-item>
+                </template>
+
+                <template v-else-if="task.atomCode === 'service-probe'">
+                  <el-form-item label="探活模式">
+                    <el-radio-group v-model="task.params.probeType" @change="onProbeTypeChange">
+                      <el-radio value="http">HTTP / HTTPS</el-radio>
+                      <el-radio value="tcp">TCP 端口</el-radio>
+                      <el-radio value="host">主机连通</el-radio>
+                    </el-radio-group>
+                  </el-form-item>
+                  <el-form-item :label="task.params.probeType === 'http' ? '业务 URL' : '主机名或 IP'" required>
+                    <el-select
+                      v-if="hostOptions.length && task.params.probeType !== 'http'"
+                      v-model="task.target"
+                      filterable
+                      allow-create
+                      default-first-option
+                      style="width: 100%"
+                      @change="val => (task.params.target = val)"
+                    >
+                      <el-option v-for="h in hostOptions" :key="h" :label="h" :value="h" />
+                    </el-select>
+                    <el-input
+                      v-else
+                      v-model.trim="task.target"
+                      @input="val => (task.params.target = val)"
+                    />
+                  </el-form-item>
+                  <div class="bk-two-col">
+                    <el-form-item v-if="task.params.probeType === 'tcp'" label="TCP 端口" required>
+                      <el-input-number v-model="task.port" :min="1" :max="65535" @change="val => (task.params.port = val)" />
+                    </el-form-item>
+                    <el-form-item label="超时时间 (秒)">
+                      <el-input-number v-model="task.params.timeout" :min="1" :max="60" @change="val => (task.timeout = val)" />
+                    </el-form-item>
+                  </div>
+                </template>
+
+                <template v-else-if="task.atomCode === 'rest-webhook'">
+                  <div class="bk-two-col">
+                    <el-form-item label="请求方法">
+                      <el-select v-model="task.params.method" style="width: 100%">
+                        <el-option label="GET" value="GET" />
+                        <el-option label="POST" value="POST" />
+                        <el-option label="PUT" value="PUT" />
+                      </el-select>
+                    </el-form-item>
+                    <el-form-item label="期望状态码">
+                      <el-input v-model="task.params.expectStatus" placeholder="200,204" />
+                    </el-form-item>
+                  </div>
+                  <el-form-item label="接口 URL" required>
+                    <el-input v-model.trim="task.target" @input="val => (task.params.url = val)" />
+                  </el-form-item>
+                </template>
+
+                <template v-else-if="task.atomCode === 'patch-upgrade-bundle'">
+                  <div class="bk-bundle-cmds">
+                    <div class="bk-bundle-cmd-row">
+                      <span class="bk-bundle-cmd-index">1</span>
+                      <code>
+                        {{ task.params.packageManager === 'dnf' ? 'dnf' : 'yum' }} update{{ task.params.securityOnly ? ' --security' : '' }}
+                      </code>
+                      <span class="bk-bundle-cmd-note">升级软件包</span>
+                    </div>
+                    <div
+                      class="bk-bundle-cmd-row"
+                      :class="{ 'is-muted': task.params.autoReboot === false }"
+                    >
+                      <span class="bk-bundle-cmd-index">2</span>
+                      <code>reboot</code>
+                      <span class="bk-bundle-cmd-note">
+                        {{ task.params.autoReboot === false ? '未启用重启' : '重启并等待恢复' }}
+                      </span>
+                    </div>
+                  </div>
+                  <el-form-item label="包管理器策略">
+                    <el-select v-model="task.params.packageManager" style="width: 100%">
+                      <el-option label="自动识别 (yum / dnf)" value="auto" />
+                      <el-option label="强制 yum" value="yum" />
+                      <el-option label="强制 dnf" value="dnf" />
+                    </el-select>
+                  </el-form-item>
+                  <div class="bk-check-grid" style="margin-bottom: 10px">
+                    <el-checkbox v-model="task.params.backupRpmDb">
+                      变更前备份 RPM 数据库
+                    </el-checkbox>
+                    <el-checkbox v-model="task.params.securityOnly">
+                      仅更新安全补丁 (--security)
+                    </el-checkbox>
+                    <el-checkbox v-model="task.params.autoReboot">
+                      升级后执行重启 (reboot)
+                    </el-checkbox>
+                  </div>
+                  <template v-if="task.params.autoReboot !== false">
+                    <el-form-item label="等待节点重连超时 (秒)">
+                      <el-input-number v-model="task.params.waitTimeoutSec" :min="30" :max="1800" />
+                    </el-form-item>
+                    <div class="bk-check-grid" style="margin-bottom: 10px">
+                      <el-checkbox v-model="task.params.waitReconnect">
+                        等待 SSH / Agent 恢复在线
+                      </el-checkbox>
+                      <el-checkbox v-model="task.params.verifyKernel">
+                        重启后校验目标内核版本
+                      </el-checkbox>
+                    </div>
+                  </template>
+                </template>
+
+                <template v-else-if="task.atomCode === 'patch-install' || task.atomCode === 'patch-rollback'">
+                  <el-form-item label="包管理器策略">
+                    <el-select v-model="task.params.packageManager" style="width: 100%">
+                      <el-option label="自动识别 (yum / dnf)" value="auto" />
+                      <el-option label="强制 yum" value="yum" />
+                      <el-option label="强制 dnf" value="dnf" />
+                    </el-select>
+                  </el-form-item>
+                  <div class="bk-check-grid" style="margin-bottom: 10px">
+                    <el-checkbox v-model="task.params.backupRpmDb">
+                      变更前备份 RPM 数据库
+                    </el-checkbox>
+                    <el-checkbox
+                      v-if="task.atomCode === 'patch-install'"
+                      v-model="task.params.securityOnly"
+                    >
+                      仅更新安全补丁 (--security)
+                    </el-checkbox>
+                  </div>
+                </template>
+
+                <template v-else-if="task.atomCode === 'system-reboot'">
+                  <el-form-item label="等待节点重连超时 (秒)">
+                    <el-input-number v-model="task.params.waitTimeoutSec" :min="30" :max="1800" />
+                  </el-form-item>
+                  <div class="bk-check-grid" style="margin-bottom: 10px">
+                    <el-checkbox v-model="task.params.waitReconnect">
+                      等待 SSH / Agent 恢复在线
+                    </el-checkbox>
+                    <el-checkbox v-model="task.params.verifyKernel">
+                      重启后校验目标内核版本
+                    </el-checkbox>
+                  </div>
+                </template>
+
+                <template v-else>
+                  <el-form-item label="执行目标 / 描述" required>
+                    <el-input v-model.trim="task.target" :disabled="isFixedTask" />
+                  </el-form-item>
+                </template>
+
+              </el-form>
+            </div>
+          </div>
+
+          <!-- 流程控制、等待执行与失败重试（全量对齐后端 Task 字段） -->
+          <div class="bk-collapse-section">
+            <header class="bk-collapse-head">
+              <span>执行控制、等待与失败重试</span>
+            </header>
+            <div class="bk-collapse-body">
+              <el-form label-position="top" size="small" require-asterisk-position="right">
+                <div class="bk-two-col">
+                  <el-form-item label="执行时机">
+                    <el-select v-model="taskRunIf" style="width: 100%">
+                      <el-option label="前面成功时" value="success" />
+                      <el-option label="前面失败时" value="failure" />
+                      <el-option label="总是执行" value="always" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="超时时间（分钟）">
+                    <el-input-number
+                      v-model="task.flowControl.timeoutMinutes"
+                      :min="0"
+                      :max="1440"
+                      placeholder="0 表示不限"
+                    />
+                  </el-form-item>
+                </div>
+
+                <el-form-item label="条件表达式">
+                  <el-input v-model.trim="task.when" placeholder="支持 ==、!=、&&、||，如：${env} == prod" />
+                </el-form-item>
+
+                <el-form-item v-if="task.atomCode !== 'wait-window'" label="执行前等待时间（秒）">
+                  <el-input-number v-model="task.flowControl.waitBeforeSec" :min="0" :max="86400" />
+                </el-form-item>
+
+                <div class="bk-check-grid" style="margin-bottom: 10px">
+                  <el-checkbox v-model="task.flowControl.continueOnError">
+                    失败后继续
+                  </el-checkbox>
+                  <el-checkbox
+                    v-model="task.flowControl.retryOnFail"
+                    @change="val => { if (val && (!task.flowControl.retryCount || task.flowControl.retryCount < 1 || task.flowControl.retryCount > 5)) task.flowControl.retryCount = 1 }"
+                  >
+                    失败时自动重试
+                  </el-checkbox>
+                </div>
+
+                <template v-if="task.flowControl.retryOnFail">
+                  <div class="bk-two-col">
+                    <el-form-item label="重试次数（1-5 次）" required>
+                      <el-input-number
+                        v-model="task.flowControl.retryCount"
+                        :min="1"
+                        :max="5"
+                        :step="1"
+                        step-strictly
+                        placeholder="1-5"
+                      />
+                    </el-form-item>
+                    <el-form-item label="重试间隔（秒）">
+                      <el-input-number v-model="task.flowControl.retryIntervalSec" :min="0" :max="86400" />
+                    </el-form-item>
+                  </div>
+
+                  <div class="bk-retry-preview-pill">
+                    <i class="fas fa-clock" aria-hidden="true" />
+                    <span>
+                      首次执行前等待 {{ task.flowControl.waitBeforeSec || 0 }}s · 重试间隔 {{ computedRetryWaitSec }}s
+                    </span>
+                  </div>
+                </template>
+              </el-form>
+            </div>
+          </div>
+
+          <!-- 变量与步骤输出引用说明（对齐后端语法） -->
+          <div class="bk-collapse-section">
+            <header class="bk-collapse-head">
+              <span>变量与步骤输出语法参考</span>
+            </header>
+            <div class="bk-collapse-body">
+              <div class="bk-io-syntax-guide">
+                <div>• 引用流水线变量：<code v-pre>${key}</code>；文件变量原名：<code v-pre>${key.name}</code></div>
+                <div>• 脚本产出步骤结果：打印一行 <code v-pre>::set-output name=KEY::VALUE</code></div>
+                <div>• 下游引用步骤结果：<code v-pre>${KEY}</code> 或 <code v-pre>${jobKey.taskKey.KEY}</code></div>
+              </div>
+              <el-form-item v-if="taskOutputReference" label="此步骤的限定输出引用" style="margin: 8px 0 0">
+                <el-input :model-value="taskOutputReference" aria-label="此步骤的限定输出引用" readonly />
+              </el-form-item>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- 底部操作栏 -->
+      <footer v-if="selectionType !== 'trigger'" class="bk-drawer-footer">
+        <div class="bk-drawer-footer__left">
+          <template v-if="selectionType === 'task' && !isFixedTask">
+            <el-button size="small" :disabled="taskIndex <= 0" @click="emit('move-task', -1)">上移</el-button>
+            <el-button
+              size="small"
+              :disabled="taskIndex >= (job?.tasks?.length || 1) - 1"
+              @click="emit('move-task', 1)"
+            >
+              下移
+            </el-button>
+          </template>
+          <span v-else-if="selectionType === 'task' && isFixedTask" class="bk-fixed-order-tip">
+            核心固定步骤
+          </span>
+          <template v-else-if="selectionType === 'job'">
+            <el-button size="small" @click="emit('copy-job', job.id)">复制 Job</el-button>
+          </template>
+        </div>
+
+        <div class="bk-drawer-footer__right">
+          <el-button
+            v-if="canRemove"
+            size="small"
+            type="danger"
+            plain
+            @click="emit('remove-selected')"
+          >
+            删除{{ headingPrefix }}
+          </el-button>
+          <el-button size="small" @click="emit('update:visible', false)">收起</el-button>
+        </div>
+      </footer>
+    </div>
+    </component>
+  </Transition>
+
+  <Teleport to="body">
+    <FileSelectorDialog
+      v-model="gfsSelectorVisible"
+      :multiple-select="false"
+      :init-dir="gfsSelectorInitDir"
+      :pre-selected="gfsSelectorPreSelected"
+      @confirm="handleGfsFileSelected"
+    />
+  </Teleport>
+</template>
+
+<script setup>
+/* eslint-disable vue/no-mutating-props */
+import { computed, ref, watch } from 'vue'
+import { ElDrawer } from 'element-plus'
+import { getJobDetail } from '@/modules/automation/api/jao'
+import { unwrapPipelineData } from '@/modules/automation/api/pipeline'
+import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
+import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
+import { ATOM_MAP } from './pipelineConstants.js'
+import { pipelineApiKey } from './pipelineApiAdapter.js'
+import {
+  computeRetryWaitSec,
+  getEffectiveJobHosts,
+  getStageReviewerNames,
+  getTaskValidationIssues,
+  jobRequiresHosts,
+  stageRunsAfterFailure
+} from './pipelineDemoModel.js'
+import {
+  formatJobHostsSummary,
+  getHostAssetType,
+  getHostDisplayLabel,
+  registerHostEntries
+} from './usePipelineHostLabels.js'
+
+const props = defineProps({
+  visible: { type: Boolean, default: false },
+  inline: { type: Boolean, default: false },
+  hasVariablesTab: { type: Boolean, default: false },
+  config: { type: Object, required: true },
+  selectionType: { type: String, default: '' }, // 'trigger' | 'stage' | 'checkin' | 'job' | 'task'
+  stage: { type: Object, default: null },
+  job: { type: Object, default: null },
+  task: { type: Object, default: null },
+  systemTools: { type: Array, default: () => [] },
+  systemCommands: { type: Array, default: () => [] },
+  cacTemplates: { type: Array, default: () => [] },
+  gfsScripts: { type: Array, default: () => [] },
+  hostOptions: { type: Array, default: () => [] }
+})
+
+const emit = defineEmits([
+  'update:visible',
+  'open-variables-tab',
+  'reselect-atom',
+  'move-task',
+  'change-task-position',
+  'copy-job',
+  'remove-selected',
+  'save-as-plugin'
+])
+
+const shellBindProps = computed(() =>
+  props.inline
+    ? { class: 'bk-config-inline-panel' }
+    : {
+        modelValue: props.visible,
+        size: '540px',
+        withHeader: false,
+        appendToBody: true,
+        class: 'bk-config-drawer',
+        'onUpdate:modelValue': val => emit('update:visible', val)
+      }
+)
+
+const presetReviewers = ['admin', 'ops-lead', 'sec-admin', 'app-owner']
+
+const isFixedTask = computed(() => props.selectionType === 'task' && Boolean(props.task?.fixed))
+
+const currentJobHostReq = computed(() => jobRequiresHosts(props.job))
+const currentJobHostsEmpty = computed(() => getEffectiveJobHosts(props.job).length === 0)
+const currentJobMissingHosts = computed(
+  () => currentJobHostReq.value.required && currentJobHostsEmpty.value
+)
+const currentTaskIssues = computed(() =>
+  props.selectionType === 'task' ? getTaskValidationIssues(props.task) : []
+)
+
+const editableNameTarget = computed(() => {
+  if (props.selectionType === 'stage') return props.stage
+  if (props.selectionType === 'job') return props.job
+  if (props.selectionType === 'task') return props.task
+  return null
+})
+
+const headingPrefix = computed(() => ({
+  trigger: '触发器',
+  stage: 'Stage',
+  checkin: '准入设置',
+  job: 'Job',
+  task: '插件'
+})[props.selectionType] || '配置')
+
+const staticHeading = computed(() => {
+  if (props.selectionType === 'checkin') return `准入：${props.stage?.name || 'Stage'}`
+  if (props.selectionType === 'trigger') return '1-1 Trigger 触发器配置'
+  return props.task?.name || '步骤配置'
+})
+
+const breadcrumbPath = computed(() => {
+  if (props.selectionType === 'trigger') return 'Stage-1 / Trigger'
+  return [props.stage?.name, props.job?.name, props.task?.name].filter(Boolean).join(' / ')
+})
+
+const currentAtom = computed(() => ATOM_MAP[props.task?.atomCode] || null)
+
+const taskIndex = computed(() => (props.job?.tasks || []).indexOf(props.task))
+
+const isPatchBusinessJob = computed(() =>
+  Boolean(
+    props.config?.patchMode &&
+      !isFixedTask.value &&
+      (props.stage?.role === 'business' || props.stage?.id === 'patch-business')
+  )
+)
+
+const inferredTaskPosition = computed(() => {
+  if (!props.job || !props.task) return 'after'
+  const tasks = props.job.tasks || []
+  const patchIdx = tasks.findIndex(
+    item => item.fixed && (item.atomCode === 'patch-install' || item.atomCode === 'patch-rollback' || String(item.id || '').endsWith('-patch'))
+  )
+  const restartIdx = tasks.findIndex(
+    item => item.fixed && (item.atomCode === 'system-reboot' || String(item.id || '').endsWith('-restart'))
+  )
+  if (patchIdx >= 0 && taskIndex.value >= 0 && taskIndex.value < patchIdx) return 'before'
+  if (restartIdx >= 0 && taskIndex.value >= 0 && taskIndex.value < restartIdx) return 'between'
+  if (patchIdx >= 0 || restartIdx >= 0) return 'after'
+  return props.task.position || 'after'
+})
+
+const canRemove = computed(() => {
+  if (props.selectionType === 'task') return !isFixedTask.value && (props.job?.tasks?.length || 0) > 1
+  if (props.selectionType === 'job') return (props.stage?.jobs?.length || 0) > 1
+  if (props.selectionType === 'stage') return (props.config?.stages?.length || 0) > 1
+  return false
+})
+
+function syncStageApproval(mode) {
+  if (!props.stage) return
+  props.stage.approval = mode === 'manual'
+  props.stage._manualReviewEdited = true
+}
+
+const stageReviewers = computed({
+  get: () => getStageReviewerNames(props.stage),
+  set(names) {
+    props.stage.checkIn.reviewers = names
+    const firstStep = props.stage.checkIn.steps?.[0]
+    if (firstStep) firstStep.reviewers = [...names]
+  }
+})
+
+function siblingApiKey(siblings, selectedId, type) {
+  const usedKeys = new Set()
+  for (const sibling of siblings || []) {
+    const key = pipelineApiKey(sibling, type, usedKeys)
+    if (sibling.id === selectedId) return key
+  }
+  return ''
+}
+
+const jobApiKey = computed(() => siblingApiKey(props.stage?.jobs, props.job?.id, 'job'))
+const taskApiKey = computed(() => siblingApiKey(props.job?.tasks, props.task?.id, 'task'))
+const taskOutputReference = computed(() =>
+  jobApiKey.value && taskApiKey.value ? `\${${jobApiKey.value}.${taskApiKey.value}.KEY}` : ''
+)
+
+const jaoJobParamsCache = new Map()
+const loadingJaoJobParams = ref(false)
+const selectedJaoJobParams = ref([])
+
+const nonHostJaoParams = computed(() => {
+  const hostParamName = String(props.task?.params?.hostsParam || '').trim()
+  return selectedJaoJobParams.value.filter(
+    p => p && p.name && p.type !== 'host' && p.name !== hostParamName
+  )
+})
+
+function ensureTaskJobParamsObject() {
+  if (!props.task) return
+  if (!props.task.params) props.task.params = {}
+  if (!props.task.params.jobParams || typeof props.task.params.jobParams !== 'object' || Array.isArray(props.task.params.jobParams)) {
+    props.task.params.jobParams = {}
+  }
+}
+
+async function loadJaoJobParams(jobId, { autoApplyDefaults = false } = {}) {
+  const id = String(jobId || '').trim()
+  if (!id) {
+    selectedJaoJobParams.value = []
+    return
+  }
+  ensureTaskJobParamsObject()
+  let params = jaoJobParamsCache.get(id)
+  if (!params) {
+    loadingJaoJobParams.value = true
+    try {
+      const res = await getJobDetail(id)
+      const detail = unwrapPipelineData(res) || {}
+      params = Array.isArray(detail.params)
+        ? detail.params.filter(p => p && p.name)
+        : []
+      jaoJobParamsCache.set(id, params)
+    } catch {
+      params = []
+    } finally {
+      loadingJaoJobParams.value = false
+    }
+  }
+  selectedJaoJobParams.value = params
+
+  if (props.task && autoApplyDefaults) {
+    const hostParam = params.find(p => p.type === 'host') || params.find(p => p.name === 'hosts')
+    props.task.params.hostsParam = hostParam ? hostParam.name : ''
+    const nextJobParams = {}
+    params.forEach(p => {
+      if (p.type !== 'host' && p.name !== props.task.params.hostsParam) {
+        nextJobParams[p.name] = p.defaultValue !== undefined && p.defaultValue !== null ? String(p.defaultValue) : ''
+      }
+    })
+    props.task.params.jobParams = nextJobParams
+    props.task.params.args = ''
+  } else if (props.task) {
+    params.forEach(p => {
+      if (p.type !== 'host' && p.name !== props.task.params.hostsParam && !(p.name in props.task.params.jobParams)) {
+        props.task.params.jobParams[p.name] = p.defaultValue !== undefined && p.defaultValue !== null ? String(p.defaultValue) : ''
+      }
+    })
+  }
+}
+
+watch(
+  () => [props.visible, props.selectionType, props.task?.atomCode, props.task?.params?.toolId],
+  ([visible, type, atomCode, toolId]) => {
+    if (visible && type === 'task' && atomCode === 'jao-job' && toolId) {
+      void loadJaoJobParams(toolId, { autoApplyDefaults: false })
+    } else if (type !== 'task' || atomCode !== 'jao-job' || !toolId) {
+      selectedJaoJobParams.value = []
+    }
+  },
+  { immediate: true }
+)
+
+function onSelectJaoTool(toolId) {
+  const tool = props.systemTools.find(item => item.id === toolId)
+  if (!props.task) return
+  const prevToolId = String(props.task.toolId || '').trim()
+  const prevToolName =
+    props.task.params?.toolName ||
+    props.systemTools.find(item => item.id === prevToolId)?.name ||
+    ''
+  if (tool) {
+    props.task.toolId = tool.id
+    props.task.target = tool.name
+    props.task.params.toolName = tool.name
+    const curName = String(props.task.name || '').trim()
+    const isAutoToolName =
+      !curName ||
+      curName === 'JAO 运维工具作业' ||
+      curName === prevToolName ||
+      curName === prevToolId ||
+      props.systemTools.some(item => item.name === curName)
+    if (isAutoToolName) {
+      props.task.name = tool.name
+    }
+  } else {
+    props.task.toolId = String(toolId || '')
+    props.task.target = String(toolId || '')
+  }
+  void loadJaoJobParams(toolId, { autoApplyDefaults: true })
+}
+
+function onSelectApprovedCommand(cmdId) {
+  const cmd = props.systemCommands.find(item => item.id === cmdId)
+  if (!cmd || !props.task) return
+  props.task.target = cmd.name
+  props.task.params.script = cmd.command
+}
+
+const gfsSelectorVisible = ref(false)
+
+const gfsSelectorInitDir = computed(() => {
+  const raw = String(props.task?.target || props.task?.params?.scriptPath || '').trim()
+  if (!raw || raw.startsWith('${') || !raw.includes('/')) return ''
+  return raw.split('/').slice(0, -1).join('/')
+})
+
+const gfsSelectorPreSelected = computed(() => {
+  const path = String(props.task?.target || props.task?.params?.scriptPath || '').trim()
+  if (!path || path.startsWith('${')) return []
+  return [{ path, name: path.split('/').pop() || path }]
+})
+
+function shouldSyncGfsTaskName(curName, prevPath, prevFileName) {
+  if (!curName || curName === 'GFS 脚本库执行') return true
+  if (curName === prevPath || curName === prevFileName) return true
+  // 兼容已处于“旧文件名 vs 新路径”错位状态的步骤
+  return /\.[a-zA-Z0-9_-]{1,10}$/.test(curName)
+}
+
+function onGfsLocationInput(val) {
+  if (!props.task) return
+  if (!props.task.params) props.task.params = {}
+  const prevPath = String(props.task.params.scriptPath || props.task.params.location || '').trim()
+  const prevFileName = prevPath ? prevPath.split('/').pop() : ''
+  const next = String(val || '').trim()
+  props.task.params.scriptPath = next
+  props.task.params.location = next
+  props.task.params.scriptType = /\.ya?ml$/i.test(next) ? 'playbook' : 'adhoc'
+  const curName = String(props.task.name || '').trim()
+  if (next && shouldSyncGfsTaskName(curName, prevPath, prevFileName)) {
+    props.task.name = next.split('/').pop() || next
+  }
+}
+
+function openGfsFileSelector() {
+  gfsSelectorVisible.value = true
+}
+
+function handleGfsFileSelected(files) {
+  const file = Array.isArray(files) ? files[0] : null
+  if (!file?.path || !props.task) return
+  if (!props.task.params) props.task.params = {}
+  const prevPath = String(props.task.target || props.task.params.scriptPath || props.task.params.location || '').trim()
+  const prevFileName = prevPath ? prevPath.split('/').pop() : ''
+  props.task.target = file.path
+  props.task.params.scriptPath = file.path
+  props.task.params.location = file.path
+  props.task.params.scriptType = /\.ya?ml$/i.test(file.path) ? 'playbook' : 'adhoc'
+  const curName = String(props.task.name || '').trim()
+  if (shouldSyncGfsTaskName(curName, prevPath, prevFileName)) {
+    props.task.name = file.name || file.path.split('/').pop() || 'GFS 脚本库执行'
+  }
+}
+
+const computedRetryWaitSec = computed(() =>
+  computeRetryWaitSec(props.task?.flowControl || {})
+)
+
+const stageRunIf = computed({
+  get() {
+    return stageRunsAfterFailure(props.stage) ? 'always' : 'success'
+  },
+  set(val) {
+    if (!props.stage) return
+    if (!props.stage.flowControl) props.stage.flowControl = {}
+    if (val !== 'always') {
+      props.stage.isFinally = false
+      props.stage.isFinal = false
+    }
+    props.stage.flowControl.runCondition = val === 'always' ? 'ALWAYS' : 'AFTER_SUCCESS'
+  }
+})
+
+const taskRunIf = computed({
+  get() {
+    const cond = props.task?.flowControl?.runCondition
+    if (cond === 'PRE_TASK_FAILED_ONLY' || cond === 'failure') return 'failure'
+    if (cond === 'PRE_TASK_FAILED_BUT_CANCEL' || cond === 'PRE_TASK_FAILED_EVEN_CANCEL' || cond === 'always') {
+      return 'always'
+    }
+    return 'success'
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.flowControl) props.task.flowControl = {}
+    if (val === 'failure') props.task.flowControl.runCondition = 'PRE_TASK_FAILED_ONLY'
+    else if (val === 'always') props.task.flowControl.runCondition = 'PRE_TASK_FAILED_BUT_CANCEL'
+    else props.task.flowControl.runCondition = 'PRE_TASK_SUCCESS'
+  }
+})
+
+function syncJobEnvironmentSummary(jobObj) {
+  if (!jobObj) return
+  jobObj.environment = formatJobHostsSummary(jobObj)
+}
+
+const jobDevices = computed({
+  get() {
+    const hosts = Array.isArray(props.job?.hosts) ? props.job.hosts : []
+    return hosts
+      .filter(h => !(typeof h === 'string' && h.trim().startsWith('${')))
+      .map(h => {
+        const key = typeof h === 'object' && h ? String(h.key || h.id || h.hostId || h.value || '') : String(h)
+        const value = getHostDisplayLabel(h) || key
+        const assetType = getHostAssetType(h)
+        return typeof h === 'object' && h
+          ? { ...h, key, value, ...(assetType ? { assetType } : {}) }
+          : { key, value, ...(assetType ? { assetType } : {}) }
+      })
+  },
+  set(selected) {
+    if (!props.job) return
+    const nextSelected = Array.isArray(selected) ? selected : []
+    registerHostEntries(nextSelected)
+    const existingVars = (Array.isArray(props.job.hosts) ? props.job.hosts : []).filter(
+      h => typeof h === 'string' && h.trim().startsWith('${')
+    )
+    props.job.hosts = [...nextSelected, ...existingVars]
+    syncJobEnvironmentSummary(props.job)
+  }
+})
+
+const jobHostVarsText = computed({
+  get() {
+    const hosts = Array.isArray(props.job?.hosts) ? props.job.hosts : []
+    return hosts
+      .filter(h => typeof h === 'string' && h.trim().startsWith('${'))
+      .join(', ')
+  },
+  set(text) {
+    if (!props.job) return
+    const varEntries = String(text || '')
+      .split(/[,，]/)
+      .map(s => s.trim())
+      .filter(Boolean)
+    const nonVars = (Array.isArray(props.job.hosts) ? props.job.hosts : []).filter(
+      h => !(typeof h === 'string' && h.trim().startsWith('${'))
+    )
+    props.job.hosts = [...nonVars, ...varEntries]
+    syncJobEnvironmentSummary(props.job)
+  }
+})
+
+function onProbeTypeChange(probeType) {
+  if (!props.task) return
+  props.task.patchType = probeType
+  if (probeType === 'tcp' && !props.task.port) {
+    props.task.port = 443
+    props.task.params.port = 443
+  }
+}
+</script>
+
+<style scoped lang="scss">
+.bk-config-inline-panel {
+  position: relative;
+  z-index: 6;
+  width: 440px;
+  flex-shrink: 0;
+  border: 1px solid var(--el-border-color-light);
+  border-left-color: var(--el-border-color);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  box-shadow:
+    -8px 0 24px -6px rgba(15, 23, 42, 0.12),
+    -2px 0 6px -1px rgba(15, 23, 42, 0.06);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+
+  > .bk-drawer-shell {
+    min-width: 438px;
+  }
+}
+
+.bk-side-slide-enter-active,
+.bk-side-slide-leave-active {
+  transition:
+    width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bk-side-slide-enter-from,
+.bk-side-slide-leave-to {
+  width: 0;
+  opacity: 0;
+  transform: translateX(24px);
+  margin-left: -12px;
+  border-width: 0;
+}
+
+.bk-drawer-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--el-bg-color-page);
+
+  :deep(.el-input-number) {
+    width: 180px;
+    height: 30px !important;
+    line-height: 28px !important;
+
+    .el-input__wrapper {
+      padding-left: 36px !important;
+      padding-right: 36px !important;
+    }
+
+    .el-input__inner {
+      text-align: center !important;
+      height: 28px !important;
+      line-height: 28px !important;
+    }
+
+    .el-input-number__decrease,
+    .el-input-number__increase {
+      width: 30px;
+      height: 28px !important;
+      line-height: 28px !important;
+      top: 1px;
+    }
+  }
+
+  :deep(.el-checkbox) {
+    height: auto;
+    align-items: flex-start;
+    white-space: normal;
+    line-height: 1.45;
+  }
+
+  :deep(.el-checkbox__input) {
+    margin-top: 2px;
+  }
+
+  :deep(.el-checkbox__label) {
+    white-space: normal;
+    word-break: break-word;
+    line-height: 1.45;
+  }
+}
+
+.bk-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  background: var(--el-bg-color);
+  flex-shrink: 0;
+}
+
+.bk-drawer-title-bar {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bk-drawer-title-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  strong {
+    font-size: 14px;
+    color: var(--el-text-color-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.bk-drawer-kind {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.bk-inline-title-input {
+  max-width: 220px;
+}
+
+.bk-drawer-path {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  white-space: normal;
+  word-break: break-word;
+}
+
+.bk-collapse-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bk-var-edit-card {
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  margin-bottom: 8px;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.bk-var-edit-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  .el-input {
+    flex: 1;
+  }
+}
+
+.bk-drawer-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bk-var-btn {
+  padding: 4px 8px;
+}
+
+.bk-var-popover__title {
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+  margin-bottom: 8px;
+}
+
+.bk-var-list {
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bk-var-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  cursor: pointer;
+  text-align: left;
+
+  code {
+    font-size: 11px;
+    color: var(--el-color-primary);
+  }
+
+  span {
+    font-size: 11px;
+    color: var(--el-text-color-regular);
+  }
+
+  &:hover {
+    border-color: var(--el-color-primary-light-5);
+    background: var(--el-color-primary-light-9);
+  }
+}
+
+.bk-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bk-collapse-section {
+  flex-shrink: 0;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  overflow: hidden;
+}
+
+.bk-bundle-cmds {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+
+.bk-bundle-cmd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+
+  code {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--el-bg-color);
+    border: 1px solid var(--el-border-color-lighter);
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 11px;
+    color: var(--el-text-color-primary);
+  }
+
+  &.is-muted {
+    opacity: 0.55;
+
+    code {
+      text-decoration: line-through;
+    }
+  }
+}
+
+.bk-bundle-cmd-index {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bk-bundle-cmd-note {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+.bk-collapse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: var(--el-fill-color-lighter);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  color: var(--el-text-color-primary);
+  font-size: 13px;
+  font-weight: 600;
+
+  > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+
+    &::before {
+      content: '';
+      width: 3px;
+      height: 14px;
+      border-radius: 2px;
+      background: var(--el-color-primary);
+      flex-shrink: 0;
+    }
+  }
+
+  .bk-head-check {
+    color: var(--el-text-color-primary);
+    :deep(.el-checkbox__label) {
+      color: var(--el-text-color-primary);
+      font-size: 12px;
+      font-weight: 400;
+    }
+  }
+}
+
+.bk-collapse-body {
+  padding: 14px;
+}
+
+.bk-trigger-mini-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+
+  & + & {
+    margin-top: 6px;
+  }
+}
+
+.bk-trigger-mini-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  strong {
+    font-size: 12px;
+    color: var(--el-text-color-primary);
+  }
+
+  small {
+    font-size: 11px;
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.bk-var-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+  font-size: 12px;
+
+  code {
+    color: var(--el-color-primary);
+  }
+
+  span {
+    flex: 1;
+    color: var(--el-text-color-regular);
+  }
+}
+
+.bk-empty-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.bk-sub-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.bk-review-steps {
+  margin-bottom: 12px;
+}
+
+.bk-review-step-card {
+  padding: 10px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  margin-bottom: 8px;
+}
+
+.bk-review-step-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+}
+
+.bk-kv-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.bk-field-help {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+.bk-atom-selected-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 6px;
+  background: var(--el-color-primary-light-9);
+}
+
+.bk-atom-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bk-atom-selected-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  strong {
+    font-size: 13px;
+    color: var(--el-text-color-primary);
+  }
+
+  small {
+    font-size: 11px;
+    color: var(--el-text-color-regular);
+    line-height: 1.4;
+  }
+}
+
+.bk-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+
+  :deep(.el-input-number) {
+    width: 100%;
+  }
+}
+
+.bk-check-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+
+  :deep(.el-checkbox) {
+    margin-right: 0;
+    height: auto;
+  }
+}
+
+.bk-drawer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  background: var(--el-bg-color);
+  flex-shrink: 0;
+}
+
+.bk-drawer-footer__left,
+.bk-drawer-footer__right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
+}
+
+.bk-fixed-order-tip,
+.bk-live-sync-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.bk-upload-box {
+  width: 100%;
+}
+
+.bk-upload-native {
+  display: none;
+}
+
+.bk-upload-file-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 6px;
+  background: var(--el-color-primary-light-9);
+  font-size: 12px;
+
+  i {
+    color: var(--el-color-primary);
+  }
+
+  small {
+    color: var(--el-text-color-secondary);
+    flex-shrink: 0;
+  }
+}
+
+.bk-upload-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+}
+
+.bk-retry-preview-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-lighter);
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+
+  i {
+    color: var(--el-color-primary);
+  }
+}
+
+.bk-io-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.bk-jao-no-params {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.bk-required-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--el-color-danger-light-5);
+  background: var(--el-color-danger-light-9);
+  color: var(--el-color-danger);
+  font-size: 12px;
+  line-height: 1.45;
+
+  i {
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+}
+</style>

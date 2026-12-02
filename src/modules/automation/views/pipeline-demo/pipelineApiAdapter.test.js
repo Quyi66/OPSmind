@@ -1,0 +1,505 @@
+import { describe, expect, it, vi } from 'vitest'
+import { useApi } from '@/core/api'
+import {
+  batchMovePipelinesToGroup,
+  createPipelineGroup,
+  deletePipelineGroup,
+  extractPipelineErrorMessage,
+  fetchAllPipelines,
+  fetchPipelineGroups,
+  fetchPipelines,
+  parsePipelineConflictError,
+  updatePipelineGroup
+} from '@/modules/automation/api/pipeline'
+import {
+  cloneComponentWithFreshKeys,
+  fromApiBuildDetail,
+  fromApiComponent,
+  fromApiModel,
+  mapApiStatusToUi,
+  sanitizeApiKey,
+  setPipelineSkipPath,
+  toApiComponentPayload,
+  toApiModel,
+  toSkipPaths
+} from './pipelineApiAdapter.js'
+import { makeCheckIn, makeConfig, makeJob, makeStage, makeTask, validateConfig } from './pipelineDemoModel.js'
+import {
+  __resetHostLabelCacheForTest,
+  formatJobHostsSummary,
+  getHostDisplayLabel,
+  registerHostEntries,
+  resolveHostIds
+} from './usePipelineHostLabels.js'
+
+vi.mock('@/core/api', () => ({ useApi: vi.fn() }))
+
+describe('pipelineApiAdapter & pipeline API helpers', () => {
+  it('returns the server page and total when filtering by latest build status', async () => {
+    const page = { records: [{ id: 'p-21' }], total: 21 }
+    const get = vi.fn().mockResolvedValue({ data: page })
+    vi.mocked(useApi).mockReturnValue({ get })
+
+    const params = { status: 'RUNNING,REVIEWING', page: 2, size: 20 }
+    await expect(fetchPipelines({ ...params, keyword: '' })).resolves.toEqual(page)
+    expect(get).toHaveBeenCalledWith('/workflow/api/workflow/pipeline/pipelines', { params })
+  })
+
+  it('loads pipeline options beyond the first server page', async () => {
+    const firstPage = Array.from({ length: 200 }, (_, index) => ({ id: `p-${index + 1}` }))
+    const secondPage = [{ id: 'p-201' }]
+    const get = vi.fn()
+      .mockResolvedValueOnce({ data: { records: firstPage, total: 201 } })
+      .mockResolvedValueOnce({ data: { records: secondPage, total: 201 } })
+    vi.mocked(useApi).mockReturnValue({ get })
+
+    await expect(fetchAllPipelines()).resolves.toEqual([...firstPage, ...secondPage])
+    expect(get.mock.calls.map(([, { params }]) => params)).toEqual([
+      { page: 1, size: 200 },
+      { page: 2, size: 200 }
+    ])
+  })
+
+  it('sanitizes and deduplicates API keys to match backend rules', () => {
+    const used = new Set()
+    expect(sanitizeApiKey('123阶段!', 'stage', used)).toBe('stage_1')
+    expect(sanitizeApiKey('123阶段!', 'stage', used)).toBe('stage_1_2')
+    expect(sanitizeApiKey('install-prod_1', 'stage', used)).toBe('install-prod_1')
+  })
+
+  it('converts UI config to backend model and back with full fidelity', () => {
+    const t1 = makeTask('gfs-script', '装补丁', 'sjxy/xxx/site.yml', {
+      apiKey: 't1',
+      params: { scriptPath: 'sjxy/xxx/site.yml', scriptType: 'playbook', argline: '{"url":"${pkg}"}' },
+      flowControl: {
+        retryOnFail: true,
+        retryCount: 2,
+        retryIntervalSec: 60,
+        waitBeforeSec: 15,
+        timeoutMinutes: 30,
+        continueOnError: false,
+        runCondition: 'PRE_TASK_SUCCESS'
+      }
+    })
+    const t2 = makeTask('wait-window', '重启后等待', '', {
+      apiKey: 't2',
+      flowControl: { waitBeforeSec: 120, retryOnFail: false, runCondition: 'PRE_TASK_SUCCESS' }
+    })
+    const job = makeJob('Web组', [t1, t2], 'hostId1, ${hosts}', { apiKey: 'web' })
+    const stage = makeStage('安装', [job], true, {
+      apiKey: 'install',
+      when: '${env} == prod',
+      checkIn: makeCheckIn(true, {
+        reviewers: ['admin'],
+        description: '发布到 ${env}',
+        timeoutMinutes: 60,
+        timeoutAction: 'REJECT'
+      })
+    })
+    const cfg = makeConfig([stage], {
+      variables: [
+        { key: 'env', label: '环境', type: 'select', options: ['test', 'prod'], value: 'test', required: true },
+        { key: 'pkg', label: '安装包', type: 'file', value: '' }
+      ]
+    })
+
+    const apiModel = toApiModel(cfg)
+    expect(apiModel.variables).toHaveLength(2)
+    expect(apiModel.variables[0]).toMatchObject({
+      key: 'env',
+      type: 'select',
+      options: ['test', 'prod'],
+      value: 'test',
+      required: true
+    })
+    expect(apiModel.stages).toHaveLength(1)
+    expect(apiModel.stages[0]).toMatchObject({
+      key: 'install',
+      name: '安装',
+      when: '${env} == prod',
+      runIf: 'success',
+      review: {
+        reviewers: ['admin'],
+        description: '发布到 ${env}',
+        timeoutMinutes: 60,
+        timeoutAction: 'REJECT'
+      }
+    })
+    expect(apiModel.stages[0].jobs[0].hosts).toEqual(['hostId1', '${hosts}'])
+    expect(apiModel.stages[0].jobs[0].tasks[0]).toMatchObject({
+      key: 't1',
+      plugin: 'script',
+      inputs: { location: 'sjxy/xxx/site.yml', scriptType: 'playbook', argline: '{"url":"${pkg}"}' },
+      retry: 2,
+      retryIntervalSeconds: 60,
+      delaySeconds: 15
+    })
+    expect(apiModel.stages[0].jobs[0].tasks[1]).toMatchObject({
+      key: 't2',
+      plugin: 'wait',
+      delaySeconds: 120
+    })
+
+    const roundTripped = fromApiModel(apiModel)
+    expect(roundTripped.stages).toHaveLength(1)
+    expect(roundTripped.stages[0].approval).toBe(true)
+    expect(roundTripped.stages[0].jobs[0].tasks[0].flowControl.retryCount).toBe(2)
+    expect(roundTripped.stages[0].jobs[0].tasks[1].atomCode).toBe('wait-window')
+  })
+
+  it('hydrates build detail with state tree, outputs, waitUntil and review deadline', () => {
+    const build = {
+      id: 'b-101',
+      pipelineId: 'p-1',
+      pipelineName: '生产发布',
+      buildNo: 7,
+      version: 3,
+      status: 'REVIEWING',
+      triggerType: 'MANUAL',
+      triggerUser: 'alice',
+      remark: '发版测试',
+      startTime: 1700000000000,
+      vars: { env: 'prod', token: '******' },
+      model: {
+        variables: [],
+        stages: [
+          {
+            key: 's1',
+            name: '预检',
+            review: { reviewers: ['admin'], timeoutMinutes: 60, timeoutAction: 'REJECT' },
+            jobs: [
+              {
+                key: 'j1',
+                name: '主机组',
+                hosts: ['h1'],
+                tasks: [{ key: 't1', name: '探活', plugin: 'script', inputs: { location: 'echo.sh' } }]
+              }
+            ]
+          }
+        ]
+      },
+      state: {
+        stages: [
+          {
+            key: 's1',
+            name: '预检',
+            status: 'REVIEWING',
+            review: { reviewers: ['admin'], deadline: 1700003600000 },
+            jobs: [
+              {
+                key: 'j1',
+                name: '主机组',
+                status: 'WAITING',
+                tasks: [
+                  {
+                    key: 't1',
+                    name: '探活',
+                    plugin: 'script',
+                    status: 'WAITING',
+                    waitUntil: 1700000060000,
+                    attempt: 2,
+                    error: 'timeout once',
+                    runIds: ['run-99'],
+                    outputs: { VERSION: '1.2.3' }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+
+    const uiRun = fromApiBuildDetail(build)
+    expect(uiRun.isRemote).toBe(true)
+    expect(uiRun.status).toBe('approval')
+    expect(uiRun.number).toBe(7)
+    expect(uiRun.stages[0].approvalState.deadline).toBe(1700003600000)
+    const task = uiRun.stages[0].jobs[0].tasks[0]
+    expect(task.status).toBe('dependent_waiting')
+    expect(task.waitUntil).toBe(1700000060000)
+    expect(task.outputs).toEqual({ VERSION: '1.2.3' })
+    expect(task.runIds).toEqual(['run-99'])
+    expect(mapApiStatusToUi('SKIPPED')).toBe('skipped')
+  })
+
+  it('builds skip path arrays across stage / job / task levels', () => {
+    const cfg = {
+      stages: [
+        {
+          id: 's1',
+          apiKey: 'prepare',
+          jobs: [
+            {
+              id: 'j1',
+              apiKey: 'web',
+              tasks: [
+                { id: 't1', apiKey: 'check' },
+                { id: 't2', apiKey: 'deploy' }
+              ]
+            },
+            {
+              id: 'j2',
+              apiKey: 'db',
+              tasks: [{ id: 't3', apiKey: 'migrate' }]
+            }
+          ]
+        },
+        {
+          id: 's2',
+          apiKey: 'verify',
+          jobs: [{ id: 'j3', apiKey: 'smoke', tasks: [{ id: 't4', apiKey: 'ping' }] }]
+        }
+      ]
+    }
+
+    expect(toSkipPaths(cfg, ['prepare/web/deploy', 'prepare/db', 'verify'])).toEqual([
+      'prepare/web/deploy',
+      'prepare/db',
+      'verify'
+    ])
+    expect(toSkipPaths(cfg, ['prepare/db/migrate', 'verify/smoke/ping'])).toEqual([
+      'prepare/db/migrate',
+      'verify/smoke/ping'
+    ])
+    expect(setPipelineSkipPath(cfg, ['prepare', 'verify'], 'prepare/web/check', false)).toEqual([
+      'prepare/web/deploy',
+      'prepare/db',
+      'verify'
+    ])
+  })
+
+  it('keeps skip selections scoped when jobs and tasks reuse keys under different parents', () => {
+    const cfg = {
+      stages: [
+        {
+          id: 'condition',
+          jobs: [
+            { id: 'shared', tasks: [{ id: 'wait' }, { id: 'finish' }] },
+            { id: 'extra', tasks: [{ id: 'wait' }] }
+          ]
+        },
+        {
+          id: 'approval',
+          jobs: [{ id: 'shared', tasks: [{ id: 'wait' }] }]
+        }
+      ]
+    }
+
+    expect(toSkipPaths(cfg, ['condition/shared/wait'])).toEqual(['condition/shared/wait'])
+    expect(toSkipPaths(cfg, ['condition/shared/wait', 'condition/shared/finish'])).toEqual([
+      'condition/shared/wait',
+      'condition/shared/finish'
+    ])
+    expect(toSkipPaths(cfg, ['condition/shared', 'condition/shared/finish'])).toEqual(['condition/shared'])
+  })
+
+  it('converts components between UI and backend and regenerates keys on clone', () => {
+    const task = makeTask('gfs-script', '健康检查', 'ops/check.sh', { apiKey: 'check' })
+    const payload = toApiComponentPayload({ name: '通用健康检查', scope: 'task', template: task })
+    expect(payload).toMatchObject({ name: '通用健康检查', type: 'task' })
+    expect(payload.content.plugin).toBe('script')
+
+    const summaryOnly = fromApiComponent({ id: 'cmp-1', name: '通用健康检查', type: 'task' })
+    expect(summaryOnly.contentLoaded).toBe(false)
+    expect(summaryOnly.isRemote).toBe(true)
+
+    const hydrated = fromApiComponent({ id: 'cmp-1', name: '通用健康检查', type: 'task', content: payload.content })
+    expect(hydrated.contentLoaded).toBe(true)
+    const cloned = cloneComponentWithFreshKeys(hydrated.template, 'task')
+    expect(cloned.id).not.toBe(hydrated.template.id)
+  })
+
+  it('extracts backend 400 detail and 409 conflict structures', () => {
+    expect(
+      extractPipelineErrorMessage({ response: { status: 400, data: { detail: '流水线名称已存在' } } })
+    ).toBe('流水线名称已存在')
+
+    const conflict = parsePipelineConflictError({
+      response: {
+        status: 409,
+        data: {
+          needConfirm: true,
+          message: '存在运行中的构建',
+          conflicts: [{ buildId: 'b1', pipelineName: '发布', buildNo: 3, samePipeline: true }]
+        }
+      }
+    })
+    expect(conflict).not.toBeNull()
+    expect(conflict.needConfirm).toBe(true)
+    expect(conflict.conflicts).toHaveLength(1)
+    expect(parsePipelineConflictError({ response: { status: 400, data: {} } })).toBeNull()
+  })
+
+  it('drops placeholder job environment labels and validates required host/plugin fields', () => {
+    const jobWithPlaceholder = makeJob(
+      '收尾作业',
+      [makeTask('wait-window', '等待', '', { flowControl: { waitBeforeSec: 5 } })],
+      '生产主机组'
+    )
+    const apiModel = toApiModel(makeConfig([makeStage('阶段 1', [jobWithPlaceholder])]))
+    expect(apiModel.stages[0].jobs[0].hosts).toEqual([])
+    expect(validateConfig(makeConfig([makeStage('阶段 1', [jobWithPlaceholder])]))).toBe('')
+
+    const scriptJobNoHost = makeJob(
+      '脚本作业',
+      [makeTask('gfs-script', '检查脚本', 'ops/check.sh', { params: { scriptPath: 'ops/check.sh' } })],
+      '未指定主机',
+      { hosts: [] }
+    )
+    expect(validateConfig(makeConfig([makeStage('阶段 1', [scriptJobNoHost])]))).toContain('需选择目标主机')
+
+    const jaoJobMissingHost = makeJob(
+      '连通性检测',
+      [makeTask('jao-job', '设备连通性检测', '', { params: { toolId: 'M1x855', hostsParam: 'hosts' } })],
+      '未指定主机',
+      { hosts: [] }
+    )
+    expect(validateConfig(makeConfig([makeStage('阶段 1', [jaoJobMissingHost])]))).toContain('需选择目标主机')
+
+    const jaoJobMissingId = makeJob(
+      '未选工具',
+      [makeTask('jao-job', 'JAO 作业', '', { params: { toolId: '' } })],
+      '未指定主机',
+      { hosts: [] }
+    )
+    expect(validateConfig(makeConfig([makeStage('阶段 1', [jaoJobMissingId])]))).toContain('未选择 JAO 运维工具')
+
+    const legacyArtifactJob = makeJob(
+      '旧归档作业',
+      [makeTask('artifact-report', '变更报告与制品归档', 'patch-compliance-report.md')],
+      '未指定主机',
+      { hosts: [] }
+    )
+    expect(validateConfig(makeConfig([makeStage('Final', [legacyArtifactJob], false, { isFinally: true })]))).toContain(
+      '非后端受支持插件'
+    )
+  })
+
+  it('resolves CMDB host IDs to IP labels via warmup + per-ID fallback and preserves variable refs', async () => {
+    __resetHostLabelCacheForTest()
+    const get = vi.fn(async url => {
+      if (url === '/cmdb/api/cmdb/cit/get/auto/list') {
+        return { data: [{ code: 'linux' }] }
+      }
+      if (url === '/cmdb/api/cmdb/ci/attr/HOST_FALLBACK_2') {
+        return { data: { id: 'HOST_FALLBACK_2', IP: '10.1.40.202' } }
+      }
+      return { data: null }
+    })
+    const post = vi.fn(async url => {
+      if (url === '/cmdb/api/cmdb/ci/list-by-groups-tags') {
+        return { data: { records: [{ id: 'HOST_BATCH_1', IP: '10.1.40.101', hostname: 'web-01' }], total: 1 } }
+      }
+      return { data: { records: [], total: 0 } }
+    })
+    vi.mocked(useApi).mockReturnValue({ get, post })
+
+    await resolveHostIds(['HOST_BATCH_1', 'HOST_FALLBACK_2', '${hosts}'])
+
+    expect(getHostDisplayLabel('HOST_BATCH_1')).toBe('10.1.40.101')
+    expect(getHostDisplayLabel('HOST_FALLBACK_2')).toBe('10.1.40.202')
+    expect(getHostDisplayLabel('${hosts}')).toBe('${hosts}')
+
+    registerHostEntries([{ key: 'HOST_SELECTED_3', value: '10.1.40.303', assetType: 'linux' }])
+    expect(
+      formatJobHostsSummary({ hosts: ['HOST_BATCH_1', 'HOST_FALLBACK_2', 'HOST_SELECTED_3'] })
+    ).toBe('10.1.40.101, 10.1.40.202 等 3 台')
+  })
+
+  it('stores the Final shortcut as runIf=always and allows ordinary always-running stages anywhere', () => {
+    const finalStage = makeStage(
+      'Final 收尾阶段',
+      [makeJob('收尾作业', [makeTask('wait-window', '收尾等待', '', { flowControl: { waitBeforeSec: 5 } })])],
+      false,
+      { isFinally: true }
+    )
+    const apiModel = toApiModel(makeConfig([finalStage]))
+    expect(apiModel.stages[0].runIf).toBe('always')
+
+    const restored = fromApiModel({
+      stages: [
+        { ...apiModel.stages[0], key: 'always_first' },
+        { ...apiModel.stages[0], key: 'regular', runIf: 'success' },
+        { ...apiModel.stages[0], key: 'always_last' }
+      ]
+    })
+    expect(restored.stages[0].isFinally).toBe(false)
+    expect(restored.stages[0].flowControl.runCondition).toBe('ALWAYS')
+    expect(validateConfig(restored)).toBe('')
+    expect(toApiModel(restored).stages.map(stage => stage.runIf)).toEqual(['always', 'success', 'always'])
+  })
+
+  it('preserves reviewer edits and explicit script settings on round trip', () => {
+    const config = fromApiModel({
+      stages: [{
+        key: 'deploy',
+        review: { reviewers: ['admin'] },
+        jobs: [{
+          key: 'web',
+          hosts: ['host'],
+          tasks: [{
+            key: 'bootstrap',
+            plugin: 'script',
+            timeoutMinutes: 0,
+            inputs: { location: 'ops/bootstrap.yml', scriptType: 'adhoc' }
+          }]
+        }]
+      }]
+    })
+    const stage = config.stages[0]
+    stage.checkIn.reviewers = ['qy']
+    const saved = toApiModel(config).stages[0]
+    expect(saved.review.reviewers).toEqual(['qy'])
+    expect(saved.jobs[0].tasks[0]).toMatchObject({
+      timeoutMinutes: 0,
+      inputs: { scriptType: 'adhoc' }
+    })
+    stage.checkIn.reviewers = []
+    expect(validateConfig(config)).toContain('请至少指定一位审核人')
+  })
+
+  it('stores runtime state independently for identical job and task keys in different scopes', () => {
+    const job = { key: 'parallel', tasks: [{ key: 'wait', plugin: 'wait', delaySeconds: 10 }] }
+    const run = fromApiBuildDetail({
+      model: { stages: [{ key: 'first', jobs: [job] }, { key: 'second', jobs: [job] }] },
+      state: {
+        stages: [
+          { key: 'first', jobs: [{ key: 'parallel', status: 'SUCCEEDED', tasks: [{ key: 'wait', status: 'SUCCEEDED' }] }] },
+          { key: 'second', jobs: [{ key: 'parallel', status: 'WAITING', tasks: [{ key: 'wait', status: 'WAITING' }] }] }
+        ]
+      }
+    })
+    expect(run.states['first/parallel/wait'].status).toBe('success')
+    expect(run.states['second/parallel/wait'].status).toBe('dependent_waiting')
+    expect(run.jobStates['first/parallel']).toBe('success')
+    expect(run.jobStates['second/parallel']).toBe('dependent_waiting')
+    expect(toApiModel(run.config).stages[1].jobs[0].tasks[0].key).toBe('wait')
+  })
+
+  it('calls pipeline group CRUD and batch move endpoints with expected payloads', async () => {
+    const get = vi.fn().mockResolvedValue({ data: [{ id: 'g1', name: '生产', sort: 1, count: 0 }] })
+    const post = vi.fn().mockResolvedValue({ data: { id: 'g2', name: '灰度', sort: 2 } })
+    const put = vi.fn().mockResolvedValue({ data: { moved: 2 } })
+    const del = vi.fn().mockResolvedValue({ data: null })
+    vi.mocked(useApi).mockReturnValue({ get, post, put, delete: del })
+
+    await fetchPipelineGroups()
+    expect(get).toHaveBeenCalledWith('/workflow/api/workflow/pipeline/groups')
+
+    await createPipelineGroup({ name: '灰度', sort: 2 })
+    expect(post).toHaveBeenCalledWith('/workflow/api/workflow/pipeline/groups', { name: '灰度', sort: 2 })
+
+    await updatePipelineGroup('g2', { name: '预发', sort: 3 })
+    expect(put).toHaveBeenCalledWith('/workflow/api/workflow/pipeline/groups/g2', { name: '预发', sort: 3 })
+
+    await deletePipelineGroup('g2')
+    expect(del).toHaveBeenCalledWith('/workflow/api/workflow/pipeline/groups/g2')
+
+    await batchMovePipelinesToGroup({ ids: ['p1', 'p2'], groupName: '预发' })
+    expect(put).toHaveBeenCalledWith('/workflow/api/workflow/pipeline/pipelines/group', {
+      ids: ['p1', 'p2'],
+      groupName: '预发'
+    })
+  })
+})

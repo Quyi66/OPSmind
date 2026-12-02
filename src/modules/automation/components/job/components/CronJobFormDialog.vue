@@ -18,7 +18,7 @@
     </el-alert>
     <el-form
       ref="formRef"
-      v-loading="initializing"
+      v-loading="initializing || pipelineParamsLoading"
       :model="formData"
       :rules="formRules" :validate-on-rule-change="false"
       :disabled="initializing || !!initializationError"
@@ -41,8 +41,20 @@
           <el-option :label="t('automation.schedule.inspectionTask')" value="audit" />
           <el-option :label="t('automation.schedule.commandTask')" value="cmd" />
           <el-option :label="t('automation.schedule.flowTask')" value="flows" />
+          <el-option :label="t('automation.schedule.pipelineTask')" value="pipeline" />
         </el-select>
       </el-form-item>
+
+      <el-alert
+        v-if="pipelineParamsError"
+        :title="pipelineParamsError"
+        type="error"
+        :closable="false"
+      >
+        <el-button link type="primary" @click="handleJobChange(formData.jobId)">
+          {{ t('automation.schedule.reloadTool') }}
+        </el-button>
+      </el-alert>
 
       <el-form-item :label="t('automation.schedule.executionTool')" prop="jobId">
         <el-select
@@ -99,7 +111,7 @@
           </div>
           <span class="form-section__count">{{ t('automation.schedule.itemCount', { count: jobParams.length }) }}</span>
         </div>
-        <CronJobParamsSection :params="jobParams" />
+        <CronJobParamsSection :params="jobParams" :pipeline="formData.jobType === 'pipeline'" />
       </div>
 
       <el-collapse v-model="expandedSections" class="advanced-settings">
@@ -221,6 +233,8 @@ const {
   multipleJobIds,
   isMultipleJobType,
   jobParams,
+  pipelineParamsLoading,
+  pipelineParamsError,
   isFormValid,
   handleJobTypeChange,
   handleJobChange,

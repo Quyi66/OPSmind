@@ -1,0 +1,235 @@
+import { reactive } from 'vue'
+import { useApi } from '@/core/api'
+import { getAcmCiTypesAuto, queryAcmInstances } from '@/modules/automation/api/jao'
+import { PLACEHOLDER_JOB_ENVIRONMENTS } from './pipelineDemoModel.js'
+
+const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/
+
+/**
+ * 全局响应式主机 ID -> 展示信息缓存
+ * key: CMDB 资产 ID
+ * value: { ip: string, hostname?: string, assetType?: string, missing?: boolean }
+ */
+export const hostLabelMap = reactive({})
+
+const inFlightIds = new Set()
+let batchWarmupPromise = null
+let batchWarmupDone = false
+
+function extractIpFromAttrPayload(payload) {
+  if (!payload) return null
+  const body = payload?.data?.data ?? payload?.data ?? payload
+  if (Array.isArray(body)) {
+    const ipAttr = body.find(item => {
+      const code = String(item?.code || item?.attrCode || item?.name || '').toLowerCase()
+      return code === 'ip' || code === 'ip_address' || code === 'ipaddress'
+    })
+    const hostAttr = body.find(item => {
+      const code = String(item?.code || item?.attrCode || item?.name || '').toLowerCase()
+      return code === 'hostname' || code === 'host_name'
+    })
+    const ip = String(ipAttr?.value ?? ipAttr?.val ?? '').trim()
+    const hostname = String(hostAttr?.value ?? hostAttr?.val ?? '').trim()
+    return ip || hostname ? { ip: ip || hostname, hostname } : null
+  }
+  if (body && typeof body === 'object') {
+    const ip = String(body.IP || body.ip || body.ipAddress || body.ip_address || '').trim()
+    const hostname = String(body.hostname || body.hostName || body.host_name || '').trim()
+    const assetType = String(body.assetType || body.ciType || body.citCode || '').trim()
+    if (ip || hostname) {
+      return { ip: ip || hostname, hostname, assetType }
+    }
+  }
+  return null
+}
+
+function isResolvableHostId(raw) {
+  const id = String(raw || '').trim()
+  if (!id) return false
+  if (id.startsWith('${')) return false
+  if (PLACEHOLDER_JOB_ENVIRONMENTS.has(id)) return false
+  if (IPV4_RE.test(id)) return false
+  if (id.startsWith('@@') || id.startsWith('#')) return false
+  return true
+}
+
+export function registerHostEntries(entries = []) {
+  if (!Array.isArray(entries)) return
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    const key = String(entry.key || entry.id || entry.ci_id || entry.hostId || '').trim()
+    const value = String(entry.value || entry.IP || entry.ip || entry.hostname || '').trim()
+    const assetType = String(entry.assetType || entry.ciType || '').trim()
+    if (key && value && value !== key) {
+      hostLabelMap[key] = {
+        ip: value,
+        hostname: String(entry.hostname || '').trim(),
+        assetType
+      }
+    }
+  }
+}
+
+export function getHostDisplayLabel(entry) {
+  if (!entry) return ''
+  if (typeof entry === 'object') {
+    const key = String(entry.key || entry.id || entry.hostId || '').trim()
+    const val = String(entry.value || entry.IP || entry.ip || '').trim()
+    if (val && val !== key) return val
+    if (key) {
+      const cached = hostLabelMap[key]
+      if (cached?.ip) return cached.ip
+      if (cached?.missing) return `${key} (已失效)`
+      return key
+    }
+    return val
+  }
+  const str = String(entry).trim()
+  if (!str || str.startsWith('${')) return str
+  const cached = hostLabelMap[str]
+  if (cached?.ip) return cached.ip
+  if (cached?.missing) return `${str} (已失效)`
+  return str
+}
+
+export function getHostAssetType(entry) {
+  if (!entry) return ''
+  if (typeof entry === 'object' && entry.assetType) return String(entry.assetType)
+  const key = typeof entry === 'object' ? String(entry.key || entry.id || '') : String(entry)
+  return hostLabelMap[key]?.assetType || ''
+}
+
+export function formatJobHostsSummary(job) {
+  if (!job) return '未指定主机'
+  const hosts = Array.isArray(job.hosts) ? job.hosts : []
+  if (hosts.length) {
+    const labels = hosts.map(getHostDisplayLabel).filter(Boolean)
+    if (!labels.length) return '未指定主机'
+    return labels.length <= 2
+      ? labels.join(', ')
+      : `${labels.slice(0, 2).join(', ')} 等 ${labels.length} 台`
+  }
+  const env = String(job.environment || '').trim()
+  if (!env || PLACEHOLDER_JOB_ENVIRONMENTS.has(env)) return env || '未指定主机'
+  const parts = env.split(/[,，]/).map(s => s.trim()).filter(Boolean)
+  if (!parts.length) return '未指定主机'
+  const labels = parts.map(getHostDisplayLabel).filter(Boolean)
+  return labels.length <= 2
+    ? labels.join(', ')
+    : `${labels.slice(0, 2).join(', ')} 等 ${labels.length} 台`
+}
+
+export function collectHostIdsFromConfig(config) {
+  const ids = new Set()
+  const stages = Array.isArray(config?.stages) ? config.stages : []
+  for (const stage of stages) {
+    const jobs = Array.isArray(stage?.jobs) ? stage.jobs : []
+    for (const job of jobs) {
+      const hosts = Array.isArray(job?.hosts) ? job.hosts : []
+      for (const h of hosts) {
+        if (typeof h === 'object' && h) {
+          registerHostEntries([h])
+          const key = String(h.key || h.id || h.hostId || '').trim()
+          const val = String(h.value || h.IP || h.ip || '').trim()
+          if (isResolvableHostId(key) && (!val || val === key)) {
+            ids.add(key)
+          }
+        } else if (isResolvableHostId(h)) {
+          ids.add(String(h).trim())
+        }
+      }
+    }
+  }
+  return Array.from(ids)
+}
+
+async function warmupFromAcmList() {
+  if (batchWarmupDone) return
+  if (batchWarmupPromise) return batchWarmupPromise
+  batchWarmupPromise = (async () => {
+    try {
+      const typesRes = await getAcmCiTypesAuto()
+      const rawTypes = typesRes?.data?.data ?? typesRes?.data ?? typesRes
+      const ciTypes = Array.isArray(rawTypes)
+        ? rawTypes.map(item => (typeof item === 'string' ? item : item?.code)).filter(Boolean)
+        : ['linux']
+      const targetTypes = ciTypes.length ? ciTypes.slice(0, 4) : ['linux']
+      await Promise.allSettled(
+        targetTypes.map(async ciType => {
+          const res = await queryAcmInstances({ ciType, page: 1, pageSize: 500 })
+          const records = res?.data?.records || []
+          for (const item of records) {
+            const id = String(item?.id || item?.ci_id || '').trim()
+            const ip = String(item?.IP || item?.ip || item?.hostname || '').trim()
+            if (id && ip) {
+              hostLabelMap[id] = {
+                ip,
+                hostname: String(item?.hostname || '').trim(),
+                assetType: ciType
+              }
+            }
+          }
+        })
+      )
+    } catch {
+      /* 批量预热失败时继续走按 ID 兜底查询 */
+    } finally {
+      batchWarmupDone = true
+      batchWarmupPromise = null
+    }
+  })()
+  return batchWarmupPromise
+}
+
+async function fetchSingleHostAttr(id) {
+  try {
+    const res = await useApi().get(`/cmdb/api/cmdb/ci/attr/${encodeURIComponent(id)}`)
+    const info = extractIpFromAttrPayload(res)
+    if (info?.ip) {
+      hostLabelMap[id] = info
+    } else {
+      hostLabelMap[id] = { ip: '', missing: true }
+    }
+  } catch {
+    // 网络或权限异常时不标记为永久缺失，允许后续重试
+  }
+}
+
+export async function resolveHostIds(ids = []) {
+  const pending = Array.from(new Set(ids.map(s => String(s || '').trim())))
+    .filter(id => isResolvableHostId(id) && !hostLabelMap[id] && !inFlightIds.has(id))
+  if (!pending.length) return
+
+  pending.forEach(id => inFlightIds.add(id))
+  try {
+    await warmupFromAcmList()
+    const stillMissing = pending.filter(id => !hostLabelMap[id])
+    if (!stillMissing.length) return
+
+    const CONCURRENCY = 6
+    let cursor = 0
+    const workers = Array.from({ length: Math.min(CONCURRENCY, stillMissing.length) }, async () => {
+      while (cursor < stillMissing.length) {
+        const id = stillMissing[cursor]
+        cursor += 1
+        await fetchSingleHostAttr(id)
+      }
+    })
+    await Promise.allSettled(workers)
+  } finally {
+    pending.forEach(id => inFlightIds.delete(id))
+  }
+}
+
+export function resolveConfigHosts(config) {
+  const ids = collectHostIdsFromConfig(config)
+  if (!ids.length) return Promise.resolve()
+  return resolveHostIds(ids)
+}
+
+export function __resetHostLabelCacheForTest() {
+  Object.keys(hostLabelMap).forEach(k => delete hostLabelMap[k])
+  inFlightIds.clear()
+  batchWarmupPromise = null
+  batchWarmupDone = false
+}

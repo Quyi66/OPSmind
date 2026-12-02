@@ -1,0 +1,1464 @@
+import {
+  ATOM_MAP,
+  BK_STATUS_META,
+  JOB_ENVIRONMENTS,
+  STAGE_JOB_RUN_CONDITIONS,
+  TASK_RUN_CONDITIONS
+} from './pipelineConstants.js'
+
+export const STATUSES = {
+  queued: '排队中',
+  preparing: '准备环境中',
+  dependent_waiting: '依赖等待',
+  pending: '未执行',
+  idle: '待执行',
+  running: '运行中',
+  approval: '待审核',
+  waiting: '待审核',
+  paused: '暂停执行',
+  stage_success: '阶段性完成',
+  success: '成功',
+  failed: '失败',
+  review_abort: '审核驳回',
+  canceled: '已取消',
+  terminated: '已终止',
+  timeout: '执行超时',
+  skipped: '已跳过'
+}
+
+export const statusMeta = status => BK_STATUS_META[status] || BK_STATUS_META.pending
+export const statusTagType = status => statusMeta(status).tagType
+export const statusIcon = status => statusMeta(status).icon
+export const stepCount = stage =>
+  (stage?.jobs || []).reduce((count, job) => count + (job.tasks?.length || 0), 0)
+
+export const TRIGGERS = {
+  manual: { label: '手动触发', icon: 'fa-hand-pointer', startType: 'MANUAL' },
+  cron: { label: '定时触发', icon: 'fa-clock', startType: 'TIME_TRIGGER' },
+  webhook: { label: 'GitLab Webhook', icon: 'fa-code-branch', startType: 'WEB_HOOK' },
+  remote: { label: '远程触发', icon: 'fa-link', startType: 'REMOTE' },
+  patchWizard: { label: '补丁向导触发', icon: 'fa-shield-alt', startType: 'PATCH_WIZARD' }
+}
+
+export const TOOLS = {
+  script: { label: '脚本工具', icon: 'fa-file-code', target: '/ops/check-host.sh' },
+  command: { label: '命令工具', icon: 'fa-terminal', target: '主机状态检查' },
+  rest: { label: 'REST 工具', icon: 'fa-plug', target: '服务健康检查接口' },
+  artifact: { label: '归档报告', icon: 'fa-archive', target: 'execution-report.txt' }
+}
+
+export const ACTIVE_STATUSES = ['queued', 'preparing', 'dependent_waiting', 'running', 'approval', 'waiting']
+
+export const clone = value => JSON.parse(JSON.stringify(value))
+
+let idCounter = 0
+export const makeId = (prefix = '') => {
+  idCounter += 1
+  const base = `${Date.now().toString(36)}-${idCounter.toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  return prefix ? `${prefix}_${base}` : base
+}
+
+export const latestVersion = pipeline =>
+  pipeline?.versions?.[pipeline.versions.length - 1] || null
+
+export const formatTime = value =>
+  value
+    ? new Date(value).toLocaleString('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+    : '—'
+
+export const formatFullTime = value =>
+  value
+    ? new Date(value).toLocaleString('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      })
+    : '—'
+
+export const formatDuration = milliseconds => {
+  const seconds = Math.max(0, Math.floor((milliseconds || 0) / 1000))
+  return seconds > 59 ? `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒` : `${seconds} 秒`
+}
+
+export const formatClockDuration = milliseconds => {
+  const totalSeconds = Math.max(0, Math.floor((milliseconds || 0) / 1000))
+  const mins = String(Math.floor(totalSeconds / 60)).padStart(2, '0')
+  const secs = String(totalSeconds % 60).padStart(2, '0')
+  return `${mins}:${secs}`
+}
+
+/**
+ * 解析蓝盾自定义构建号格式
+ */
+export function formatBuildAlias(pattern, buildNo = 1, timestamp = Date.now()) {
+  const template = String(pattern || '').trim()
+  if (!template) return `#${buildNo}`
+  const date = new Date(timestamp)
+  const pad = n => String(n).padStart(2, '0')
+  const startOfYear = new Date(date.getFullYear(), 0, 0)
+  const dayOfYear = Math.floor((date - startOfYear) / 86_400_000)
+  const tokens = {
+    YEAR: String(date.getFullYear()),
+    MONTH_OF_YEAR: pad(date.getMonth() + 1),
+    DAY_OF_MONTH: pad(date.getDate()),
+    DAY_OF_YEAR: String(dayOfYear).padStart(3, '0'),
+    HOUR_OF_DAY: pad(date.getHours()),
+    MINUTE: pad(date.getMinutes()),
+    SECOND: pad(date.getSeconds()),
+    BUILD_NO_OF_DAY: String(buildNo),
+    BUILD_NO: String(buildNo)
+  }
+  return template.replace(/\$\{\{\s*([A-Z0-9_]+)\s*\}\}/g, (_, key) => tokens[key] ?? `#${buildNo}`)
+}
+
+export function inferAtomCode(task = {}) {
+  if (task.atomCode && ATOM_MAP[task.atomCode]) return task.atomCode
+  if (task.fixed) {
+    if (String(task.id || '').endsWith('-restart') || task.name === 'reboot') return 'system-reboot'
+    if (String(task.name || '').includes('回滚')) return 'patch-rollback'
+    return 'patch-install'
+  }
+  if (task.patchType && ['http', 'tcp', 'host'].includes(task.patchType)) return 'service-probe'
+  if (task.type === 'artifact') return 'artifact-report'
+  if (task.type === 'rest') return 'rest-webhook'
+  if (task.type === 'script') return 'gfs-script'
+  return task.toolId ? 'jao-job' : 'cmd-exec'
+}
+
+export function makeTask(typeOrAtom = 'cmd-exec', name, target, extra = {}) {
+  const atom = ATOM_MAP[typeOrAtom]
+  const legacyType = atom ? atom.legacyType : TOOLS[typeOrAtom] ? typeOrAtom : 'command'
+  const atomCode = atom
+    ? atom.atomCode
+    : typeOrAtom === 'artifact'
+      ? 'artifact-report'
+      : typeOrAtom === 'rest'
+        ? 'rest-webhook'
+        : typeOrAtom === 'script'
+          ? 'gfs-script'
+          : 'cmd-exec'
+  const resolvedAtom = ATOM_MAP[atomCode]
+  const resolvedName = name || (atom ? atom.name : TOOLS[legacyType].label)
+  const resolvedTarget = target || (atom ? atom.defaultTarget : TOOLS[legacyType].target)
+  const baseParams = resolvedAtom ? clone(resolvedAtom.defaultParams) : {}
+  if (atomCode === 'service-probe' && extra.patchType) {
+    baseParams.probeType = extra.patchType
+    baseParams.target = resolvedTarget
+  }
+  return {
+    id: makeId('step'),
+    stepId: `step_${Math.random().toString(36).slice(2, 6)}`,
+    type: legacyType,
+    atomCode,
+    version: resolvedAtom?.version || '1.latest',
+    namespace: '',
+    name: resolvedName,
+    target: resolvedTarget,
+    params: { ...baseParams, ...(extra.params || {}) },
+    postAction: extra.postAction ?? '',
+    flowControl: {
+      enabled: true,
+      continueOnError: false,
+      retryOnFail: false,
+      retryCount: 1,
+      retryIntervalSec: 3,
+      waitBeforeSec: 0,
+      retryWaitMode: 'retry-interval', // 'retry-interval' | 'reuse-wait' | 'combined'
+      timeoutMinutes: 60,
+      runCondition: 'PRE_TASK_SUCCESS',
+      conditions: [],
+      ...(extra.flowControl || {})
+    },
+    ...extra
+  }
+}
+
+export function normalizeTask(raw = {}) {
+  const atomCode = inferAtomCode(raw)
+  const atom = ATOM_MAP[atomCode] || ATOM_MAP['cmd-exec']
+  const legacyType = TOOLS[raw.type] ? raw.type : atom.legacyType
+  const defaultParams = clone(atom.defaultParams || {})
+  if (atomCode === 'service-probe') {
+    defaultParams.probeType = raw.patchType || raw.params?.probeType || 'http'
+    defaultParams.target = raw.target || raw.params?.target || defaultParams.target
+    if (raw.port) defaultParams.port = raw.port
+    if (raw.timeout) defaultParams.timeout = raw.timeout
+  }
+  if (atomCode === 'jao-job' && raw.toolId) {
+    defaultParams.toolId = raw.toolId
+    defaultParams.toolName = raw.target || ''
+  }
+  const rawIdStr = String(raw.id || '')
+  const fallbackStepId = rawIdStr.endsWith('-restart')
+    ? 'step_reboot'
+    : rawIdStr.endsWith('-patch')
+      ? 'step_patch'
+      : `step_${(rawIdStr || makeId()).replace(/[^a-zA-Z0-9]/g, '').slice(-6).toLowerCase()}`
+  return {
+    ...raw,
+    id: raw.id || makeId('step'),
+    stepId: raw.stepId || fallbackStepId,
+    type: legacyType,
+    atomCode,
+    version: raw.version || atom.version || '1.latest',
+    namespace: raw.namespace || '',
+    name: raw.name || atom.name,
+    target: raw.target || atom.defaultTarget,
+    params: { ...defaultParams, ...(raw.params || {}) },
+    postAction: raw.postAction ?? '',
+    flowControl: {
+      enabled: raw.flowControl?.enabled !== false,
+      continueOnError: Boolean(raw.flowControl?.continueOnError),
+      retryOnFail: Boolean(raw.flowControl?.retryOnFail),
+      retryCount: Math.min(5, Math.max(1, Number(raw.flowControl?.retryCount ?? 1) || 1)),
+      retryIntervalSec: Number(raw.flowControl?.retryIntervalSec ?? 3),
+      waitBeforeSec: Number(raw.flowControl?.waitBeforeSec ?? 0),
+      retryWaitMode: raw.flowControl?.retryWaitMode || 'retry-interval',
+      timeoutMinutes: Number(raw.flowControl?.timeoutMinutes ?? 60),
+      runCondition: raw.flowControl?.runCondition || 'PRE_TASK_SUCCESS',
+      conditions: Array.isArray(raw.flowControl?.conditions) ? raw.flowControl.conditions : []
+    }
+  }
+}
+
+export const PLACEHOLDER_JOB_ENVIRONMENTS = new Set([
+  '未指定主机',
+  '生产主机组',
+  '默认主机组',
+  '无编译环境'
+])
+
+export const BACKEND_SUPPORTED_ATOMS = new Set(['jao-job', 'gfs-script', 'wait-window'])
+
+export function makeJob(
+  name = '执行作业',
+  tasks = [makeTask('wait-window', '等待步骤', '', { flowControl: { waitBeforeSec: 5 } })],
+  environment = '未指定主机',
+  extra = {}
+) {
+  const envType = extra.envType || (environment === '无编译环境' ? 'agentless' : 'acm-linux')
+  return {
+    id: makeId('job'),
+    jobId: extra.jobId || `job_${Math.random().toString(36).slice(2, 5)}`,
+    name,
+    envType,
+    environment,
+    ...(Array.isArray(extra.hosts) ? { hosts: extra.hosts } : {}),
+    dockerImage: extra.dockerImage || 'bkci/ci:rhel8-ops',
+    lockPreviousJobId: extra.lockPreviousJobId || '',
+    showResourceAlias: Boolean(extra.showResourceAlias),
+    matrix: {
+      enabled: false,
+      strategyYaml: 'env: [gray, prod]',
+      includeYaml: '',
+      excludeYaml: '',
+      fastKill: true,
+      maxConcurrency: 5,
+      ...(extra.matrix || {})
+    },
+    mutex: {
+      enabled: false,
+      name: '',
+      enableQueue: true,
+      timeoutMinutes: 900,
+      queueLength: 5,
+      ...(extra.mutex || {})
+    },
+    flowControl: {
+      enabled: true,
+      timeoutMinutes: 900,
+      runCondition: 'AFTER_DO',
+      dependsOnJobIds: [],
+      conditions: [],
+      ...(extra.flowControl || {})
+    },
+    tasks: tasks.map(normalizeTask),
+    ...extra
+  }
+}
+
+export function normalizeJob(raw = {}) {
+  const envType = raw.envType || (raw.environment === '无编译环境' ? 'agentless' : 'acm-linux')
+  return {
+    ...raw,
+    id: raw.id || makeId('job'),
+    jobId: raw.jobId || `job_${String(raw.id || makeId()).slice(-4)}`,
+    name: raw.name || '未命名作业',
+    envType: JOB_ENVIRONMENTS[envType] ? envType : 'acm-linux',
+    environment: raw.environment || '未指定主机',
+    dockerImage: raw.dockerImage || 'bkci/ci:rhel8-ops',
+    lockPreviousJobId: raw.lockPreviousJobId || '',
+    showResourceAlias: Boolean(raw.showResourceAlias),
+    matrix: {
+      enabled: Boolean(raw.matrix?.enabled),
+      strategyYaml: raw.matrix?.strategyYaml || 'region: [cn-east, cn-north]',
+      includeYaml: raw.matrix?.includeYaml || '',
+      excludeYaml: raw.matrix?.excludeYaml || '',
+      fastKill: raw.matrix?.fastKill !== false,
+      maxConcurrency: Number(raw.matrix?.maxConcurrency || 5)
+    },
+    mutex: {
+      enabled: Boolean(raw.mutex?.enabled),
+      name: raw.mutex?.name || '',
+      enableQueue: raw.mutex?.enableQueue !== false,
+      timeoutMinutes: Number(raw.mutex?.timeoutMinutes || 900),
+      queueLength: Number(raw.mutex?.queueLength || 5)
+    },
+    flowControl: {
+      enabled: raw.flowControl?.enabled !== false,
+      timeoutMinutes: Number(raw.flowControl?.timeoutMinutes || 900),
+      runCondition: raw.flowControl?.runCondition || 'AFTER_DO',
+      dependsOnJobIds: Array.isArray(raw.flowControl?.dependsOnJobIds) ? raw.flowControl.dependsOnJobIds : [],
+      conditions: Array.isArray(raw.flowControl?.conditions) ? raw.flowControl.conditions : []
+    },
+    tasks: (Array.isArray(raw.tasks) && raw.tasks.length ? raw.tasks : [makeTask()]).map(normalizeTask)
+  }
+}
+
+export function makeCheckIn(approval = false, extra = {}) {
+  return {
+    mode: approval ? 'manual' : 'auto',
+    reviewers: ['admin', 'ops-lead'],
+    steps: [
+      {
+        id: makeId('rev'),
+        name: '变更负责人审批',
+        reviewers: ['admin', 'ops-lead']
+      }
+    ],
+    description: '请核对目标主机范围、补丁包清单与业务探活预案后决定是否放行。',
+    timeoutHours: 24,
+    timeoutMinutes: 60,
+    timeoutAction: 'REJECT', // 'REJECT' | 'APPROVE'
+    reviewParams: [],
+    ...(extra || {})
+  }
+}
+
+export function getStageReviewerNames(stage = {}) {
+  const checkIn = stage?.checkIn || {}
+  const names = Array.isArray(checkIn.reviewers)
+    ? checkIn.reviewers
+    : (checkIn.steps || []).flatMap(step => step.reviewers || [])
+  return Array.from(new Set(names.map(name => String(name || '').trim()).filter(Boolean)))
+}
+
+export function stageRunsAfterFailure(stage) {
+  return Boolean(stage?.isFinally || stage?.isFinal ||
+    ['ALWAYS', 'always', 'AFTER_FAILED_DO'].includes(stage?.flowControl?.runCondition))
+}
+
+export function makeStage(name = '新阶段', jobs = [makeJob()], approval = false, extra = {}) {
+  const checkIn = extra.checkIn
+    ? { ...makeCheckIn(approval), ...extra.checkIn }
+    : makeCheckIn(Boolean(approval))
+  return {
+    id: makeId('stage'),
+    name,
+    tags: Array.isArray(extra.tags) ? extra.tags : [],
+    fastKill: Boolean(extra.fastKill),
+    isFinally: Boolean(extra.isFinally),
+    approval: checkIn.mode === 'manual',
+    checkIn,
+    flowControl: {
+      enabled: true,
+      runCondition: 'AFTER_DO',
+      conditions: [],
+      ...(extra.flowControl || {})
+    },
+    jobs: jobs.map(normalizeJob),
+    ...extra
+  }
+}
+
+export function normalizeStage(raw = {}) {
+  const manual = raw.checkIn ? raw.checkIn.mode === 'manual' : Boolean(raw.approval)
+  const baseCheckIn = makeCheckIn(manual)
+  const checkIn = raw.checkIn
+    ? {
+        ...baseCheckIn,
+        ...raw.checkIn,
+        reviewers: raw.checkIn.reviewers ?? (
+          raw.checkIn.steps?.length ? getStageReviewerNames(raw) : baseCheckIn.reviewers
+        ),
+        mode: raw.checkIn.mode || (raw.approval ? 'manual' : 'auto'),
+        steps:
+          Array.isArray(raw.checkIn.steps) && raw.checkIn.steps.length
+            ? raw.checkIn.steps
+            : baseCheckIn.steps,
+        reviewParams: Array.isArray(raw.checkIn.reviewParams) ? raw.checkIn.reviewParams : []
+      }
+    : baseCheckIn
+
+  return {
+    ...raw,
+    id: raw.id || makeId('stage'),
+    name: raw.name || '未命名阶段',
+    tags: Array.isArray(raw.tags) ? raw.tags : [],
+    fastKill: Boolean(raw.fastKill),
+    isFinally: Boolean(raw.isFinally),
+    approval: checkIn.mode === 'manual',
+    checkIn,
+    flowControl: {
+      enabled: raw.flowControl?.enabled !== false,
+      runCondition: raw.flowControl?.runCondition || 'AFTER_DO',
+      conditions: Array.isArray(raw.flowControl?.conditions) ? raw.flowControl.conditions : []
+    },
+    jobs: (Array.isArray(raw.jobs) && raw.jobs.length ? raw.jobs : [makeJob()]).map(normalizeJob)
+  }
+}
+
+export function makeDefaultTriggers(overrides = {}) {
+  return {
+    manual: { enabled: true, ...(overrides.manual || {}) },
+    cron: {
+      enabled: false,
+      ruleType: 'basic',
+      weekDays: ['1', '3', '5'],
+      time: '02:00',
+      expression: '0 2 * * *',
+      skipIfNoChange: false,
+      ...(overrides.cron || {})
+    },
+    webhook: {
+      enabled: false,
+      repo: 'ops-automation/playbooks',
+      eventType: 'PUSH',
+      branch: 'main',
+      excludeBranch: '',
+      includePaths: '',
+      includeUsers: '',
+      commitMessage: '',
+      ...(overrides.webhook || {})
+    },
+    remote: {
+      enabled: false,
+      token: 'bk-remote-demo-token',
+      ...(overrides.remote || {})
+    },
+    patchWizard: {
+      enabled: true,
+      ...(overrides.patchWizard || {})
+    }
+  }
+}
+
+export function makeDefaultSettings(overrides = {}) {
+  return {
+    buildNoFormat: 'BUILD-${{YEAR}}${{MONTH_OF_YEAR}}${{DAY_OF_MONTH}}-${{BUILD_NO_OF_DAY}}',
+    concurrencyMode: 'serial_group',
+    concurrencyGroup: '${{ci.pipeline_id}}',
+    cancelRunningOnNew: false,
+    maxQueueSize: 10,
+    maxQueueMinutes: 5,
+    disabled: false,
+    ...(overrides || {})
+  }
+}
+
+export function makeDefaultNotices(overrides = {}) {
+  return {
+    onSuccess: { enabled: false, channels: ['wecom'], receivers: '运维值班组', content: '流水线 ${{ BK_CI_PIPELINE_NAME }} #${{ BK_CI_BUILD_NUM }} 执行成功' },
+    onFail: { enabled: true, channels: ['wecom', 'email'], receivers: '运维值班组,变更负责人', content: '流水线 ${{ BK_CI_PIPELINE_NAME }} #${{ BK_CI_BUILD_NUM }} 执行失败，请立即排查' },
+    onReview: { enabled: true, channels: ['wecom'], receivers: '变更审批人', content: '流水线 ${{ BK_CI_PIPELINE_NAME }} #${{ BK_CI_BUILD_NUM }} 等待您的人工审核' },
+    ...(overrides || {})
+  }
+}
+
+export function makeConfig(stages = [makeStage('执行运维作业')], extra = {}) {
+  return {
+    stages: stages.map(normalizeStage),
+    triggers: makeDefaultTriggers(extra.triggers),
+    variables: Array.isArray(extra.variables) ? clone(extra.variables) : [],
+    notices: makeDefaultNotices(extra.notices),
+    settings: makeDefaultSettings(extra.settings),
+    ...(extra.patchMode ? { patchMode: extra.patchMode } : {})
+  }
+}
+
+export function normalizeConfig(raw = {}) {
+  const base = makeConfig([], {
+    triggers: raw.triggers,
+    variables: raw.variables,
+    notices: raw.notices,
+    settings: raw.settings,
+    patchMode: raw.patchMode
+  })
+  base.stages = Array.isArray(raw.stages)
+    ? raw.stages.map(normalizeStage)
+    : [makeStage('执行运维作业')]
+  return base
+}
+
+export function normalizePipeline(raw = {}) {
+  const versions = (Array.isArray(raw.versions) ? raw.versions : []).map(ver => ({
+    ...ver,
+    config: normalizeConfig(ver.config || {})
+  }))
+  const latest = versions[versions.length - 1]
+  const patchMode = latest?.config?.patchMode
+  const scene = raw.scene || (patchMode === 'rollback' ? 'patch-rollback' : patchMode === 'install' ? 'patch-install' : 'general')
+  return {
+    ...raw,
+    scene,
+    starred: Boolean(raw.starred),
+    deletedAt: Number(raw.deletedAt || 0),
+    updatedAt: Number(raw.updatedAt || latest?.savedAt || Date.now()),
+    tags: Array.isArray(raw.tags) ? raw.tags : [],
+    versions
+  }
+}
+
+function extractHostEntryText(entry) {
+  if (!entry) return ''
+  if (typeof entry === 'string') return entry.trim()
+  if (typeof entry === 'object') {
+    return String(entry.key || entry.id || entry.hostId || entry.value || '').trim()
+  }
+  return String(entry).trim()
+}
+
+export function getEffectiveJobHosts(job) {
+  if (!job) return []
+  if (Array.isArray(job.hosts)) {
+    return job.hosts.map(extractHostEntryText).filter(Boolean)
+  }
+  return String(job.environment || '')
+    .split(/[,，]/)
+    .map(s => s.trim())
+    .filter(s => s && !PLACEHOLDER_JOB_ENVIRONMENTS.has(s))
+}
+
+export function jobRequiresHosts(job) {
+  const tasks = Array.isArray(job?.tasks) ? job.tasks : []
+  const enabledTasks = tasks.filter(t => t && t.flowControl?.enabled !== false)
+  if (enabledTasks.some(t => t.atomCode === 'gfs-script')) {
+    return { required: true, reason: '包含 GFS 脚本步骤，需选择目标主机' }
+  }
+  if (enabledTasks.some(t => t.atomCode === 'jao-job' && String(t.params?.hostsParam || '').trim())) {
+    return { required: true, reason: '包含需透传主机的 JAO 作业，需选择目标主机' }
+  }
+  return { required: false, reason: '' }
+}
+
+export function getTaskValidationIssues(task) {
+  if (!task) return ['步骤配置无效']
+  const issues = []
+  if (!String(task.name || '').trim()) {
+    issues.push('未填写步骤名称')
+  }
+  if (task.flowControl?.enabled === false) {
+    return issues
+  }
+  const atomCode = task.atomCode || ''
+  if (atomCode === 'jao-job') {
+    const jobId = String(task.params?.toolId || task.toolId || '').trim()
+    if (!jobId) issues.push('未选择 JAO 运维工具')
+  } else if (atomCode === 'gfs-script') {
+    const location = String(task.params?.scriptPath || task.params?.location || task.target || '').trim()
+    if (!location) issues.push('未选择 GFS 脚本路径')
+  } else if (atomCode === 'wait-window') {
+    const delay = Number(task.flowControl?.waitBeforeSec ?? task.params?.delaySeconds ?? 0)
+    if (!Number.isFinite(delay) || delay < 0 || delay > 86400) {
+      issues.push('等待时长须为 0~86400 秒')
+    }
+  } else if (!BACKEND_SUPPORTED_ATOMS.has(atomCode)) {
+    issues.push('非后端受支持插件，请重选为 JAO 作业 / GFS 脚本 / 纯等待')
+  }
+  if (task.flowControl?.retryOnFail) {
+    const cnt = Number(task.flowControl.retryCount)
+    if (!Number.isInteger(cnt) || cnt < 1 || cnt > 5) {
+      issues.push('重试次数须为 1~5 的整数')
+    }
+  }
+  return issues
+}
+
+export function getJobValidationIssues(job) {
+  if (!job) return ['作业配置无效']
+  const issues = []
+  if (!String(job.name || '').trim()) {
+    issues.push('未填写作业名称')
+  }
+  if (!Array.isArray(job.tasks) || !job.tasks.length) {
+    issues.push('至少需要一个步骤')
+  }
+  if (job.flowControl?.enabled !== false) {
+    const hostReq = jobRequiresHosts(job)
+    if (hostReq.required && getEffectiveJobHosts(job).length === 0) {
+      issues.push(hostReq.reason)
+    }
+  }
+  if (job.mutex?.enabled && !String(job.mutex?.name || '').trim()) {
+    issues.push('开启互斥组时须填写互斥组名称')
+  }
+  return issues
+}
+
+export function validateConfig(config) {
+  if (!config?.stages?.length) return '请至少保留一个阶段。'
+  let finallyCount = 0
+  for (const stage of config.stages) {
+    if (stage.isFinally) finallyCount += 1
+    if (!stage.name?.trim() || !stage.jobs?.length) return '每个阶段需要名称和至少一个作业。'
+    if ((stage.checkIn?.mode === 'manual' || stage.approval) && !getStageReviewerNames(stage).length) {
+      return `阶段「${stage.name}」开启了人工审核，请至少指定一位审核人。`
+    }
+    for (const job of stage.jobs) {
+      const jobIssues = getJobValidationIssues(job)
+      if (jobIssues.length) {
+        return `阶段「${stage.name}」→ 作业「${job.name || '未命名作业'}」：${jobIssues[0]}。`
+      }
+      for (const task of job.tasks) {
+        const taskIssues = getTaskValidationIssues(task)
+        if (taskIssues.length) {
+          return `阶段「${stage.name}」→ 作业「${job.name}」→ 步骤「${task.name || '未命名步骤'}」：${taskIssues[0]}。`
+        }
+      }
+    }
+  }
+  if (finallyCount > 1) return '一条流水线最多只能配置一个 Final 阶段。'
+  const finalIndex = config.stages.findIndex(stage => stage.isFinally)
+  if (finalIndex >= 0 && finalIndex !== config.stages.length - 1) {
+    return 'Final 阶段必须位于流水线最末尾。'
+  }
+  const { cron, webhook } = config.triggers || {}
+  if (cron?.enabled && cron?.ruleType !== 'basic' && !/^\S+(\s+\S+){4,6}$/.test(String(cron.expression || '').trim())) {
+    return '请填写 5 至 7 段 Cron 表达式。'
+  }
+  if (webhook?.enabled && !String(webhook.branch || '').trim()) return '请填写代码事件监听分支。'
+  return ''
+}
+
+function buildInitialParamMap(config, params = {}) {
+  const result = {}
+  for (const item of config.variables || []) {
+    result[item.key] = item.defaultValue ?? ''
+  }
+  if (params.customParams && typeof params.customParams === 'object') {
+    Object.assign(result, params.customParams)
+  }
+  return result
+}
+
+function pickRandomFailureTaskId(snapshot, skippedStepIds = []) {
+  const skipped = new Set(skippedStepIds || [])
+  const enabledStages = (snapshot?.stages || []).filter(s => s.flowControl?.enabled !== false)
+  const regularStages = enabledStages.filter(s => !s.isFinally)
+  const scopeStages = regularStages.length ? regularStages : enabledStages
+  const candidates = scopeStages.flatMap(stage =>
+    (stage.jobs || [])
+      .filter(job => job.flowControl?.enabled !== false)
+      .flatMap(job =>
+        (job.tasks || []).filter(task => task.flowControl?.enabled !== false && !skipped.has(task.id))
+      )
+  )
+  if (!candidates.length) return ''
+  return candidates[Math.floor(Math.random() * candidates.length)].id
+}
+
+export function newRun(pipeline, number, trigger, params = {}, now = Date.now()) {
+  const version = latestVersion(pipeline)
+  const snapshot = clone(normalizeConfig(version.config))
+  const buildAlias = formatBuildAlias(snapshot.settings?.buildNoFormat, number, now)
+  const skippedStepIds = Array.isArray(params.skippedStepIds) ? [...params.skippedStepIds] : []
+  const isRandomFail = params.scenario === 'random-failure' || Boolean(params.randomFailure)
+  const failTaskId = isRandomFail ? pickRandomFailureTaskId(snapshot, skippedStepIds) : ''
+  return {
+    id: makeId('run'),
+    pipelineId: pipeline.id,
+    pipelineName: pipeline.name,
+    scene: pipeline.scene || 'general',
+    number,
+    buildAlias,
+    version: version.number,
+    snapshot,
+    trigger,
+    triggerUser: params.triggerUser || pipeline.owner || 'admin',
+    remark: params.note || '',
+    params: clone(params),
+    runtimeVars: buildInitialParamMap(snapshot, params),
+    stepOutputs: {},
+    artifacts: [],
+    status: 'queued',
+    createdAt: now,
+    startedAt: 0,
+    endedAt: 0,
+    stageIndex: 0,
+    attempts: [{ type: '首次执行', at: now, user: params.triggerUser || pipeline.owner || 'admin' }],
+    gates: {},
+    gateRecords: {},
+    gateRequestedAt: {},
+    states: {},
+    jobStates: {},
+    stageStates: {},
+    notes: [],
+    skippedStepIds,
+    injectFailure: params.scenario === 'failure' || isRandomFail,
+    failTaskId
+  }
+}
+
+const failureMessage = '目标主机探活或命令执行超时，请检查节点连通性、服务端口与运行环境。'
+
+function evaluateConditions(conditions = [], vars = {}) {
+  if (!conditions.length) return true
+  return conditions.every(cond => {
+    const key = String(cond.key || '').trim()
+    if (!key) return true
+    const actual = String(vars[key] ?? '')
+    return actual === String(cond.value ?? '')
+  })
+}
+
+function shouldRunTask(run, job, task) {
+  if (task.flowControl?.enabled === false) return { run: false, reason: '插件已在编排中禁用' }
+  if (run.skippedStepIds?.includes(task.id)) return { run: false, reason: '执行预览时勾选跳过' }
+  const cond = task.flowControl?.runCondition || 'PRE_TASK_SUCCESS'
+  const previousTasks = job.tasks.slice(0, job.tasks.indexOf(task))
+  const hasBlockingPrevFail = previousTasks.some(
+    t => run.states[t.id]?.status === 'failed' && !t.flowControl?.continueOnError
+  )
+  const hasAnyPrevFail = previousTasks.some(t => run.states[t.id]?.status === 'failed')
+  if (cond === 'PRE_TASK_SUCCESS' && hasBlockingPrevFail) {
+    return { run: false, reason: '前置步骤失败，跳过后续步骤' }
+  }
+  if (cond === 'PRE_TASK_FAILED_ONLY' && !hasAnyPrevFail) {
+    return { run: false, reason: '仅在前置步骤失败时运行' }
+  }
+  if (cond === 'CUSTOM_VARIABLE_MATCH' && !evaluateConditions(task.flowControl?.conditions, run.runtimeVars)) {
+    return { run: false, reason: '自定义变量条件不满足' }
+  }
+  if (cond === 'CUSTOM_VARIABLE_MATCH_NOT_RUN' && evaluateConditions(task.flowControl?.conditions, run.runtimeVars)) {
+    return { run: false, reason: '满足排除变量条件，跳过执行' }
+  }
+  return { run: true, reason: '' }
+}
+
+export function computeRetryWaitSec(flowControl = {}) {
+  return Math.max(0, Number(flowControl.retryIntervalSec ?? 3))
+}
+
+export function interpolatePipelineText(input, run) {
+  const raw = String(input ?? '')
+  if (!raw || !raw.includes('${')) return raw
+
+  // 1. 后端接口文档标准语法：${key}、${pkg.name}、${jobKey.taskKey.KEY}
+  let output = raw.replace(/\$\{([A-Za-z0-9_.-]+)\}/g, (match, expr) => {
+    const trimmed = String(expr || '').trim()
+    if (run?.runtimeVars?.[trimmed] !== undefined) return String(run.runtimeVars[trimmed])
+    // 支持 file 变量 ${pkg.name}
+    if (trimmed.endsWith('.name')) {
+      const baseKey = trimmed.slice(0, -5)
+      if (run?.runtimeVars?.[`${baseKey}.name`] !== undefined) {
+        return String(run.runtimeVars[`${baseKey}.name`])
+      }
+    }
+    // 支持 ${jobKey.taskKey.KEY} 或 ${taskKey.KEY}
+    const parts = trimmed.split('.')
+    if (parts.length === 3) {
+      const [, taskKey, field] = parts
+      const bucket = run?.stepOutputs?.[taskKey]
+      if (bucket && bucket[field] !== undefined) return String(bucket[field])
+    } else if (parts.length === 2) {
+      const [taskKey, field] = parts
+      const bucket = run?.stepOutputs?.[taskKey]
+      if (bucket && bucket[field] !== undefined) return String(bucket[field])
+    }
+    // 支持简写 ${KEY} 从任意已产出步骤输出中查找
+    if (run?.stepOutputs?.__flat__?.[trimmed] !== undefined) {
+      return String(run.stepOutputs.__flat__[trimmed])
+    }
+    return match
+  })
+
+  // 2. 向后兼容旧版 ${{ ... }} 写法
+  if (output.includes('${{')) {
+    output = output.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (match, expr) => {
+      const trimmed = String(expr || '').trim()
+      if (trimmed.startsWith('variables.')) {
+        const key = trimmed.slice('variables.'.length)
+        return run?.runtimeVars?.[key] !== undefined ? String(run.runtimeVars[key]) : match
+      }
+      if (trimmed.startsWith('steps.')) {
+        const parts = trimmed.slice('steps.'.length).split('.')
+        const stepKey = parts[0]
+        const field = parts[1] || 'result'
+        const bucket = stepKey === 'prev' ? run?.stepOutputs?.__prev__ : run?.stepOutputs?.[stepKey]
+        if (bucket && bucket[field] !== undefined) return String(bucket[field])
+        return match
+      }
+      if (run?.runtimeVars?.[trimmed] !== undefined) return String(run.runtimeVars[trimmed])
+      return match
+    })
+  }
+  return output
+}
+
+function parseCommandDirectives(run, task, job) {
+  const script = String(task.params?.script || task.params?.fileContent || '')
+  const outputKey = String(task.params?.outputKey || '').trim() || 'result'
+  const stepKey = task.stepId || task.id
+  const jobKey = job?.jobId || job?.id || 'job'
+  if (!run.stepOutputs[stepKey]) run.stepOutputs[stepKey] = {}
+  if (!run.stepOutputs.__flat__) run.stepOutputs.__flat__ = {}
+  let producedValue = ''
+
+  if (script) {
+    const varRegex = /::set-variable\s+name=([A-Za-z0-9_.-]+)::([^\r\n]*)/g
+    let match
+    while ((match = varRegex.exec(script)) !== null) {
+      run.runtimeVars[match[1]] = match[2].trim()
+    }
+    const outRegex = /::set-output\s+name=([A-Za-z0-9_.-]+)::([^\r\n]*)/g
+    while ((match = outRegex.exec(script)) !== null) {
+      const val = interpolatePipelineText(match[2].trim(), run)
+      run.stepOutputs[stepKey][match[1]] = val
+      run.stepOutputs.__flat__[match[1]] = val
+      if (!producedValue) producedValue = val
+    }
+    const remarkMatch = script.match(/::set-remark\s+([^\r\n]+)/)
+    if (remarkMatch) run.remark = remarkMatch[1].trim()
+  }
+
+  if (task.params?.outputValue) {
+    producedValue = interpolatePipelineText(task.params.outputValue, run)
+  } else if (!producedValue) {
+    producedValue = `${task.name || stepKey}:ok`
+  }
+
+  if (run.stepOutputs[stepKey][outputKey] === undefined) {
+    run.stepOutputs[stepKey][outputKey] = producedValue
+    run.stepOutputs.__flat__[outputKey] = producedValue
+  }
+  run.stepOutputs.__prev__ = {
+    jobKey,
+    stepId: stepKey,
+    stepName: task.name || stepKey,
+    result: run.stepOutputs[stepKey][outputKey],
+    ...run.stepOutputs[stepKey]
+  }
+  if (run.states?.[task.id]) {
+    run.states[task.id].producedOutput = {
+      jobKey,
+      stepId: stepKey,
+      key: outputKey,
+      value: run.stepOutputs[stepKey][outputKey]
+    }
+  }
+}
+
+function recordArtifactIfApplicable(run, task, now) {
+  if (task.atomCode !== 'artifact-report' && task.type !== 'artifact') return
+  const reportName = task.params?.reportName || task.target || 'execution-report.md'
+  const passedCount = runTasks(run).filter(t => run.states[t.id]?.status === 'success').length
+  const failedCount = runTasks(run).filter(t => run.states[t.id]?.status === 'failed').length
+  const hostsText = run.params?.environment || '默认主机组'
+  const selections = run.params?.selections || []
+  const content = [
+    `# ${run.pipelineName} 执行报告 (${run.buildAlias || `#${run.number}`})`,
+    `- 触发方式：${TRIGGERS[run.trigger]?.label || run.trigger} (${run.triggerUser || 'admin'})`,
+    `- 编排版本：v${run.version}`,
+    `- 目标环境/主机：${hostsText}`,
+    selections.length ? `- 补丁/变更范围：${selections.join('、')}` : '',
+    `- 步骤汇总：成功 ${passedCount} 项，失败 ${failedCount} 项`,
+    `- 生成时间：${formatFullTime(now)}`
+  ]
+    .filter(Boolean)
+    .join('\n')
+
+  if (!Array.isArray(run.artifacts)) run.artifacts = []
+  if (!run.artifacts.some(a => a.taskId === task.id)) {
+    run.artifacts.push({
+      id: makeId('art'),
+      taskId: task.id,
+      kind: 'report',
+      name: reportName,
+      size: `${Math.max(1.2, (content.length / 256)).toFixed(1)} KB`,
+      createdAt: now,
+      summary: {
+        passedCount,
+        failedCount,
+        hostsText,
+        selectionsCount: selections.length,
+        complianceScore: failedCount ? 72 : 98
+      },
+      content
+    })
+  }
+}
+
+function finishRun(run, status, now) {
+  run.status = status
+  run.endedAt = now
+  for (const state of Object.values(run.states)) {
+    if (state.status === 'running') {
+      state.status = status === 'canceled' || status === 'review_abort' ? 'canceled' : 'skipped'
+      state.endedAt = now
+    }
+  }
+}
+
+function enterNextStageOrFinish(run, now) {
+  const nextIndex = run.stageIndex + 1
+  if (nextIndex >= run.snapshot.stages.length) {
+    const anyStageFailed = Object.values(run.stageStates || {}).includes('failed')
+    finishRun(run, anyStageFailed ? 'failed' : 'success', now)
+    return
+  }
+  run.stageIndex = nextIndex
+}
+
+export function getApprovalTimeoutMs(stage) {
+  const checkIn = stage?.checkIn || {}
+  if (checkIn.timeoutMinutes != null && Number(checkIn.timeoutMinutes) > 0) {
+    return Number(checkIn.timeoutMinutes) * 60_000
+  }
+  if (checkIn.timeoutHours != null && Number(checkIn.timeoutHours) > 0) {
+    return Number(checkIn.timeoutHours) * 3_600_000
+  }
+  return 30 * 60_000
+}
+
+export function advanceRun(run, now) {
+  if (run.status === 'queued') {
+    if (now - run.attempts[run.attempts.length - 1].at < 700) return
+    run.status = 'running'
+    if (!run.startedAt) run.startedAt = now
+  }
+
+  // 检查人工审核是否超时（按接口文档：REJECT 默认判构建 FAILED，APPROVE 自动通过）
+  if (run.status === 'approval') {
+    const approvalStage = run.snapshot.stages[run.stageIndex]
+    if (!approvalStage) return
+    if (!run.gateRequestedAt) run.gateRequestedAt = {}
+    const requestedAt = run.gateRequestedAt[approvalStage.id] || run.startedAt || run.createdAt || now
+    const timeoutMs = getApprovalTimeoutMs(approvalStage)
+    if (timeoutMs > 0 && now - requestedAt >= timeoutMs) {
+      const action = String(approvalStage.checkIn?.timeoutAction || 'REJECT').toUpperCase()
+      if (action === 'APPROVE' || action === 'AUTO_APPROVE') {
+        approveRun(
+          run,
+          { approved: true, reviewer: 'system', comment: '审核超时自动放行' },
+          now
+        )
+      } else {
+        const mins = Math.round(timeoutMs / 60_000)
+        run.stageStates[approvalStage.id] = 'failed'
+        run.notes.push(`阶段「${approvalStage.name}」人工审核已超时（超过 ${mins} 分钟），按 REJECT 策略判定构建失败。`)
+        finishRun(run, 'failed', now)
+        return
+      }
+    } else {
+      return
+    }
+  }
+
+  if (run.status !== 'running') return
+
+  const stage = run.snapshot.stages[run.stageIndex]
+  if (!stage) {
+    const anyFailed = Object.values(run.stageStates || {}).includes('failed')
+    finishRun(run, anyFailed ? 'failed' : 'success', now)
+    return
+  }
+
+  const prevFailed = Object.values(run.stageStates || {}).includes('failed')
+  if (prevFailed && !stageRunsAfterFailure(stage)) {
+    run.stageStates[stage.id] = 'skipped'
+    for (const job of stage.jobs) {
+      for (const task of job.tasks) {
+        run.states[task.id] = { status: 'skipped', startedAt: now, endedAt: now, skipReason: '前置阶段失败，跳过执行' }
+      }
+    }
+    enterNextStageOrFinish(run, now)
+    return
+  }
+
+  if (stage.flowControl?.enabled === false) {
+    run.stageStates[stage.id] = 'skipped'
+    for (const job of stage.jobs) {
+      for (const task of job.tasks) {
+        run.states[task.id] = { status: 'skipped', startedAt: now, endedAt: now, skipReason: '阶段已禁用' }
+      }
+    }
+    enterNextStageOrFinish(run, now)
+    return
+  }
+
+  const isManualCheckIn = stage.checkIn?.mode === 'manual' || stage.approval
+  if (isManualCheckIn && !run.gates[stage.id]) {
+    run.status = 'approval'
+    run.stageStates[stage.id] = 'approval'
+    if (!run.gateRequestedAt) run.gateRequestedAt = {}
+    run.gateRequestedAt[stage.id] = now
+    const mins = Math.round(getApprovalTimeoutMs(stage) / 60_000)
+    run.notes.push(`阶段「${stage.name}」触发 Stage 准入人工审核，等待确认（超时限制 ${mins} 分钟）。`)
+    return
+  }
+
+  run.stageStates[stage.id] = 'running'
+
+  for (const job of stage.jobs) {
+    if (job.flowControl?.enabled === false) {
+      for (const task of job.tasks) {
+        if (!run.states[task.id]) {
+          run.states[task.id] = { status: 'skipped', startedAt: now, endedAt: now, skipReason: '作业已禁用' }
+        }
+      }
+      continue
+    }
+
+    const deps = job.flowControl?.dependsOnJobIds || []
+    if (deps.length) {
+      const failedDep = deps.some(depId => {
+        const depJob = stage.jobs.find(j => j.id === depId || j.jobId === depId)
+        if (!depJob) return false
+        const st = jobStatus(run, depJob)
+        return st === 'failed' || st === 'canceled'
+      })
+      if (failedDep) {
+        run.jobStates[job.id] = ''
+        for (const task of job.tasks) {
+          if (!run.states[task.id]) {
+            run.states[task.id] = {
+              status: 'skipped',
+              startedAt: now,
+              endedAt: now,
+              skipReason: '依赖的前置并行作业失败，跳过执行'
+            }
+          }
+        }
+        continue
+      }
+      const pendingDep = deps.some(depId => {
+        const depJob = stage.jobs.find(j => j.id === depId || j.jobId === depId)
+        if (!depJob) return false
+        const st = jobStatus(run, depJob)
+        return st !== 'success' && st !== 'skipped'
+      })
+      if (pendingDep) {
+        run.jobStates[job.id] = 'dependent_waiting'
+        continue
+      }
+    }
+    run.jobStates[job.id] = ''
+
+    const current = job.tasks.find(task => {
+      const st = run.states[task.id]?.status
+      return !st || st === 'running' || st === 'preparing'
+    })
+    if (!current) continue
+
+    const decision = shouldRunTask(run, job, current)
+    if (!decision.run) {
+      run.states[current.id] = {
+        status: 'skipped',
+        startedAt: now,
+        endedAt: now,
+        skipReason: decision.reason
+      }
+      continue
+    }
+
+    const state = run.states[current.id]
+    if (!state) {
+      const waitBeforeSec = Math.max(0, Number(current.flowControl?.waitBeforeSec || 0))
+      const rawInput = current.params?.inputParam || current.params?.args || ''
+      const resolvedInput = rawInput ? interpolatePipelineText(rawInput, run) : ''
+      const resolvedTarget = interpolatePipelineText(current.target, run)
+      if (waitBeforeSec > 0) {
+        run.states[current.id] = {
+          status: 'preparing',
+          startedAt: now,
+          execStartedAt: 0,
+          endedAt: 0,
+          waitUntil: now + waitBeforeSec * 1000,
+          waitReason: `执行前等待 ${waitBeforeSec} 秒`,
+          attempt: 1,
+          resolvedInput,
+          resolvedTarget
+        }
+        run.notes.push(`步骤「${current.name}」进入执行前等待（${waitBeforeSec} 秒）。`)
+      } else {
+        run.states[current.id] = {
+          status: 'running',
+          startedAt: now,
+          execStartedAt: now,
+          endedAt: 0,
+          attempt: 1,
+          resolvedInput,
+          resolvedTarget
+        }
+      }
+      continue
+    }
+
+    if (state.status === 'preparing') {
+      if (now < (state.waitUntil || 0)) continue
+      state.status = 'running'
+      state.execStartedAt = now
+      state.waitUntil = 0
+      continue
+    }
+
+    if (now - (state.execStartedAt || state.startedAt) < 850) continue
+
+    const failureStage = Math.min(1, run.snapshot.stages.length - 1)
+    const shouldFailOnce = run.failTaskId
+      ? run.injectFailure && current.id === run.failTaskId
+      : run.injectFailure && run.stageIndex === failureStage && job === stage.jobs[0] && current === job.tasks[0]
+
+    if (shouldFailOnce && current.flowControl?.retryOnFail && (state.attempt || 1) <= (current.flowControl.retryCount || 1)) {
+      const retryWaitSec = computeRetryWaitSec(current.flowControl)
+      state.attempt = (state.attempt || 1) + 1
+      state.lastRetryWaitSec = retryWaitSec
+      run.injectFailure = false
+      if (retryWaitSec > 0) {
+        state.status = 'preparing'
+        state.waitUntil = now + retryWaitSec * 1000
+        state.waitReason = `第 ${state.attempt} 次重试前等待 ${retryWaitSec} 秒`
+        run.notes.push(`步骤「${current.name}」执行失败，将在 ${retryWaitSec} 秒后自动重试（第 ${state.attempt} 次）。`)
+      } else {
+        state.startedAt = now
+        state.execStartedAt = now
+        run.notes.push(`步骤「${current.name}」执行失败，立即触发自动重试（第 ${state.attempt} 次）。`)
+      }
+      continue
+    }
+
+    state.status = shouldFailOnce ? 'failed' : 'success'
+    state.endedAt = now
+    if (shouldFailOnce) {
+      state.error = failureMessage
+      state.errorCode = 'ERR_NODE_TIMEOUT_2101'
+      if (current.flowControl?.continueOnError) {
+        run.notes.push(`步骤「${current.name}」执行失败，但已开启「失败时继续」，将继续执行后续步骤。`)
+      } else {
+        run.notes.push(`步骤「${current.name}」执行失败，已阻断当前作业后续串行步骤。`)
+        const currentIdx = job.tasks.indexOf(current)
+        for (let i = currentIdx + 1; i < job.tasks.length; i += 1) {
+          const downstream = job.tasks[i]
+          if (run.states[downstream.id]) continue
+          const cond = downstream.flowControl?.runCondition || 'PRE_TASK_SUCCESS'
+          if (cond === 'PRE_TASK_SUCCESS') {
+            run.states[downstream.id] = {
+              status: 'skipped',
+              startedAt: now,
+              endedAt: now,
+              skipReason: '前置步骤失败，跳过后续步骤'
+            }
+          }
+        }
+      }
+    } else {
+      parseCommandDirectives(run, current, job)
+      recordArtifactIfApplicable(run, current, now)
+    }
+  }
+
+  const jobStatuses = stage.jobs.map(job => jobStatus(run, job))
+  const hasFailed = jobStatuses.includes('failed')
+
+  if (hasFailed && stage.fastKill) {
+    for (const job of stage.jobs) {
+      for (const task of job.tasks) {
+        if (run.states[task.id]?.status === 'running') {
+          run.states[task.id].status = 'canceled'
+          run.states[task.id].endedAt = now
+        } else if (!run.states[task.id]) {
+          run.states[task.id] = {
+            status: 'skipped',
+            startedAt: now,
+            endedAt: now,
+            skipReason: '同阶段开启 Fast-Kill，因并行作业失败终止'
+          }
+        }
+      }
+    }
+    run.stageStates[stage.id] = 'failed'
+    run.notes.push(`阶段「${stage.name}」开启 Fast-Kill，已立即终止同阶段其余作业。`)
+    const hasFollowUp = run.snapshot.stages.slice(run.stageIndex + 1).some(stageRunsAfterFailure)
+    if (hasFollowUp) enterNextStageOrFinish(run, now)
+    else finishRun(run, 'failed', now)
+    return
+  }
+
+  if (jobStatuses.every(status => ['success', 'failed', 'skipped', 'canceled'].includes(status))) {
+    if (hasFailed) {
+      run.stageStates[stage.id] = 'failed'
+      const hasFollowUp = run.snapshot.stages.slice(run.stageIndex + 1).some(stageRunsAfterFailure)
+      if (hasFollowUp) {
+        run.notes.push(`阶段「${stage.name}」执行失败，将继续执行符合条件的后续阶段。`)
+        enterNextStageOrFinish(run, now)
+      } else {
+        finishRun(run, 'failed', now)
+      }
+    } else {
+      run.stageStates[stage.id] = 'success'
+      enterNextStageOrFinish(run, now)
+    }
+  }
+}
+
+export function taskStatus(run, task) {
+  return (
+    run?.states?.[task?.id]?.status ||
+    task?.status ||
+    (ACTIVE_STATUSES.includes(run?.status) ? 'pending' : 'skipped')
+  )
+}
+
+export function jobStatus(run, job) {
+  if (run?.jobStates?.[job?.id]) {
+    return run.jobStates[job.id]
+  }
+  const statuses = (job?.tasks || []).map(task => taskStatus(run, task))
+  const hasBlockingFailure = (job?.tasks || []).some((task, idx) => statuses[idx] === 'failed' && !task.flowControl?.continueOnError)
+  if (hasBlockingFailure) return 'failed'
+  if (statuses.includes('running') || statuses.includes('preparing')) return 'running'
+  if (statuses.includes('canceled')) return 'canceled'
+  if (statuses.every(status => status === 'success' || status === 'skipped' || (status === 'failed'))) {
+    if (statuses.every(status => status === 'skipped')) return 'skipped'
+    return 'success'
+  }
+  return statuses.some(s => s === 'success' || s === 'skipped') && run?.status === 'running' ? 'running' : 'pending'
+}
+
+export function stageStatus(run, index) {
+  const stage = run?.snapshot?.stages?.[index] || run?.stages?.[index]
+  if (!stage) return 'pending'
+  const recorded = run?.stageStates?.[stage.id] || stage.status
+  if (recorded) return recorded
+  if (index < run.stageIndex) return 'success'
+  if (index > run.stageIndex) return ACTIVE_STATUSES.includes(run.status) ? 'pending' : 'skipped'
+  if (run.status === 'queued') return 'pending'
+  return run.status
+}
+
+export function approveRun(run, payload, now = Date.now()) {
+  if (run.status !== 'approval') return
+  const opts = typeof payload === 'boolean' ? { approved: payload } : (payload || {})
+  const stage = run.snapshot.stages[run.stageIndex]
+  const approved = Boolean(opts.approved)
+  const reviewer = opts.reviewer || 'admin'
+  const comment = opts.comment || (approved ? '确认放行' : '审核驳回')
+
+  if (opts.reviewParams && typeof opts.reviewParams === 'object') {
+    Object.assign(run.runtimeVars, opts.reviewParams)
+  }
+
+  run.gateRecords = run.gateRecords || {}
+  run.gateRecords[stage.id] = { approved, reviewer, comment, at: now }
+  run.notes.push(`阶段「${stage.name}」${approved ? '审核通过' : '审核驳回'}（审核人：${reviewer}，意见：${comment}）。`)
+
+  if (!approved) {
+    run.stageStates[stage.id] = 'review_abort'
+    finishRun(run, 'canceled', now)
+  } else {
+    run.gates[stage.id] = true
+    run.stageStates[stage.id] = 'running'
+    run.status = 'running'
+  }
+}
+
+export function cancelRun(run, now = Date.now()) {
+  if (!ACTIVE_STATUSES.includes(run.status)) return
+  run.notes.push('操作人取消了本次构建。')
+  const stage = run.snapshot.stages[run.stageIndex]
+  if (stage) run.stageStates[stage.id] = 'canceled'
+  finishRun(run, 'canceled', now)
+}
+
+export function restartRun(run, fromFailureOrOpts, now = Date.now(), user = 'admin', options = {}) {
+  const fromFailure =
+    typeof fromFailureOrOpts === 'object' && fromFailureOrOpts !== null
+      ? Boolean(fromFailureOrOpts.fromFailure)
+      : Boolean(fromFailureOrOpts)
+  const randomFailure =
+    typeof fromFailureOrOpts === 'object' && fromFailureOrOpts !== null
+      ? Boolean(fromFailureOrOpts.randomFailure)
+      : Boolean(options?.randomFailure)
+  if (ACTIVE_STATUSES.includes(run.status) || (fromFailure && run.status !== 'failed')) return
+  for (const task of getRunErrors(run)) {
+    run.notes.push(`第 ${run.attempts.length} 次执行 · ${task.name}：${run.states[task.id].error}`)
+  }
+  run.attempts.push({ type: fromFailure ? '从失败处重试' : '重新构建', at: now, user })
+  run.status = 'queued'
+  run.endedAt = 0
+  if (!fromFailure && randomFailure) {
+    run.injectFailure = true
+    run.failTaskId = pickRandomFailureTaskId(run.snapshot, run.skippedStepIds)
+  } else {
+    run.injectFailure = false
+    run.failTaskId = ''
+  }
+  if (fromFailure) {
+    let firstFailedStageIdx = -1
+    run.snapshot.stages.forEach((stage, idx) => {
+      if (firstFailedStageIdx < 0 && ['failed', 'canceled'].includes(run.stageStates?.[stage.id])) {
+        firstFailedStageIdx = idx
+      }
+      stage.jobs.forEach(job => {
+        job.tasks.forEach(task => {
+          const st = run.states[task.id]
+          if (st && st.status !== 'success' && st.status !== 'skipped') {
+            delete run.states[task.id]
+          }
+        })
+      })
+    })
+    run.stageIndex = firstFailedStageIdx >= 0 ? firstFailedStageIdx : 0
+    for (let i = run.stageIndex; i < run.snapshot.stages.length; i += 1) {
+      delete run.stageStates[run.snapshot.stages[i].id]
+    }
+  } else {
+    run.startedAt = 0
+    run.stageIndex = 0
+    run.states = {}
+    run.jobStates = {}
+    run.stageStates = {}
+    run.gates = {}
+    run.gateRecords = {}
+    run.gateRequestedAt = {}
+    run.stepOutputs = {}
+    run.artifacts = []
+  }
+}
+
+export function retryFailedTask(run, taskId, now = Date.now(), user = 'admin') {
+  if (!run || !taskId || ACTIVE_STATUSES.includes(run.status)) return
+  let targetStageIdx = -1
+  run.snapshot.stages.forEach((stage, sIdx) => {
+    stage.jobs.forEach(job => {
+      const idx = job.tasks.findIndex(t => t.id === taskId)
+      if (idx >= 0) {
+        targetStageIdx = sIdx
+        for (let i = idx; i < job.tasks.length; i += 1) {
+          delete run.states[job.tasks[i].id]
+        }
+      }
+    })
+  })
+  if (targetStageIdx < 0) {
+    restartRun(run, true, now, user)
+    return
+  }
+  run.attempts.push({ type: '失败步骤重试', at: now, user })
+  run.status = 'queued'
+  run.endedAt = 0
+  run.injectFailure = false
+  run.failTaskId = ''
+  run.stageIndex = targetStageIdx
+  for (let i = targetStageIdx; i < run.snapshot.stages.length; i += 1) {
+    const stg = run.snapshot.stages[i]
+    delete run.stageStates[stg.id]
+    if (i > targetStageIdx) {
+      stg.jobs.forEach(job => job.tasks.forEach(t => delete run.states[t.id]))
+    }
+  }
+}
+
+export function runTasks(run) {
+  return (run?.snapshot?.stages || []).flatMap(stage =>
+    (stage.jobs || []).flatMap(job => job.tasks || [])
+  )
+}
+
+export function getRunErrors(run) {
+  return runTasks(run).filter(task => run.states[task.id]?.error)
+}
+
+export function taskLog(run, task) {
+  const state = run.states[task.id]
+  if (!state) return ['[WAIT] 等待前置作业或阶段调度...']
+  if (state.status === 'skipped') {
+    return [
+      `[${formatFullTime(state.startedAt)}] 步骤「${task.name}」已跳过`,
+      `[SKIP] 原因：${state.skipReason || '按流程控制条件跳过执行'}`
+    ]
+  }
+  const job = run.snapshot.stages
+    .flatMap(stage => stage.jobs)
+    .find(item => item.tasks.some(step => step.id === task.id))
+  const envName = JOB_ENVIRONMENTS[job?.envType]?.label || '目标主机'
+  const lines = [
+    `[${formatFullTime(state.startedAt)}] ===== 开始执行插件 [${task.atomCode || task.type}] ${task.name} =====`,
+    `[ENV] 运行载体：${envName} | 目标：${job?.environment || run.params?.environment || '默认主机组'}`,
+    `[META] Step ID: ${task.stepId || task.id} | 版本: ${task.version || '1.latest'} | 触发来源: ${TRIGGERS[run.trigger]?.startType || 'MANUAL'}`,
+    `[EXEC] 目标引用 / 参数：${state.resolvedTarget || task.target}`
+  ]
+  if (state.resolvedInput) {
+    lines.push(`[INPUT] 解析上游/变量入参：${state.resolvedInput}`)
+  }
+  if (state.status === 'preparing' && state.waitReason) {
+    lines.push(`[WAIT] ${state.waitReason}...`)
+  }
+  if (run.params?.selections?.length && ['patch-install', 'patch-rollback', 'patch-precheck', 'patch-validate'].includes(task.atomCode)) {
+    lines.push(`[PATCH] 变更范围：${run.params.selections.slice(0, 6).join('、')}${run.params.selections.length > 6 ? ` 等 ${run.params.selections.length} 项` : ''}`)
+  }
+  if (task.atomCode === 'script-upload') {
+    lines.push(`[UPLOAD] 上传脚本文件：${task.params?.fileName || task.target} | 解释器：${task.params?.interpreter || 'bash'}`)
+    if (task.params?.fileContent) {
+      String(task.params.fileContent).split('\n').slice(0, 6).forEach(l => lines.push(`  $ ${interpolatePipelineText(l, run)}`))
+    }
+  }
+  if (task.atomCode === 'cmd-exec' && task.params?.script) {
+    lines.push('[CMD] 执行脚本片段：')
+    task.params.script.split('\n').slice(0, 6).forEach(l => lines.push(`  $ ${interpolatePipelineText(l, run)}`))
+  }
+  if (task.atomCode === 'service-probe') {
+    lines.push(`[PROBE] 模式: ${(task.params?.probeType || 'http').toUpperCase()} | 超时: ${task.params?.timeout || 10}s | 目标: ${state.resolvedTarget || task.target}`)
+  }
+  if (state.attempt > 1) {
+    lines.push(
+      `[RETRY] 失败自动重试${state.status === 'success' ? '成功' : ''}（第 ${state.attempt} 次尝试${state.lastRetryWaitSec ? `，重试前等待 ${state.lastRetryWaitSec}s` : ''}）`
+    )
+  }
+  if (state.producedOutput && state.status === 'success') {
+    lines.push(
+      `[OUTPUT] 产出步骤结果：\${${state.producedOutput.jobKey}.${state.producedOutput.stepId}.${state.producedOutput.key}} = ${state.producedOutput.value}`
+    )
+  }
+  if (state.error) {
+    lines.push(`[ERROR] 错误码：${state.errorCode || 'ERR_EXEC_FAIL'} · ${state.error}`)
+    lines.push('[EXIT] 退出码：1')
+  } else if (state.status === 'success') {
+    if (task.postAction) {
+      lines.push(`[POST] 执行后置清理动作：${task.postAction}`)
+    }
+    lines.push(
+      run.executor?.startsWith('patch-')
+        ? '[OK] 插件执行完成，状态校验通过，退出码 0。'
+        : '[OK] 插件执行完成，退出码 0。'
+    )
+  } else if (state.status === 'canceled') {
+    lines.push('[WARN] 收到终止信号，执行已取消。')
+  } else if (state.status === 'running') {
+    lines.push('[INFO] 正在目标节点实时执行中，等待回传退出码...')
+  }
+  return lines
+}
+
+export function matchesGroup(pipeline, group) {
+  if (!group) return true
+  if (group.kind === 'static') return (group.members || []).includes(pipeline.id)
+  const query = String(group.rule || '').trim().toLowerCase()
+  if (!query) return true
+  return [pipeline.name, pipeline.owner, ...(pipeline.tags || [])].some(value =>
+    String(value || '').toLowerCase().includes(query)
+  )
+}
+
+export { TASK_RUN_CONDITIONS, STAGE_JOB_RUN_CONDITIONS }

@@ -80,6 +80,7 @@
       <el-button
         size="small"
         :disabled="!selectedIds.length"
+        :loading="deletingJobs"
         @click="handleDeleteJobs"
         type="danger"
       >
@@ -132,6 +133,7 @@
             <el-button text type="primary" @click="handleEditJob(row)">
               {{ getAutomationToolTitle(row) }}
             </el-button>
+            <PipelineRefBadge :references="getJobReferences(row.id)" />
           </template>
         </el-table-column>
         <el-table-column prop="description" :label="t('automation.job.description')" min-width="150" show-overflow-tooltip>
@@ -258,6 +260,7 @@ import { computed, onMounted, ref, watch, reactive } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAutomationJobStore, JOB_TYPE_OPTIONS } from '@/modules/automation/stores/useJobStore'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { extractPipelineErrorMessage } from '@/modules/automation/api/pipeline'
 import { Plus, Delete, Refresh, Search, ArrowDown, RefreshRight } from '@element-plus/icons-vue'
 import {
   getAutomationExecutionPresentation,
@@ -271,6 +274,10 @@ import ExecuteHistoryDialog from '../../components/job/JobListView/ExecuteHistor
 import CreateJobDialog from '../../components/job/JobListView/CreateJobDialog.vue'
 import JobApproveDialog from '../../components/job/JobListView/JobApproveDialog.vue'
 import CronJobFormDialog from '../../components/job/components/CronJobFormDialog.vue'
+import PipelineRefBadge from '../../components/shared/PipelineRefBadge.vue'
+import { usePipelineReferences } from '../../composables/usePipelineReferences.js'
+
+const { loadReferences: loadPipelineReferences, getJobReferences } = usePipelineReferences()
 
 const store = useAutomationJobStore()
 const { error, filteredJobs, jobs } = storeToRefs(store)
@@ -385,25 +392,31 @@ function handleSortChange({ prop, order }) {
   sortJobs()
 }
 
-/**删除作业 */
-function handleDeleteJobs() {
-  const jobIds = selectedIds.value
-  ElMessageBox.confirm(t('automation.list.deleteToolsConfirm', { count: jobIds.length }), t('automation.workbench.confirmDelete'), {
-    closeOnClickModal: false,
-    closeOnPressEscape: false,
-    type: 'warning',
-    confirmButtonText: t('common.delete'),
-    cancelButtonText: t('common.cancel')
-  })
-    .then(() => {
-      ElMessage.success(t('automation.workbench.deleted'))
-      jaoApi.deleteJobs(JSON.stringify(jobIds)).then(() => {
-        getAppTableList(currentApp.value.name)
-      })
+const deletingJobs = ref(false)
+
+async function handleDeleteJobs() {
+  const jobIds = [...selectedIds.value]
+  if (deletingJobs.value || !jobIds.length) return
+
+  deletingJobs.value = true
+  try {
+    await ElMessageBox.confirm(t('automation.list.deleteToolsConfirm', { count: jobIds.length }), t('automation.workbench.confirmDelete'), {
+      closeOnClickModal: false,
+      closeOnPressEscape: false,
+      type: 'warning',
+      confirmButtonText: t('common.delete'),
+      cancelButtonText: t('common.cancel')
     })
-    .catch(() => {
-      // 取消删除
-    })
+    await jaoApi.deleteJobs(JSON.stringify(jobIds))
+    ElMessage.success(t('automation.workbench.deleted'))
+    await getAppTableList(currentApp.value.name)
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') {
+      ElMessage.error(extractPipelineErrorMessage(error, t('automation.workbench.deleteFailed')))
+    }
+  } finally {
+    deletingJobs.value = false
+  }
 }
 
 /** 执行作业 */
@@ -870,6 +883,7 @@ function getAppList() {
 
 onMounted(() => {
   getAppList()
+  void loadPipelineReferences()
 })
 </script>
 

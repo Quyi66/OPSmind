@@ -13,7 +13,8 @@ export function getCronTaskType(type) {
       audit: t('automation.types.audit'),
       cac: t('automation.types.audit'),
       cmd: t('automation.types.cmd'),
-      flows: t('automation.types.flows')
+      flows: t('automation.types.flows'),
+      pipeline: '流水线'
     }[type] ||
     type ||
     t('automation.cron.typeMissing')

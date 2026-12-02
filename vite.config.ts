@@ -4,7 +4,7 @@ import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
 import { resolve } from 'path'
 import { createHash } from 'node:crypto'
-import { writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs'
 
 // Element Plus 按需导入插件
 import AutoImport from 'unplugin-auto-import/vite'
@@ -102,6 +102,10 @@ export default defineConfig(({ command, mode }): UserConfig => {
   const shouldGenerateSourceMap = isDevelopment || env.VITE_BUILD_SOURCEMAP === 'true'
   const shouldCompress = isProduction && env.VITE_BUILD_GZIP !== 'false'
   const shouldReportPluginTimings = env.VITE_BUILD_PLUGIN_TIMINGS === 'true'
+  const elementComponentsDir = resolve(import.meta.dirname, 'node_modules/element-plus/es/components')
+  const elementStyleEntries = readdirSync(elementComponentsDir)
+    .filter(name => existsSync(resolve(elementComponentsDir, name, 'style/css.mjs')))
+    .map(name => `element-plus/es/components/${name}/style/css`)
   const backendTarget = normalizeTarget(
     env.VITE_BACKEND_URL || env.VITE_BACKEND_PROXY_URL,
     DEFAULT_BACKEND_TARGET
@@ -213,12 +217,18 @@ export default defineConfig(({ command, mode }): UserConfig => {
 
     base: mode === 'production' ? '/KoreOPS/' : '/KoreOPS/',
 
+    optimizeDeps: {
+      // The component resolver adds these imports during Vue transformation,
+      // after the initial dependency scan. Prepare them before lazy routes load.
+      include: elementStyleEntries
+    },
+
     server: {
       port: parseInt(env.VITE_DEV_PORT) || 5173,
       host: env.VITE_DEV_HOST || '0.0.0.0',
       open: env.VITE_DEV_OPEN === 'true',
       cors: env.VITE_DEV_CORS === 'true',
-      https: loadDevSSL(),
+      // https: loadDevSSL(),
       watch: {
         // Chrome locks its session files; keep runtime caches out of Vite's watcher.
         ignored: [/(^|[\\/])\.cache([\\/]|$)/]

@@ -111,6 +111,13 @@
             <template #title>
               <span v-if="isEnglish" class="menu-label">{{ group.name }}</span>
               <template v-else>{{ group.name }}</template>
+              <span
+                v-if="getGroupBadgeCount(group) > 0"
+                class="menu-badge-pill"
+                style="margin-left: 4px"
+              >
+                {{ getGroupBadgeCount(group) }}
+              </span>
             </template>
           </el-menu-item>
 
@@ -120,6 +127,13 @@
             <template #title>
               <span v-if="isEnglish" class="menu-label">{{ group.name }}</span>
               <template v-else>{{ group.name }}</template>
+              <span
+                v-if="badgeCounts[group.code] > 0"
+                class="menu-badge-pill"
+                style="margin-left: 4px"
+              >
+                {{ badgeCounts[group.code] }}
+              </span>
             </template>
           </el-menu-item>
         </template>
