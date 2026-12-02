@@ -23,7 +23,16 @@ import {
   toApiModel,
   toSkipPaths
 } from './pipelineApiAdapter.js'
-import { makeCheckIn, makeConfig, makeJob, makeStage, makeTask, validateConfig } from './pipelineDemoModel.js'
+import {
+  getTaskValidationIssues,
+  makeCheckIn,
+  makeConfig,
+  makeJob,
+  makeStage,
+  makeTask,
+  normalizeTask,
+  validateConfig
+} from './pipelineDemoModel.js'
 import {
   __resetHostLabelCacheForTest,
   formatJobHostsSummary,
@@ -65,6 +74,37 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     expect(sanitizeApiKey('123阶段!', 'stage', used)).toBe('stage_1')
     expect(sanitizeApiKey('123阶段!', 'stage', used)).toBe('stage_1_2')
     expect(sanitizeApiKey('install-prod_1', 'stage', used)).toBe('install-prod_1')
+  })
+
+  it('keeps legacy scripts as script plugins when importing an unnormalized config', () => {
+    const task = {
+      type: 'script',
+      params: { scriptPath: 'ops/check.sh', args: 'healthcheck' }
+    }
+    const config = { stages: [{ jobs: [{ tasks: [task] }] }] }
+
+    expect(toApiModel(config).stages[0].jobs[0].tasks[0]).toMatchObject({
+      plugin: 'script',
+      inputs: { location: 'ops/check.sh', scriptType: 'adhoc', argline: 'healthcheck' }
+    })
+  })
+
+  it('migrates the body of a legacy command and preserves an explicitly cleared command', () => {
+    const script = 'echo ${env}\necho done'
+    const task = normalizeTask({ atomCode: 'cmd-exec', params: { script } })
+    const config = { stages: [{ jobs: [{ tasks: [task] }] }] }
+
+    expect(task.params.command).toBe(script)
+    expect(getTaskValidationIssues(task)).toEqual([])
+    expect(toApiModel(config).stages[0].jobs[0].tasks[0]).toMatchObject({
+      plugin: 'command',
+      inputs: { command: script, commandType: 'shell' }
+    })
+
+    task.params.command = ''
+    const clearedTask = normalizeTask(task)
+    expect(clearedTask.params.command).toBe('')
+    expect(getTaskValidationIssues(clearedTask)).toContain('未填写临时命令内容')
   })
 
   it('converts UI config to backend model and back with full fidelity', () => {

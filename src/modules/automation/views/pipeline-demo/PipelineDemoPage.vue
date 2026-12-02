@@ -186,6 +186,10 @@
               <i class="fas fa-user-check me-1" aria-hidden="true" />
               我的待审核 ({{ todoReviews.length }})
             </el-button>
+            <el-button size="small" @click="globalLogsDrawerVisible = true">
+              <i class="fas fa-history me-1" aria-hidden="true" />
+              操作记录
+            </el-button>
             <input
               ref="importInputRef"
               type="file"
@@ -558,6 +562,7 @@
         <el-tabs :model-value="activeTab" class="pipeline-main-tabs" @tab-change="navigate(pipeline.id, $event)">
           <el-tab-pane label="执行历史" name="history" />
           <el-tab-pane label="编排流水线" name="editor" />
+          <el-tab-pane label="操作记录" name="logs" />
         </el-tabs>
 
         <section v-if="activeTab === 'history'" class="pipeline-history-section">
@@ -662,6 +667,14 @@
           </div>
         </section>
 
+        <section v-else-if="activeTab === 'logs'" class="pipeline-history-section">
+          <PipelineAuditLogs
+            :pipeline-id="pipeline.id"
+            :opening-target="openingLogTarget"
+            @open-target="openLogTarget"
+          />
+        </section>
+
         <PipelineDemoEditor
           v-else-if="pipeline.versions.length"
           :key="pipeline.id"
@@ -670,8 +683,8 @@
           :mode="activeTab"
           :custom-plugins="mergedCustomPlugins"
           :system-tools="systemTools"
+          :reload-tools="reloadTools"
           :system-schedules="flowSchedules"
-          :system-commands="systemCommands"
           :cac-templates="cacTemplates"
           :gfs-scripts="gfsScripts"
           @save="saveVersion"
@@ -818,6 +831,21 @@
         </el-table-column>
       </el-table>
     </el-drawer>
+
+    <!-- 全局流水线操作记录抽屉（对应 GET /logs） -->
+    <el-drawer
+      v-model="globalLogsDrawerVisible"
+      title="流水线操作记录"
+      size="min(980px, 86vw)"
+      destroy-on-close
+      append-to-body
+    >
+      <PipelineAuditLogs
+        v-if="globalLogsDrawerVisible"
+        :opening-target="openingLogTarget"
+        @open-target="openLogTarget"
+      />
+    </el-drawer>
   </div>
 </template>
 
@@ -830,6 +858,7 @@ import PipelineDemoEditor from './PipelineDemoEditor.vue'
 import PipelineDemoRun from './PipelineDemoRun.vue'
 import PipelineStageProgress from './PipelineStageProgress.vue'
 import PipelineRunPreviewDialog from './PipelineRunPreviewDialog.vue'
+import PipelineAuditLogs from './PipelineAuditLogs.vue'
 import { PIPELINE_SCENES } from './pipelineConstants.js'
 import {
   ACTIVE_STATUSES,
@@ -868,16 +897,19 @@ const remoteStats = remote.remoteStats
 const listError = computed(() => remote.lastError.value || remote.statsError.value)
 const todoReviews = remote.todoReviews
 const todoDrawerVisible = ref(false)
+const globalLogsDrawerVisible = ref(false)
+const openingLogTarget = ref(false)
+let logTargetRequest = 0
 
 const {
   tools: systemTools,
   schedules: systemSchedules,
-  commands: systemCommands,
   cacTemplates,
   gfsScripts,
   details: flowDetails,
   instanceLists,
   loadSources,
+  reloadTools,
   loadFlow
 } = usePipelineDemoSources()
 
@@ -994,7 +1026,45 @@ const run = computed(() => {
   if (remoteHit) return remoteHit
   return data.value.runs.find(item => item.pipelineId === pipeline.value?.id && item.id === runId)
 })
-const activeTab = computed(() => (route.query.view === 'editor' ? 'editor' : 'history'))
+const activeTab = computed(() => {
+  if (route.query.view === 'editor') return 'editor'
+  if (route.query.view === 'logs') return 'logs'
+  return 'history'
+})
+
+watch(
+  [globalLogsDrawerVisible, () => route.fullPath],
+  () => {
+    logTargetRequest += 1
+    openingLogTarget.value = false
+  },
+  { flush: 'sync' }
+)
+
+async function openLogTarget({ pipelineId, buildId }) {
+  if ((!pipelineId && !buildId) || openingLogTarget.value) return
+  const request = ++logTargetRequest
+  const fallback = buildId ? '关联构建已不可用' : '流水线已不可用'
+  openingLogTarget.value = true
+  try {
+    const detail = buildId
+      ? await remote.loadBuildDetail(buildId, { id: pipelineId })
+      : await remote.loadPipelineDetail(pipelineId, { reportListError: false })
+    if (request !== logTargetRequest) return
+
+    const targetPipelineId = buildId ? detail?.pipelineId : detail?.id
+    if (detail?.id !== String(buildId || pipelineId) || !targetPipelineId) {
+      throw new Error(fallback)
+    }
+    if (buildId) remote.activeBuildDetail.value = detail
+    globalLogsDrawerVisible.value = false
+    navigate(targetPipelineId, 'history', buildId ? detail.id : undefined)
+  } catch (err) {
+    if (request === logTargetRequest) ElMessage.error(extractPipelineErrorMessage(err, fallback))
+  } finally {
+    if (request === logTargetRequest) openingLogTarget.value = false
+  }
+}
 const flowHistory = computed(() => instanceLists.get(pipeline.value?.flowId))
 const flowSchedules = computed(() =>
   systemSchedules.value.filter(schedule => schedule.ids.includes(pipeline.value?.flowId))
@@ -1123,6 +1193,8 @@ watch(
       void remote.loadComponents()
     }
     if (!pid) return
+    const loadedBuild = remote.activeBuildDetail.value
+    if (loadedBuild?.pipelineId === pid && loadedBuild.id === route.query.run) return
     const current = findPipeline(pid)
     if (!current || current.isRemote) {
       if (!current?.versions?.length || tab === 'editor') {
@@ -1163,6 +1235,7 @@ onMounted(() => {
   }, 1000)
 })
 onUnmounted(() => {
+  logTargetRequest += 1
   window.clearInterval(ticker)
   remote.stopBuildPolling()
 })

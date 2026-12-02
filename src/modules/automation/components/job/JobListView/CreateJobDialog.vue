@@ -1158,6 +1158,7 @@ async function save() {
       configJson: toConfigJson()
     }
 
+    let createdJob = null
     if (isEditMode.value) {
       // 编辑模式：更新作业
       payload.id = props.jobId
@@ -1165,10 +1166,18 @@ async function save() {
       ElMessage.success(t('automation.job.saved'))
     } else {
       // 新建模式
-      await jaoApi.createJob(payload)
+      const res = await jaoApi.createJob(payload)
+      const data = res?.data?.data ?? res?.data ?? res
+      createdJob = {
+        id: data?.id ?? data?.jobId ?? (typeof data === 'string' ? data : ''),
+        title: payload.title,
+        needApprove: Boolean(payload.needApprove),
+        needReview: Boolean(payload.needReview),
+        raw: data
+      }
       ElMessage.success(t('automation.job.created'))
     }
-    emit('success')
+    emit('success', createdJob)
     handleClose()
   } catch (error) {
     ElMessage.error(error?.message || (isEditMode.value ? t('automation.job.saveFailed') : t('automation.job.createFailed')))

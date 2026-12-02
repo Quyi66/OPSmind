@@ -150,7 +150,13 @@
                   <strong class="bk-stage-title" :title="stage.name">
                     {{ stage.name || `stage-${sIndex + 2}` }}
                   </strong>
-                  <el-tag v-if="previewDecision(stage)" size="small" effect="plain" :type="previewDecision(stage).tone">
+                  <el-tag
+                    v-if="previewDecision(stage)"
+                    size="small"
+                    effect="plain"
+                    :type="previewDecision(stage).tone"
+                    :title="previewReason(stage)"
+                  >
                     {{ previewDecision(stage).label }}
                   </el-tag>
                   <span v-if="stage.fastKill" class="bk-stage-mini-badge" title="Fast-Kill 已开启">
@@ -321,7 +327,13 @@
                     <span class="bk-job-name" :title="job.name">{{ job.name || '未命名作业' }}</span>
 
                     <span class="bk-job-badges">
-                      <el-tag v-if="previewDecision(stage, job)" size="small" effect="plain" :type="previewDecision(stage, job).tone">
+                      <el-tag
+                        v-if="previewDecision(stage, job)"
+                        size="small"
+                        effect="plain"
+                        :type="previewDecision(stage, job).tone"
+                        :title="previewReason(stage, job)"
+                      >
                         {{ previewDecision(stage, job).label }}
                       </el-tag>
                       <el-checkbox
@@ -494,7 +506,13 @@
                           </span>
 
                           <span v-else-if="mode === 'preview'" class="bk-task-check" @click.stop>
-                            <el-tag v-if="previewDecision(stage, job, task)" size="small" effect="plain" :type="previewDecision(stage, job, task).tone">
+                            <el-tag
+                              v-if="previewDecision(stage, job, task)"
+                              size="small"
+                              effect="plain"
+                              :type="previewDecision(stage, job, task).tone"
+                              :title="previewReason(stage, job, task)"
+                            >
                               {{ previewDecision(stage, job, task).label }}
                             </el-tag>
                             <el-checkbox
@@ -662,6 +680,7 @@ const props = defineProps({
   focusedTaskId: { type: String, default: '' },
   skippedTaskPaths: { type: Array, default: () => [] },
   previewDecisions: { type: Object, default: () => ({}) },
+  previewReasons: { type: Object, default: () => ({}) },
   previewLocked: { type: Boolean, default: false },
   distinctFinalStage: { type: Boolean, default: true },
   reviewableStageId: { type: String, default: '' },
@@ -1405,6 +1424,10 @@ function togglePost(jobId) {
 
 function previewDecision(...nodes) {
   return props.mode === 'preview' ? PREVIEW_DECISIONS[props.previewDecisions[pipelineNodePath(...nodes)]] : null
+}
+
+function previewReason(...nodes) {
+  return props.mode === 'preview' ? (props.previewReasons[pipelineNodePath(...nodes)] || '') : ''
 }
 
 function isStepSkipped(stage, job, task) {

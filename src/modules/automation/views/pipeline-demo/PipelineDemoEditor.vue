@@ -194,7 +194,7 @@
           :job="selectedJob"
           :task="selectedTask"
           :system-tools="systemTools"
-          :system-commands="systemCommands"
+          :reload-tools="reloadTools"
           :cac-templates="cacTemplates"
           :gfs-scripts="gfsScripts"
           @reselect-atom="openAtomMarketForReselect"
@@ -217,8 +217,10 @@
       <div class="bk-vars-dialog">
         <div class="bk-vars-dialog__top">
           <span>
-            在任意节点的参数或脚本中通过 <code v-pre>${key}</code> 引用；<code>file</code> 类型变量支持
-            <code v-pre>${key}</code>（下载地址）与 <code v-pre>${key.name}</code>（文件名）
+            节点参数和临时命令正文使用 <code v-pre>${key}</code>，Ansible 剧本使用 <code v-pre>{{ key }}</code>。
+            仓库普通脚本（adhoc）正文使用 <code v-pre>${key}</code> 时，需要 Executor 支持正文变量替换。
+            <code>file</code> 类型变量使用 <code v-pre>${key}</code> 获取下载地址，使用 <code v-pre>${key.name}</code> 获取文件名。
+            请勿在脚本中输出保密变量。
           </span>
           <el-button size="small" type="primary" plain @click="addVariable">
             <i class="fas fa-plus" style="margin-right: 4px" aria-hidden="true" />
@@ -352,8 +354,8 @@ const props = defineProps({
   fullscreen: { type: Boolean, default: false },
   customPlugins: { type: Array, default: () => [] },
   systemTools: { type: Array, default: () => [] },
+  reloadTools: { type: Function, default: null },
   systemSchedules: { type: Array, default: () => [] },
-  systemCommands: { type: Array, default: () => [] },
   cacTemplates: { type: Array, default: () => [] },
   gfsScripts: { type: Array, default: () => [] }
 })

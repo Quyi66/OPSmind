@@ -1,11 +1,12 @@
 /**
  * 流水线前后端数据模型双向适配器
- * 对应接口文档：docs/流水线-前端接口文档(1).md
+ * 对应接口文档：docs/流水线-前端接口文档(3).md
  * 负责在后端 model / state / pipeline / build / component 结构与前端画布/执行视图结构之间无损转换
  */
 import {
   clone,
   getStageReviewerNames,
+  inferAtomCode,
   makeCheckIn,
   makeConfig,
   makeId,
@@ -156,13 +157,22 @@ function toApiWhenExpression(conditions = [], explicitWhen = '') {
 function mapUiTaskToApi(task, usedTaskKeys) {
   const key = pipelineApiKey(task, 'task', usedTaskKeys)
   const fc = task.flowControl || {}
-  const atomCode = task.atomCode || 'cmd-exec'
+  const atomCode = task.atomCode || inferAtomCode(task)
   let plugin = 'script'
   let inputs = {}
 
   if (atomCode === 'wait-window') {
     plugin = 'wait'
     inputs = {}
+  } else if (atomCode === 'cmd-exec') {
+    plugin = 'command'
+    const rawCmd = String(task.params?.command ?? task.params?.script ?? '')
+    const rawType = String(task.params?.commandType || 'shell').trim().toLowerCase()
+    const commandType = ['shell', 'powershell', 'cmd', 'python'].includes(rawType) ? rawType : 'shell'
+    inputs = {
+      command: rawCmd,
+      commandType
+    }
   } else if (atomCode === 'jao-job') {
     plugin = 'job'
     const jobId = String(task.params?.toolId || task.toolId || task.target || '').trim()
@@ -358,6 +368,15 @@ export function fromApiTask(apiTask = {}, idx = 0, jobPath = '') {
     atomCode = 'wait-window'
     target = `等待 ${Number(apiTask.delaySeconds || 0)} 秒`
     params.delaySeconds = Number(apiTask.delaySeconds || 0)
+  } else if (plugin === 'command') {
+    atomCode = 'cmd-exec'
+    const cmdText = String(inputs.command ?? '')
+    const rawType = String(inputs.commandType || 'shell').trim().toLowerCase()
+    const commandType = ['shell', 'powershell', 'cmd', 'python'].includes(rawType) ? rawType : 'shell'
+    const firstLine = cmdText.split(/\r?\n/).find(line => line.trim())?.trim() || ''
+    target = firstLine.slice(0, 80)
+    params.command = cmdText
+    params.commandType = commandType
   } else if (plugin === 'job') {
     atomCode = 'jao-job'
     target = String(inputs.jobId || '')

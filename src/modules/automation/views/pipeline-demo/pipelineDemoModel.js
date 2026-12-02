@@ -199,6 +199,10 @@ export function normalizeTask(raw = {}) {
     defaultParams.toolId = raw.toolId
     defaultParams.toolName = raw.target || ''
   }
+  const params = { ...defaultParams, ...raw.params }
+  if (atomCode === 'cmd-exec') {
+    params.command = raw.params?.command ?? raw.params?.script ?? defaultParams.command
+  }
   const rawIdStr = String(raw.id || '')
   const fallbackStepId = rawIdStr.endsWith('-restart')
     ? 'step_reboot'
@@ -215,7 +219,7 @@ export function normalizeTask(raw = {}) {
     namespace: raw.namespace || '',
     name: raw.name || atom.name,
     target: raw.target || atom.defaultTarget,
-    params: { ...defaultParams, ...(raw.params || {}) },
+    params,
     postAction: raw.postAction ?? '',
     flowControl: {
       enabled: raw.flowControl?.enabled !== false,
@@ -239,7 +243,7 @@ export const PLACEHOLDER_JOB_ENVIRONMENTS = new Set([
   '无编译环境'
 ])
 
-export const BACKEND_SUPPORTED_ATOMS = new Set(['jao-job', 'gfs-script', 'wait-window'])
+export const BACKEND_SUPPORTED_ATOMS = new Set(['jao-job', 'gfs-script', 'cmd-exec', 'wait-window'])
 
 export function makeJob(
   name = '执行作业',
@@ -546,6 +550,9 @@ export function jobRequiresHosts(job) {
   if (enabledTasks.some(t => t.atomCode === 'gfs-script')) {
     return { required: true, reason: '包含 GFS 脚本步骤，需选择目标主机' }
   }
+  if (enabledTasks.some(t => t.atomCode === 'cmd-exec')) {
+    return { required: true, reason: '包含临时命令步骤，需选择目标主机' }
+  }
   if (enabledTasks.some(t => t.atomCode === 'jao-job' && String(t.params?.hostsParam || '').trim())) {
     return { required: true, reason: '包含需透传主机的 JAO 作业，需选择目标主机' }
   }
@@ -568,13 +575,16 @@ export function getTaskValidationIssues(task) {
   } else if (atomCode === 'gfs-script') {
     const location = String(task.params?.scriptPath || task.params?.location || task.target || '').trim()
     if (!location) issues.push('未选择 GFS 脚本路径')
+  } else if (atomCode === 'cmd-exec') {
+    const command = String(task.params?.command ?? task.params?.script ?? '').trim()
+    if (!command) issues.push('未填写临时命令内容')
   } else if (atomCode === 'wait-window') {
     const delay = Number(task.flowControl?.waitBeforeSec ?? task.params?.delaySeconds ?? 0)
     if (!Number.isFinite(delay) || delay < 0 || delay > 86400) {
       issues.push('等待时长须为 0~86400 秒')
     }
   } else if (!BACKEND_SUPPORTED_ATOMS.has(atomCode)) {
-    issues.push('非后端受支持插件，请重选为 JAO 作业 / GFS 脚本 / 纯等待')
+    issues.push('非后端受支持插件，请重选为 JAO 作业 / GFS 脚本 / 临时命令 / 纯等待')
   }
   if (task.flowControl?.retryOnFail) {
     const cnt = Number(task.flowControl.retryCount)

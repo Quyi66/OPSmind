@@ -411,18 +411,17 @@ export const ATOM_CATALOG = [
   {
     atomCode: 'cmd-exec',
     category: 'automation',
-    name: 'Shell / 批量命令',
+    name: '临时命令',
     legacyType: 'command',
-    version: '2.latest',
-    versions: ['2.latest', '2.0.0', '1.latest'],
+    version: '1.latest',
+    versions: ['1.latest'],
     icon: 'fa-terminal',
     color: '#475569',
-    summary: '执行已审批命令或内联 Shell，支持 ::set-variable / ::set-output / ::set-remark 命令字',
-    defaultTarget: 'systemctl status nginx',
+    summary: '同控制台「执行命令」，在目标主机直接执行临时命令，支持 shell / powershell / cmd / python 与 ::set-output',
+    defaultTarget: '',
     defaultParams: {
-      commandMode: 'inline',
-      commandId: '',
-      script: '#!/bin/bash\necho "主机状态巡检开始"\n::set-variable name=check_status::ok\n::set-output name=host_ready::true'
+      commandType: 'shell',
+      command: ''
     }
   },
   {
@@ -582,8 +581,15 @@ export const ATOM_CATALOG = [
 
 export const ATOM_MAP = Object.fromEntries(ATOM_CATALOG.map(atom => [atom.atomCode, atom]))
 
-// 对齐后端接口文档：内置插件仅包含 job / script / wait 三类
-const MARKET_VISIBLE_ATOM_CODES = ['jao-job', 'gfs-script', 'wait-window']
+// 对齐后端接口文档：内置插件包含 job / script / command / wait 四类
+const MARKET_VISIBLE_ATOM_CODES = ['jao-job', 'gfs-script', 'cmd-exec', 'wait-window']
+
+export const COMMAND_TYPES = [
+  { value: 'shell', label: 'shell' },
+  { value: 'powershell', label: 'powershell' },
+  { value: 'cmd', label: 'cmd' },
+  { value: 'python', label: 'python' }
+]
 
 export const MARKET_ATOM_CATALOG = ATOM_CATALOG.filter(atom =>
   MARKET_VISIBLE_ATOM_CODES.includes(atom.atomCode)

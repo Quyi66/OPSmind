@@ -3,9 +3,15 @@ import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { defineComponent, h, KeepAlive, ref } from 'vue'
 import { ElInput, ElMessage, ElPagination, ElTable, ElTableColumn } from 'element-plus'
 import Page from '@/modules/automation/views/script/ScriptFileListPage.vue'
+import { fetchPipelineReferences } from '@/modules/automation/api/pipeline'
+import PipelineRefBadge from '@/modules/automation/components/shared/PipelineRefBadge.vue'
 
 const api = vi.hoisted(() => ({ listFiles: vi.fn(), loadCurrentRepo: vi.fn() }))
 vi.mock('@/modules/automation/api/gfs', () => api)
+vi.mock('@/modules/automation/api/pipeline', async importOriginal => ({
+  ...(await importOriginal()),
+  fetchPipelineReferences: vi.fn()
+}))
 vi.mock('@/modules/automation/components/script/dialogs', () =>
   Object.fromEntries(
     [
@@ -63,6 +69,7 @@ async function open(props = {}, realTable = false, cached = false) {
         'el-dropdown': true,
         'el-dropdown-menu': true,
         'el-dropdown-item': true,
+        PipelineRefBadge: true,
         'el-button': { template: '<button><slot /></button>' },
         'el-alert': { props: ['title'], template: '<div role="alert">{{ title }}<slot /></div>' }
       },
@@ -74,6 +81,7 @@ async function open(props = {}, realTable = false, cached = false) {
 beforeEach(() => {
   api.listFiles.mockReset().mockResolvedValue([file('initial.sh')])
   api.loadCurrentRepo.mockReset().mockResolvedValue({ id: 'resolved-repo' })
+  fetchPipelineReferences.mockReset().mockResolvedValue({ data: [] })
   vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
   vi.spyOn(ElMessage, 'success').mockImplementation(() => {})
   vi.stubGlobal(
@@ -92,6 +100,16 @@ afterEach(() => {
 })
 
 describe('脚本库目录读取与刷新反馈', () => {
+  it('按脚本完整路径显示流水线引用', async () => {
+    const reference = { plugin: 'script', ref: 'initial.sh', pipelineId: 'pipeline-a' }
+    fetchPipelineReferences.mockResolvedValue({
+      data: [reference, { ...reference, ref: 'other/initial.sh', pipelineId: 'pipeline-b' }]
+    })
+    await open({}, true)
+    expect(fetchPipelineReferences).toHaveBeenCalledExactlyOnceWith({})
+    expect(wrapper.findComponent(PipelineRefBadge).props('references')).toEqual([reference])
+  })
+
   it.each(['resolve', 'reject'])('切目录后旧%s不会覆盖当前目录或结束新加载', async method => {
     const old = deferred(),
       latest = deferred()

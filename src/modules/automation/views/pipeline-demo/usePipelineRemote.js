@@ -165,7 +165,7 @@ export function usePipelineRemote() {
     }
   }
 
-  async function loadPipelineDetail(id) {
+  async function loadPipelineDetail(id, { reportListError = true } = {}) {
     if (!id) return null
     loadingDetail.value = true
     try {
@@ -183,7 +183,7 @@ export function usePipelineRemote() {
       remoteAvailable.value = true
       return hydrated
     } catch (err) {
-      lastError.value = extractPipelineErrorMessage(err, '获取流水线详情失败')
+      if (reportListError) lastError.value = extractPipelineErrorMessage(err, '获取流水线详情失败')
       throw err
     } finally {
       loadingDetail.value = false

@@ -5,6 +5,7 @@ import { ElMessage, ElTable, ElTableColumn, ElCheckbox } from 'element-plus'
 import { setLocale } from '@/core/i18n'
 import CreateJobDialog from '@/modules/automation/components/job/JobListView/CreateJobDialog.vue'
 import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
+import AddScriptDialog from '@/modules/automation/components/script/dialogs/AddScriptDialog.vue'
 import * as jao from '@/modules/automation/api/jao'
 import * as gfs from '@/modules/automation/api/gfs'
 
@@ -449,6 +450,49 @@ describe('late file queries cannot replace the current draft state', () => {
     expect(state.fileList.map(file => file.path)).toEqual(['', 'next/b.sh'])
     expect(state.tableRef.getSelectionRows()).toEqual([])
     expect(gfs.listFiles).toHaveBeenLastCalledWith(null, 'next', 'git', { includeStage: true })
+  })
+
+  it('selects a created script by full path using the latest successful refresh', async () => {
+    const { wrapper, state } = await mountFiles({
+      allowCreateScript: true,
+      initDir: 'scripts',
+      multipleSelect: false
+    })
+    state.openAddScriptDialog()
+    await nextTick()
+    const original = deferred()
+    const latest = deferred()
+    gfs.listFiles.mockReturnValueOnce(original.promise).mockReturnValueOnce(latest.promise)
+    wrapper.findComponent(AddScriptDialog).vm.$emit('success', { name: 'run.sh', path: '/scripts/run.sh' })
+    state.refresh()
+    latest.resolve([row('other/run.sh'), row('scripts/run.sh')])
+    await flushPromises()
+    original.resolve([row('other/run.sh')])
+    await flushPromises()
+    expect(state.selectedFile).toBe('scripts/run.sh')
+  })
+
+  it.each(['directory change', 'close and reopen'])('ignores a script creation after %s', async change => {
+    const { wrapper, state } = await mountFiles({
+      allowCreateScript: true,
+      initDir: 'scripts',
+      multipleSelect: false
+    })
+    state.openAddScriptDialog()
+    const completeCreation = state.scriptCreation.onSuccess
+    gfs.listFiles.mockResolvedValue([row('other/run.sh')])
+    if (change === 'directory change') {
+      state.navigateTo('other')
+    } else {
+      await wrapper.setProps({ modelValue: false })
+      await wrapper.setProps({ modelValue: true })
+    }
+    await flushPromises()
+    const requestCount = gfs.listFiles.mock.calls.length
+    completeCreation({ name: 'run.sh', path: 'scripts/run.sh' })
+    await flushPromises()
+    expect(state.selectedFile).toBe('')
+    expect(gfs.listFiles).toHaveBeenCalledTimes(requestCount)
   })
 
   it('does not restore a queued table selection after cancel', async () => {

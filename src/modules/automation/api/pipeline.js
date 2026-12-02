@@ -383,6 +383,27 @@ export function savePipelinePermissionTable(module, payload) {
   return useApi().post(`/api/team/permission/table/permission/${encodeURIComponent(module)}`, payload)
 }
 
+/**
+ * 获取单条流水线操作留痕（含回收站中的）
+ * @param {string} id
+ * @param {{ page?: number, size?: number }} params
+ */
+export function fetchPipelineLogs(id, params = {}) {
+  return useApi().get(`${PIPELINE_BASE}/pipelines/${encodeURIComponent(id)}/logs`, {
+    params: cleanQueryParams(params)
+  })
+}
+
+/**
+ * 获取全部流水线操作留痕
+ * @param {{ pipelineId?: string, action?: string, operator?: string, keyword?: string, page?: number, size?: number }} params
+ */
+export function fetchAllPipelineLogs(params = {}) {
+  return useApi().get(`${PIPELINE_BASE}/logs`, {
+    params: cleanQueryParams(params)
+  })
+}
+
 // ==================== 4. 复用的现有 Workflow 接口 ====================
 
 /** 获取 Task 关联作业的主机执行结果 */

@@ -5,6 +5,10 @@ import Page from '@/modules/automation/views/script/ScriptFileListPage.vue'
 
 const api = vi.hoisted(() => ({ listFiles: vi.fn(), moveFiles: vi.fn() }))
 vi.mock('@/modules/automation/api/gfs', () => api)
+vi.mock('@/modules/automation/api/pipeline', async importOriginal => ({
+  ...(await importOriginal()),
+  fetchPipelineReferences: vi.fn(async () => ({ data: [] }))
+}))
 vi.mock('@/modules/automation/components/script/dialogs', () =>
   Object.fromEntries(
     [

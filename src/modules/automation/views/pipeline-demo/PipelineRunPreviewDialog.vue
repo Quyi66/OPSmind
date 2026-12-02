@@ -140,6 +140,7 @@
         <PipelineCanvas
           :config="config"
           :preview-decisions="previewDecisions"
+          :preview-reasons="previewReasons"
           :preview-locked="interactionLocked"
           mode="preview"
           :show-trigger-stage="false"
@@ -220,6 +221,7 @@ const interactionLocked = computed(() => confirming.value || props.launching)
 const previewPending = ref(false)
 const previewError = ref('')
 const previewDecisions = ref({})
+const previewReasons = ref({})
 let previewDebounceTimer = null
 let previewRequestId = 0
 let completedPreviewRequestId = -1
@@ -233,6 +235,7 @@ const remotePreviewSummary = computed(() => {
 
 function mapPreviewDecisions(body) {
   const decisions = Object.create(null)
+  const reasons = Object.create(null)
   const walk = (items, parentPath = '') => {
     if (!Array.isArray(items)) return
     for (const item of items) {
@@ -241,12 +244,13 @@ function mapPreviewDecisions(body) {
       if (!path) continue
       const action = String(item.action || '').toUpperCase()
       if (action === 'RUN' || action === 'CONDITIONAL' || action === 'SKIP') decisions[path] = action
+      if (item.reason) reasons[path] = String(item.reason)
       walk(item.jobs, path)
       walk(item.tasks, path)
     }
   }
   walk(body?.stages ?? body)
-  return decisions
+  return { decisions, reasons }
 }
 
 function missingRequiredParameter() {
@@ -272,7 +276,9 @@ function refreshRemotePreview(requestId) {
     skip: toSkipPaths(config.value, skippedTaskPaths.value)
   }).then(res => {
     if (requestId !== previewRequestId) return false
-    previewDecisions.value = mapPreviewDecisions(unwrapPipelineData(res))
+    const mapped = mapPreviewDecisions(unwrapPipelineData(res))
+    previewDecisions.value = mapped.decisions
+    previewReasons.value = mapped.reasons
     completedPreviewRequestId = requestId
     return true
   }).catch(err => {
@@ -297,6 +303,7 @@ function invalidateRemotePreview() {
   previewPending.value = false
   previewError.value = ''
   previewDecisions.value = {}
+  previewReasons.value = {}
 }
 
 function scheduleRemotePreview() {

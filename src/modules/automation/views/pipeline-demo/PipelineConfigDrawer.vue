@@ -239,21 +239,41 @@
                 <!-- 插件专属输入参数表单 -->
                 <template v-if="task.atomCode === 'jao-job'">
                   <el-form-item label="关联系统 JAO 运维工具" required>
-                    <el-select
-                      v-model="task.params.toolId"
-                      filterable
-                      allow-create
-                      placeholder="选择已有运维工具或输入工具 ID"
-                      style="width: 100%"
-                      @change="onSelectJaoTool"
-                    >
-                      <el-option
-                        v-for="tool in systemTools"
-                        :key="tool.id"
-                        :label="tool.name"
-                        :value="tool.id"
-                      />
-                    </el-select>
+                    <div class="bk-tool-select-row">
+                      <el-select
+                        :model-value="task.params.toolId"
+                        filterable
+                        allow-create
+                        placeholder="选择已有运维工具或输入工具 ID"
+                        style="flex: 1; min-width: 0"
+                        @change="onSelectJaoTool"
+                      >
+                        <el-option
+                          v-for="tool in systemTools"
+                          :key="tool.id"
+                          :label="tool.name"
+                          :value="tool.id"
+                        />
+                      </el-select>
+                      <el-button
+                        type="primary"
+                        plain
+                        class="bk-tool-create-btn"
+                        @click="openCreateJob"
+                      >
+                        <i class="fas fa-plus" style="margin-right: 4px" aria-hidden="true" />
+                        新建
+                      </el-button>
+                    </div>
+                    <el-alert
+                      v-if="createdJaoJobHint"
+                      :title="createdJaoJobHint"
+                      type="warning"
+                      show-icon
+                      closable
+                      style="margin-top: 6px; width: 100%"
+                      @close="createdJaoJobHint = ''"
+                    />
                   </el-form-item>
                   <el-form-item label="主机参数名（可选）">
                     <el-select
@@ -338,6 +358,10 @@
                       <el-input v-model="task.params.argline" placeholder="支持 ${key} 与 ${jobKey.taskKey.KEY}" />
                     </el-form-item>
                   </div>
+                  <p v-if="task.params.scriptType === 'adhoc'" class="bk-script-variable-hint">
+                    支持正文变量替换的 Executor 会在本次运行的脚本副本中替换 <code v-pre>${key}</code>。
+                    旧版 Executor 会直接执行原始脚本正文。
+                  </p>
                 </template>
 
                 <template v-else-if="task.atomCode === 'wait-window'">
@@ -347,28 +371,43 @@
                 </template>
 
                 <template v-else-if="task.atomCode === 'cmd-exec'">
-                  <el-form-item label="选用系统已审批命令（可选）">
+                  <el-form-item label="命令语法" required>
                     <el-select
-                      v-model="task.params.commandId"
-                      clearable
-                      filterable
-                      placeholder="从 CMD 中心选择已审批命令或直接编写脚本"
+                      v-model="cmdTypeValue"
                       style="width: 100%"
-                      @change="onSelectApprovedCommand"
+                      placeholder="请选择命令语法"
                     >
                       <el-option
-                        v-for="cmd in systemCommands"
-                        :key="cmd.id"
-                        :label="cmd.name"
-                        :value="cmd.id"
+                        v-for="item in COMMAND_TYPES"
+                        :key="item.value"
+                        :label="item.label"
+                        :value="item.value"
                       />
                     </el-select>
                   </el-form-item>
-                  <el-form-item label="命令摘要 / 目标" required>
-                    <el-input v-model.trim="task.target" />
-                  </el-form-item>
-                  <el-form-item label="Shell 脚本">
-                    <el-input v-model="task.params.script" type="textarea" :rows="4" />
+                  <el-form-item label="命令内容" required>
+                    <div class="bk-cmd-editor">
+                      <div class="bk-cmd-editor__lines" aria-hidden="true">
+                        <span v-for="n in cmdLineCount" :key="n">{{ n }}</span>
+                      </div>
+                      <textarea
+                        v-model="cmdContentValue"
+                        class="bk-cmd-editor__textarea"
+                        spellcheck="false"
+                        placeholder="请输入要执行的临时命令，支持 ${key} 变量与 ::set-output name=KEY::VALUE"
+                      />
+                    </div>
+                    <div class="bk-cmd-editor__hint">
+                      <span>共 {{ cmdLineCount }} 行 · 正文支持 <code v-pre>${key}</code> 引用变量，未定义的 <code v-pre>${xxx}</code> 原样保留</span>
+                    </div>
+                    <div
+                      v-if="currentJobHostsEmpty"
+                      class="bk-required-alert"
+                      style="margin-top: 6px; width: 100%"
+                    >
+                      <i class="fas fa-exclamation-triangle" aria-hidden="true" />
+                      <span>临时命令需要在目标主机上执行，外层作业尚未选择目标主机，请点击外层作业卡片选择目标主机。</span>
+                    </div>
                   </el-form-item>
                 </template>
 
@@ -680,20 +719,28 @@
       :multiple-select="false"
       :init-dir="gfsSelectorInitDir"
       :pre-selected="gfsSelectorPreSelected"
+      show-pipeline-refs
+      allow-create-script
       @confirm="handleGfsFileSelected"
+    />
+    <CreateJobDialog
+      v-if="createJobVisible"
+      v-model="createJobVisible"
+      job-type="script"
+      @success="handleJaoJobCreated"
     />
   </Teleport>
 </template>
 
 <script setup>
 /* eslint-disable vue/no-mutating-props */
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { ElDrawer } from 'element-plus'
 import { getJobDetail } from '@/modules/automation/api/jao'
 import { unwrapPipelineData } from '@/modules/automation/api/pipeline'
 import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
 import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
-import { ATOM_MAP } from './pipelineConstants.js'
+import { ATOM_MAP, COMMAND_TYPES } from './pipelineConstants.js'
 import { pipelineApiKey } from './pipelineApiAdapter.js'
 import {
   computeRetryWaitSec,
@@ -710,6 +757,10 @@ import {
   registerHostEntries
 } from './usePipelineHostLabels.js'
 
+const CreateJobDialog = defineAsyncComponent(() =>
+  import('@/modules/automation/components/job/JobListView/CreateJobDialog.vue').then(module => module.default)
+)
+
 const props = defineProps({
   visible: { type: Boolean, default: false },
   inline: { type: Boolean, default: false },
@@ -720,7 +771,7 @@ const props = defineProps({
   job: { type: Object, default: null },
   task: { type: Object, default: null },
   systemTools: { type: Array, default: () => [] },
-  systemCommands: { type: Array, default: () => [] },
+  reloadTools: { type: Function, default: null },
   cacTemplates: { type: Array, default: () => [] },
   gfsScripts: { type: Array, default: () => [] },
   hostOptions: { type: Array, default: () => [] }
@@ -856,6 +907,10 @@ const taskOutputReference = computed(() =>
 const jaoJobParamsCache = new Map()
 const loadingJaoJobParams = ref(false)
 const selectedJaoJobParams = ref([])
+const activeJaoTask = computed(() =>
+  props.visible && props.selectionType === 'task' && props.task?.atomCode === 'jao-job' ? props.task : null
+)
+const activeJaoToolId = computed(() => String(activeJaoTask.value?.params?.toolId ?? '').trim())
 
 const nonHostJaoParams = computed(() => {
   const hostParamName = String(props.task?.params?.hostsParam || '').trim()
@@ -864,106 +919,158 @@ const nonHostJaoParams = computed(() => {
   )
 })
 
-function ensureTaskJobParamsObject() {
-  if (!props.task) return
-  if (!props.task.params) props.task.params = {}
-  if (!props.task.params.jobParams || typeof props.task.params.jobParams !== 'object' || Array.isArray(props.task.params.jobParams)) {
-    props.task.params.jobParams = {}
+function fetchJaoJobParams(id) {
+  if (!jaoJobParamsCache.has(id)) {
+    jaoJobParamsCache.set(id, getJobDetail(id).then(res => {
+      const params = unwrapPipelineData(res)?.params
+      return Array.isArray(params) ? params.filter(p => p?.name) : []
+    }).catch(() => {
+      jaoJobParamsCache.delete(id)
+      return []
+    }))
   }
+  return jaoJobParamsCache.get(id)
 }
 
-async function loadJaoJobParams(jobId, { autoApplyDefaults = false } = {}) {
-  const id = String(jobId || '').trim()
-  if (!id) {
-    selectedJaoJobParams.value = []
-    return
-  }
-  ensureTaskJobParamsObject()
-  let params = jaoJobParamsCache.get(id)
-  if (!params) {
-    loadingJaoJobParams.value = true
-    try {
-      const res = await getJobDetail(id)
-      const detail = unwrapPipelineData(res) || {}
-      params = Array.isArray(detail.params)
-        ? detail.params.filter(p => p && p.name)
-        : []
-      jaoJobParamsCache.set(id, params)
-    } catch {
-      params = []
-    } finally {
-      loadingJaoJobParams.value = false
+function fillJaoJobParamDefaults(taskParams, params) {
+  const { hostsParam, jobParams } = taskParams
+  for (const p of params) {
+    if (p.type !== 'host' && p.name !== hostsParam && !(p.name in jobParams)) {
+      jobParams[p.name] = String(p.defaultValue ?? '')
     }
-  }
-  selectedJaoJobParams.value = params
-
-  if (props.task && autoApplyDefaults) {
-    const hostParam = params.find(p => p.type === 'host') || params.find(p => p.name === 'hosts')
-    props.task.params.hostsParam = hostParam ? hostParam.name : ''
-    const nextJobParams = {}
-    params.forEach(p => {
-      if (p.type !== 'host' && p.name !== props.task.params.hostsParam) {
-        nextJobParams[p.name] = p.defaultValue !== undefined && p.defaultValue !== null ? String(p.defaultValue) : ''
-      }
-    })
-    props.task.params.jobParams = nextJobParams
-    props.task.params.args = ''
-  } else if (props.task) {
-    params.forEach(p => {
-      if (p.type !== 'host' && p.name !== props.task.params.hostsParam && !(p.name in props.task.params.jobParams)) {
-        props.task.params.jobParams[p.name] = p.defaultValue !== undefined && p.defaultValue !== null ? String(p.defaultValue) : ''
-      }
-    })
   }
 }
 
 watch(
-  () => [props.visible, props.selectionType, props.task?.atomCode, props.task?.params?.toolId],
-  ([visible, type, atomCode, toolId]) => {
-    if (visible && type === 'task' && atomCode === 'jao-job' && toolId) {
-      void loadJaoJobParams(toolId, { autoApplyDefaults: false })
-    } else if (type !== 'task' || atomCode !== 'jao-job' || !toolId) {
-      selectedJaoJobParams.value = []
+  [activeJaoTask, activeJaoToolId],
+  async ([task, toolId], _, onCleanup) => {
+    selectedJaoJobParams.value = []
+    loadingJaoJobParams.value = Boolean(task && toolId)
+    if (!task || !toolId) return
+
+    let obsolete = false
+    onCleanup(() => { obsolete = true })
+    const taskParams = task.params
+    if (!taskParams.jobParams || typeof taskParams.jobParams !== 'object' || Array.isArray(taskParams.jobParams)) {
+      taskParams.jobParams = {}
     }
+    const params = await fetchJaoJobParams(toolId)
+    if (obsolete || task !== activeJaoTask.value || toolId !== activeJaoToolId.value || taskParams !== task.params) return
+
+    loadingJaoJobParams.value = false
+    selectedJaoJobParams.value = params
+    fillJaoJobParamDefaults(taskParams, params)
   },
   { immediate: true }
 )
 
-function onSelectJaoTool(toolId) {
-  const tool = props.systemTools.find(item => item.id === toolId)
-  if (!props.task) return
-  const prevToolId = String(props.task.toolId || '').trim()
+function onSelectJaoTool(toolId, knownTitle = '') {
+  const task = activeJaoTask.value
+  if (!task) return
+  const id = String(toolId ?? '').trim()
+  const toolName = knownTitle || props.systemTools.find(item => item.id === id)?.name || ''
+  const prevToolId = activeJaoToolId.value
   const prevToolName =
-    props.task.params?.toolName ||
+    task.params?.toolName ||
     props.systemTools.find(item => item.id === prevToolId)?.name ||
     ''
-  if (tool) {
-    props.task.toolId = tool.id
-    props.task.target = tool.name
-    props.task.params.toolName = tool.name
-    const curName = String(props.task.name || '').trim()
+  const taskParams = task.params
+
+  task.toolId = id
+  task.target = toolName || id
+  taskParams.toolName = toolName
+  if (toolName) {
+    const curName = String(task.name || '').trim()
     const isAutoToolName =
       !curName ||
       curName === 'JAO 运维工具作业' ||
       curName === prevToolName ||
       curName === prevToolId ||
       props.systemTools.some(item => item.name === curName)
-    if (isAutoToolName) {
-      props.task.name = tool.name
-    }
-  } else {
-    props.task.toolId = String(toolId || '')
-    props.task.target = String(toolId || '')
+    if (isAutoToolName) task.name = toolName
   }
-  void loadJaoJobParams(toolId, { autoApplyDefaults: true })
+
+  if (id === prevToolId) return
+  taskParams.toolId = id
+  taskParams.hostsParam = ''
+  taskParams.jobParams = {}
+  taskParams.args = ''
+  if (!id) return
+
+  const jobParams = taskParams.jobParams
+  void fetchJaoJobParams(id).then(params => {
+    if (task.atomCode !== 'jao-job' || task.params !== taskParams || taskParams.toolId !== id || taskParams.jobParams !== jobParams) return
+
+    if (!taskParams.hostsParam) {
+      const hostParam = params.find(p => p.type === 'host') || params.find(p => p.name === 'hosts')
+      taskParams.hostsParam = hostParam?.name || ''
+    }
+    fillJaoJobParamDefaults(taskParams, params)
+  })
 }
 
-function onSelectApprovedCommand(cmdId) {
-  const cmd = props.systemCommands.find(item => item.id === cmdId)
-  if (!cmd || !props.task) return
-  props.task.target = cmd.name
-  props.task.params.script = cmd.command
+const createJobVisible = ref(false)
+const createdJaoJobHint = ref('')
+let creatingJaoForTask = null
+
+watch(activeJaoTask, () => {
+  createdJaoJobHint.value = ''
+})
+
+function openCreateJob() {
+  creatingJaoForTask = { task: activeJaoTask.value, toolId: activeJaoToolId.value }
+  createJobVisible.value = true
 }
+
+function handleJaoJobCreated(createdJob) {
+  void props.reloadTools?.()
+  const context = creatingJaoForTask
+  creatingJaoForTask = null
+  if (!context?.task || context.task !== activeJaoTask.value || context.toolId !== activeJaoToolId.value) return
+
+  const id = String(createdJob?.id ?? '').trim()
+  const title = String(createdJob?.title ?? '').trim()
+  const label = title || id || '新运维工具'
+  if (!id) {
+    createdJaoJobHint.value = `已新建「${label}」，未获取作业 ID，请从列表中手动选择。`
+    return
+  }
+
+  onSelectJaoTool(id, title)
+  if (createdJob?.needApprove || createdJob?.needReview) {
+    createdJaoJobHint.value = `已新建并关联「${label}」，该工具已开启审批/复核流程，请审批通过后再执行流水线。`
+  } else {
+    createdJaoJobHint.value = `已新建并关联「${label}」；若环境开启了作业审批流程，请审批通过后再执行流水线。`
+  }
+}
+
+const cmdTypeValue = computed({
+  get() {
+    const raw = String(props.task?.params?.commandType || 'shell').trim().toLowerCase()
+    return ['shell', 'powershell', 'cmd', 'python'].includes(raw) ? raw : 'shell'
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    props.task.params.commandType = val || 'shell'
+  }
+})
+
+const cmdContentValue = computed({
+  get() {
+    return String(props.task?.params?.command ?? props.task?.params?.script ?? '')
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    const text = String(val ?? '')
+    props.task.params.command = text
+    const firstLine = text.split(/\r?\n/).find(line => line.trim())?.trim() || ''
+    props.task.target = firstLine.slice(0, 80)
+  }
+})
+
+const cmdLineCount = computed(() => Math.max(1, cmdContentValue.value.split('\n').length))
 
 const gfsSelectorVisible = ref(false)
 
@@ -1710,6 +1817,85 @@ function onProbeTypeChange(probeType) {
   align-items: center;
   gap: 6px;
   width: 100%;
+}
+
+.bk-tool-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.bk-tool-create-btn {
+  flex-shrink: 0;
+}
+
+.bk-cmd-editor {
+  display: flex;
+  width: 100%;
+  min-height: 168px;
+  max-height: 320px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--el-bg-color);
+
+  &:focus-within {
+    border-color: var(--el-color-primary);
+  }
+}
+
+.bk-cmd-editor__lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 34px;
+  padding: 8px 6px;
+  background: var(--el-fill-color-lighter);
+  border-right: 1px solid var(--el-border-color-lighter);
+  color: var(--el-text-color-placeholder);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: right;
+  user-select: none;
+  overflow: hidden;
+}
+
+.bk-cmd-editor__textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 168px;
+  padding: 8px 10px;
+  border: none;
+  outline: none;
+  resize: vertical;
+  background: transparent;
+  color: var(--el-text-color-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.bk-script-variable-hint,
+.bk-cmd-editor__hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.5;
+
+  code {
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: var(--el-fill-color-light);
+    font-size: 11px;
+  }
+}
+
+.bk-script-variable-hint {
+  margin: 0 0 12px;
+}
+
+.bk-cmd-editor__hint {
+  margin-top: 4px;
 }
 
 .bk-jao-no-params {

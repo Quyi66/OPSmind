@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     :title="t('automation.file.selectScript')"
-    width="900px"
+    width="min(1080px, calc(100vw - 48px))"
     destroy-on-close
     :close-on-click-modal="false"
     class="file-selector-dialog"
@@ -22,11 +22,30 @@
         </el-breadcrumb-item>
       </el-breadcrumb>
       <div class="breadcrumb-actions">
+        <el-button
+          v-if="allowCreateScript"
+          type="primary"
+          size="small"
+          @click="openAddScriptDialog"
+        >
+          <i class="fas fa-plus" style="margin-right: 4px" aria-hidden="true" />
+          新建脚本
+        </el-button>
         <el-button class="toolbar-icon-btn" circle :loading="loading" @click="refresh" :title="t('common.refresh')">
           <el-icon v-show="!loading"><Refresh /></el-icon>
         </el-button>
       </div>
     </div>
+
+    <el-alert
+      v-if="createdScriptHint"
+      :title="createdScriptHint"
+      type="warning"
+      show-icon
+      closable
+      class="created-script-hint"
+      @close="createdScriptHint = ''"
+    />
 
     <!-- 文件列表 -->
     <div class="file-list-container" v-loading="loading">
@@ -55,7 +74,7 @@
             />
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.name')" min-width="280">
+        <el-table-column :label="t('common.name')" min-width="360">
           <template #default="{ row }">
             <div class="file-name" :class="{ 'is-excluded': row._excluded }">
               <i :class="getFileIcon(row)" class="file-icon"></i>
@@ -65,10 +84,14 @@
                 class="fa fa-circle text-primary stage-indicator"
                 :title="t('automation.file.newVersionPending')"
               ></i>
+              <PipelineRefBadge
+                v-if="showPipelineRefs && !row.directory && !row._isParentDir"
+                :references="getScriptReferences(row.path || row.name)"
+              />
             </div>
           </template>
         </el-table-column>
-        <el-table-column :label="t('automation.file.notes')" min-width="180">
+        <el-table-column :label="t('automation.file.notes')" min-width="150">
           <template #default="{ row }">
             <span class="file-desc" :title="row.description">{{ row.description || '-' }}</span>
           </template>
@@ -107,22 +130,43 @@
     </div>
 
     <!-- 已选文件 -->
-    <div v-if="selectedFiles.length > 0" class="selected-files">
-      <div class="selected-header">
-        <span>{{ t('automation.job.selectedFileCount', { count: selectedFiles.length }) }}</span>
-        <el-button type="primary" link size="small" @click="clearSelection">{{ t('automation.file.clear') }}</el-button>
-      </div>
-      <div class="selected-list">
-        <el-tag
-          v-for="file in selectedFiles"
-          :key="file.path"
-          closable
-          @close="removeSelected(file)"
-          class="selected-tag"
-        >
-          {{ file.path }}
-        </el-tag>
-      </div>
+    <div
+      v-if="displaySelectedFiles.length > 0"
+      class="selected-files"
+      :class="{ 'is-single': !multipleSelect }"
+    >
+      <template v-if="!multipleSelect">
+        <div class="selected-single-row">
+          <div class="selected-single-main">
+            <span class="selected-label">{{ t('automation.job.selectedFileCount', { count: displaySelectedFiles.length }) }}</span>
+            <el-tag
+              closable
+              class="selected-tag"
+              @close="removeSelected(displaySelectedFiles[0])"
+            >
+              {{ displaySelectedFiles[0].path }}
+            </el-tag>
+          </div>
+          <el-button type="primary" link size="small" @click="clearSelection">{{ t('automation.file.clear') }}</el-button>
+        </div>
+      </template>
+      <template v-else>
+        <div class="selected-header">
+          <span>{{ t('automation.job.selectedFileCount', { count: displaySelectedFiles.length }) }}</span>
+          <el-button type="primary" link size="small" @click="clearSelection">{{ t('automation.file.clear') }}</el-button>
+        </div>
+        <div class="selected-list">
+          <el-tag
+            v-for="file in displaySelectedFiles"
+            :key="file.path"
+            closable
+            @close="removeSelected(file)"
+            class="selected-tag"
+          >
+            {{ file.path }}
+          </el-tag>
+        </div>
+      </template>
     </div>
 
     <template #footer>
@@ -159,16 +203,29 @@
       <el-button @click="closeFilePreview">{{ t('common.close') }}</el-button>
     </template>
   </el-dialog>
+
+  <AddScriptDialog
+    v-if="allowCreateScript && scriptCreation"
+    :key="scriptCreation.id"
+    v-model="addScriptVisible"
+    repo-type="git"
+    repo="$tnt"
+    :dir="scriptCreation.dir"
+    @success="scriptCreation.onSuccess"
+  />
 </template>
 
 <script setup>
 import { t } from '@/core/i18n'
 import { getFileStatusText } from '@/modules/automation/utils/filePresentation'
 
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { ref, shallowRef, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import * as gfsApi from '@/modules/automation/api/gfs'
+import PipelineRefBadge from '@/modules/automation/components/shared/PipelineRefBadge.vue'
+import { usePipelineReferences } from '@/modules/automation/composables/usePipelineReferences.js'
+import AddScriptDialog from '@/modules/automation/components/script/dialogs/AddScriptDialog.vue'
 import FileContentViewer from './FileContentViewer.vue'
 
 const props = defineProps({
@@ -191,6 +248,14 @@ const props = defineProps({
   initDir: {
     type: String,
     default: ''
+  },
+  showPipelineRefs: {
+    type: Boolean,
+    default: false
+  },
+  allowCreateScript: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -206,8 +271,17 @@ const currentDir = ref('')
 const fileList = ref([])
 const selectedFiles = ref([])
 const selectedFile = ref('')
+const displaySelectedFiles = computed(() => {
+  if (props.multipleSelect) return selectedFiles.value
+  return selectedFile.value ? [{ path: selectedFile.value }] : []
+})
 const tableRef = ref(null)
 let fileListRequestId = 0
+const { loadReferences: loadPipelineReferences, getScriptReferences } = usePipelineReferences()
+const addScriptVisible = ref(false)
+const scriptCreation = shallowRef(null)
+let scriptCreationId = 0
+const createdScriptHint = ref('')
 
 // 文件预览相关
 const previewVisible = ref(false)
@@ -276,7 +350,10 @@ async function loadFiles() {
 
     // 恢复之前的选中状态
     await nextTick()
-    if (isCurrent()) restoreSelection(isCurrent)
+    if (isCurrent()) {
+      restoreSelection(isCurrent)
+      selectCreatedScript()
+    }
   } catch (error) {
     if (!isCurrent()) return
     ElMessage.error(t('automation.file.loadFilesFailed', { message: error.message || t('automation.file.unknownError') }))
@@ -370,6 +447,7 @@ function formatDate(value) {
  * 导航到指定目录
  */
 function navigateTo(path) {
+  if (path !== currentDir.value) closeAddScriptDialog()
   currentDir.value = path
   loadFiles()
 }
@@ -381,8 +459,7 @@ function navigateTo(path) {
 function handleRowClick(row) {
   if (row.directory) {
     // 目录：进入该目录
-    currentDir.value = row.path
-    loadFiles()
+    navigateTo(row.path)
   } else if (!row._excluded && row.conflict !== 'FileNotFound') {
     // 文件：打开内容预览（与源系统行为一致）
     openFilePreview(row)
@@ -410,6 +487,11 @@ function clearSelection() {
  * 移除已选文件
  */
 function removeSelected(file) {
+  if (!props.multipleSelect) {
+    selectedFile.value = ''
+    selectedFiles.value = []
+    return
+  }
   const index = selectedFiles.value.findIndex(f => f.path === file.path)
   if (index !== -1) {
     selectedFiles.value.splice(index, 1)
@@ -421,6 +503,57 @@ function removeSelected(file) {
  */
 function refresh() {
   loadFiles()
+  if (props.showPipelineRefs) {
+    void loadPipelineReferences()
+  }
+}
+
+function openAddScriptDialog() {
+  const creation = {
+    id: ++scriptCreationId,
+    dir: currentDir.value,
+    createdPath: '',
+    onSuccess: created => handleScriptCreated(creation, created)
+  }
+  scriptCreation.value = creation
+  addScriptVisible.value = true
+}
+
+function closeAddScriptDialog() {
+  scriptCreation.value = null
+  addScriptVisible.value = false
+}
+
+function handleScriptCreated(creation, created) {
+  if (!visible.value || creation !== scriptCreation.value) return
+  creation.createdPath = String(created?.path || '').replace(/^\/+/, '')
+  createdScriptHint.value = '脚本已创建；若环境开启了脚本审核流程，请审核通过后再执行流水线。'
+  refresh()
+}
+
+function selectCreatedScript() {
+  const creation = scriptCreation.value
+  const targetPath = creation?.createdPath
+  if (!targetPath) return
+  creation.createdPath = ''
+
+  const matched = fileList.value.find(
+    f => !f.directory && !f._excluded && String(f.path || '').replace(/^\/+/, '') === targetPath
+  )
+  if (!matched) return
+
+  if (props.multipleSelect) {
+    if (!selectedFiles.value.some(item => item.path === matched.path)) {
+      selectedFiles.value.push(matched)
+    }
+    tableRef.value?.toggleRowSelection(matched, true)
+  } else {
+    selectedFile.value = matched.path
+    selectedFiles.value = [matched]
+  }
+  createdScriptHint.value = matched._stageExists
+    ? `已新建并自动选中脚本「${matched.name}」，当前处于待审核状态，请先在脚本库审核通过后再执行流水线。`
+    : `已新建并自动选中脚本「${matched.name}」；若环境开启了脚本审核流程，请审核通过后再执行流水线。`
 }
 
 /**
@@ -478,8 +611,13 @@ watch(
       currentDir.value = props.initDir || ''
       selectedFiles.value = [...props.preSelected]
       selectedFile.value = props.preSelected[0]?.path || ''
+      createdScriptHint.value = ''
       loadFiles()
+      if (props.showPipelineRefs) {
+        void loadPipelineReferences()
+      }
     } else {
+      closeAddScriptDialog()
       loading.value = false
     }
   },
@@ -488,6 +626,7 @@ watch(
 
 onBeforeUnmount(() => {
   fileListRequestId += 1
+  closeAddScriptDialog()
 })
 </script>
 
@@ -515,6 +654,16 @@ onBeforeUnmount(() => {
       text-decoration: underline;
     }
   }
+
+  .breadcrumb-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
+.created-script-hint {
+  margin-bottom: 12px;
 }
 
 .file-list-container {
@@ -561,9 +710,14 @@ onBeforeUnmount(() => {
 
   .file-name-text {
     flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  :deep(.pipeline-ref-badge) {
+    flex-shrink: 0;
   }
 
   .stage-tag {
@@ -582,10 +736,40 @@ onBeforeUnmount(() => {
 }
 
 .selected-files {
-  margin-top: 16px;
+  margin-top: 12px;
   padding: 12px;
   background-color: var(--el-fill-color-light);
   border-radius: 4px;
+
+  &.is-single {
+    padding: 8px 12px;
+
+    .selected-tag {
+      max-width: 560px;
+    }
+  }
+
+  .selected-single-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .selected-single-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .selected-label {
+    font-size: 13px;
+    color: var(--el-text-color-regular);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
 
   .selected-header {
     display: flex;

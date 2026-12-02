@@ -3,6 +3,7 @@
     v-model="visible"
     :title="t('automation.library.newScript')"
     width="800px"
+    append-to-body
     :close-on-click-modal="false"
     @closed="handleClosed"
     :close-on-press-escape="false"
@@ -93,7 +94,7 @@
 <script setup>
 import { t } from '@/core/i18n'
 
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as gfsApi from '@/modules/automation/api/gfs'
 
@@ -166,8 +167,11 @@ async function handleSubmit() {
 
   saving.value = true
   try {
+    const fileName = form.value.name.trim()
+    const normalizedDir = String(props.dir || '').replace(/^\/+|\/+$/g, '')
+    const createdPath = normalizedDir ? `${normalizedDir}/${fileName}` : fileName
     const blob = new Blob([form.value.content], { type: 'text/plain' })
-    const file = new File([blob], form.value.name, { type: 'text/plain' })
+    const file = new File([blob], fileName, { type: 'text/plain' })
 
     await gfsApi.uploadFile(props.repoType, props.repo, {
       file,
@@ -177,7 +181,7 @@ async function handleSubmit() {
     })
     ElMessage.success(t('automation.schedule.created'))
     visible.value = false
-    emit('success')
+    emit('success', { name: fileName, path: createdPath, dir: props.dir })
   } catch (error) {
     ElMessage.error(error?.message || t('automation.job.createFailed'))
   } finally {

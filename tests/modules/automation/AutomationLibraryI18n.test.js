@@ -20,6 +20,10 @@ vi.mock('@/modules/automation/api/gfs', () => ({
   getAllApproveHistory: vi.fn(),
   getApprovalDetail: vi.fn()
 }))
+vi.mock('@/modules/automation/api/pipeline', async importOriginal => ({
+  ...(await importOriginal()),
+  fetchPipelineReferences: vi.fn(async () => ({ data: [] }))
+}))
 vi.mock('@/stores/useReviewCountStore.js', () => ({
   useReviewCountStore: () => ({ fetchScriptCount: vi.fn() })
 }))

@@ -9,7 +9,6 @@ import {
   fetchFlowInstances,
   fetchFlows
 } from '@/modules/automation/api/jao'
-import { findAllApproveCommand } from '@/modules/automation/api/command'
 import { listFiles } from '@/modules/automation/api/gfs'
 import { getCronTaskName } from '@/modules/automation/utils/cronTaskPresentation'
 import { getAutomationToolTitle } from '@/modules/automation/utils/resourcePresentation'
@@ -175,15 +174,6 @@ export function normalizeSystemSchedules(response) {
   })
 }
 
-export function normalizeSystemCommands(response) {
-  return records(response).flatMap(row => {
-    const id = String(row.id ?? '')
-    const name = text(row.name ?? row.title ?? row.command)
-    const command = text(row.command ?? row.content ?? name)
-    return id && name ? [{ id, name, command }] : []
-  })
-}
-
 export function normalizeSystemCacTemplates(response) {
   return records(response).flatMap(row => {
     const id = String(row.id ?? row.templateId ?? '')
@@ -208,14 +198,12 @@ export function usePipelineDemoSources() {
   const flows = ref([])
   const tools = ref([])
   const schedules = ref([])
-  const commands = ref([])
   const cacTemplates = ref([])
   const gfsScripts = ref([])
   const details = shallowReactive(new Map())
   const instanceLists = shallowReactive(new Map())
   const pending = new Map()
   const canRead = canAccessMenuCode(permission => authService.hasPermission(permission), 'jao')
-  const canReadCmd = canAccessMenuCode(permission => authService.hasPermission(permission), 'cmd')
   const canReadGfs = canAccessMenuCode(permission => authService.hasPermission(permission), 'gfs')
   const loading = ref(false)
   const sourceFailures = ref([])
@@ -254,16 +242,6 @@ export function usePipelineDemoSources() {
         }
       }
     ]
-    if (canReadCmd) {
-      sources.push({
-        name: '已审批命令',
-        read: findAllApproveCommand,
-        optional: true,
-        update: response => {
-          commands.value = normalizeSystemCommands(response)
-        }
-      })
-    }
     if (canReadGfs) {
       sources.push({
         name: 'GFS 脚本库',
@@ -281,6 +259,17 @@ export function usePipelineDemoSources() {
       .filter((source, index) => !source.optional && results[index].status === 'rejected')
       .map(source => source.name)
     loading.value = false
+  }
+
+  async function reloadTools() {
+    if (!canRead) return tools.value
+    try {
+      const response = await appTableList({ appletCode: '' })
+      tools.value = normalizeSystemTools(response)
+    } catch {
+      // 刷新失败时保留现有列表
+    }
+    return tools.value
   }
 
   function loadFlow(id, refresh = false) {
@@ -314,7 +303,6 @@ export function usePipelineDemoSources() {
     flows,
     tools,
     schedules,
-    commands,
     cacTemplates,
     gfsScripts,
     details,
@@ -323,6 +311,7 @@ export function usePipelineDemoSources() {
     loading,
     sourceFailures,
     loadSources,
+    reloadTools,
     loadFlow
   }
 }
