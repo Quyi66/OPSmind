@@ -124,6 +124,50 @@ describe('Platform user, team and role language changes',()=>{
   expect(api.saveUserApplets.mock.calls[0]).toEqual(['raw-tenant-user',apps])
  })
 
+  it('displays current application descriptions and localizes known entries without changing the save payload', async () => {
+    const currentApplets = [
+      {
+        id: 'yum-applet',
+        name: 'spm',
+        title: 'Yum仓库管理',
+        description: '仓库管理、Yum源清单、配置下发、软件概览，需同时授权补丁漏洞',
+        status: 'P',
+        _user_applet: false
+      },
+      {
+        id: 'user-applet',
+        name: 'uim',
+        title: '用户与系统管理',
+        description: '主机用户管理、平台用户管理、系统设置（三者共用此授权）',
+        status: 'P',
+        _user_applet: true
+      },
+      { ...applets[1], description: '自定义授权说明' }
+    ]
+    api.getUserApplets.mockResolvedValueOnce(structuredClone(currentApplets))
+    const { wrapper, vm } = await open(UserEdit, { mode: 'edit', user }, true)
+    vm.activeTab = 'applets'
+    expect(wrapper.text()).toContain(currentApplets[0].description)
+    expect(wrapper.text()).toContain(currentApplets[1].description)
+    expect(vm.allApplets.map(applet => applet._user_applet)).toEqual([false, true, true])
+    vm.allApplets[0]._user_applet = true
+
+    await setLocale('en-US', { persist: false })
+    expect(wrapper.text()).toContain('Yum repositories')
+    expect(wrapper.text()).toContain('Also requires Patches & vulnerabilities access.')
+    expect(wrapper.text()).toContain('User and system management')
+    expect(wrapper.text()).toContain(
+      'This permission covers Host accounts, Platform users, and System settings.'
+    )
+    expect(wrapper.text()).toContain('自定义授权说明')
+    expect(api.getUserApplets).toHaveBeenCalledOnce()
+    await vm.handleSave()
+    expect(api.saveUserApplets).toHaveBeenCalledExactlyOnceWith(user.tenantUserId, [
+      { ...currentApplets[0], _user_applet: true },
+      ...currentApplets.slice(1)
+    ])
+  })
+
  it.each([[UserEdit,'login','Enter a login name'],[TeamEdit,'name','Enter a team name']])('updates existing real form validation errors without clearing drafts',async(component,field,message)=>{
   const props=component===UserEdit?{mode:'edit',user}:{mode:'edit',team}
   const{vm}=await open(component,props,true)
@@ -147,7 +191,7 @@ describe('Platform user, team and role language changes',()=>{
   Object.assign(vm.form,{login:user.login,fullName:user.fullName,password:'StrongPassword1!',confirmPassword:'StrongPassword1!'})
   vm.allApplets[0]._user_applet=true
   await vm.handleSave()
-  expect(vm.createdUser.tenantUserId).toBe(user.tenantUserId)
+  expect(vm.pendingAppletSave.tenantUserId).toBe(user.tenantUserId)
   await setLocale('en-US',{persist:false})
   expect(vm.saveIssue).toContain('The user was created, but applications could not be saved')
   await vm.handleSave()

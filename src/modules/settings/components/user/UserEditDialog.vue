@@ -32,7 +32,7 @@
           :rules="formRules"
           :validate-on-rule-change="false"
           label-width="150px"
-          :disabled="isViewMode || saving || !!createdUser || detailsLoading"
+          :disabled="isViewMode || saving || !!pendingAppletSave || detailsLoading"
         >
           <el-form-item :label="t('common.username')" prop="login">
             <el-input v-model="form.login" :disabled="!!form.id" maxlength="50" />
@@ -42,7 +42,7 @@
           </el-form-item>
 
           <!-- 修改密码 -->
-          <template v-if="form.id && !isViewMode">
+          <template v-if="form.id && !isViewMode && !pendingAppletSave">
             <el-form-item>
               <el-link type="primary" @click="showPasswordEdit = !showPasswordEdit">
                 {{ showPasswordEdit ? t('settings.user.cancelPassword') : t('settings.user.changePassword') }}
@@ -50,7 +50,7 @@
             </el-form-item>
           </template>
 
-          <template v-if="!createdUser && (showPasswordEdit || !form.id)">
+          <template v-if="!pendingAppletSave && (showPasswordEdit || !form.id)">
             <el-form-item :label="t('common.password')" prop="password">
               <el-input
                 v-model="form.password"
@@ -112,7 +112,7 @@
         <el-checkbox-group
           v-model="selectedRoleIds"
           class="checkbox-grid"
-          :disabled="isViewMode || saving || !!createdUser || rolesLoading"
+          :disabled="isViewMode || saving || !!pendingAppletSave || rolesLoading"
         >
           <el-checkbox
             v-for="role in allRoles"
@@ -127,38 +127,23 @@
 
       <!-- 应用 -->
       <el-tab-pane :label="t('settings.user.applications')" name="applets">
-        <div class="checkbox-grid" v-loading="appletsLoading">
+        <div class="applet-grid" v-loading="appletsLoading">
           <el-checkbox
-            v-for="applet in allApplets"
+            v-for="{ applet, title, description } in appletOptions"
             :key="applet.id"
             v-model="applet._user_applet"
+            class="applet-option"
             :disabled="
               isViewMode ||
               saving ||
               appletsLoading ||
               loadFailed ||
-              (!!createdUser && !createdUser.tenantUserId)
+              (!!pendingAppletSave && !pendingAppletSave.tenantUserId)
             "
           >
-            {{ formatAppletTitle(applet) }}
+            <span class="applet-option__title">{{ title }}</span>
+            <span v-if="description" class="applet-option__description">{{ description }}</span>
           </el-checkbox>
-        </div>
-      </el-tab-pane>
-
-      <!-- OTP 二维码 -->
-      <el-tab-pane v-if="form.id" label="OTP" name="otp">
-        <div class="otp-container">
-          <div v-if="qrcodeStatus === 'loading'" v-loading="true" class="qrcode-loading"></div>
-          <img v-else-if="qrcodeStatus === 'existed'" :src="qrcodeUrl" class="qrcode-image" />
-          <div v-else-if="qrcodeStatus === 'unexisted'" class="qrcode-missing">
-            <el-link v-if="!isViewMode" type="primary" @click="generateQRCode">
-              {{ t('settings.user.qrRegenerateHint') }}
-            </el-link>
-            <span v-else>{{ t('settings.user.qrMissing') }}</span>
-          </div>
-          <div v-if="qrcodeStatus === 'existed' && !isViewMode" class="qrcode-actions">
-            <el-button type="primary" @click="generateQRCode">{{ t('settings.user.regenerateQr') }}</el-button>
-          </div>
         </div>
       </el-tab-pane>
 
@@ -200,7 +185,7 @@
     <template #footer>
       <div class="dialog-footer">
         <el-button :disabled="saving" @click="handleClose">
-          {{ isViewMode || createdUser ? t('common.close') : t('common.cancel') }}
+          {{ isViewMode || pendingAppletSave ? t('common.close') : t('common.cancel') }}
         </el-button>
         <el-button
           v-if="!isViewMode"
@@ -209,7 +194,7 @@
           :disabled="saveDisabled"
           @click="handleSave"
         >
-          {{ createdUser ? t('settings.user.retryApps') : t('common.save') }}
+          {{ pendingAppletSave ? t('settings.user.retryApps') : t('common.save') }}
         </el-button>
       </div>
     </template>
@@ -218,6 +203,7 @@
 
 <script setup>
 import { t, currentLocale } from '@/core/i18n'
+import { DEFAULT_LOCALE } from '@/core/i18n/locales'
 import { useLocalizedValidation } from '@/core/i18n/validation'
 import { message, messageRef } from '@/core/i18n/feedback'
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
@@ -259,7 +245,7 @@ const detailsError = ref(false)
 const rolesError = ref(false)
 const appletsError = ref(false)
 const loadFailed = computed(() => detailsError.value || rolesError.value || appletsError.value)
-const createdUser = ref(null)
+const pendingAppletSave = ref(null)
 const saveIssue = messageRef('')
 let session = 0
 let contextTenantId = ''
@@ -273,7 +259,7 @@ const saveDisabled = computed(
     rolesLoading.value ||
     appletsLoading.value ||
     loadFailed.value ||
-    (!!createdUser.value && !createdUser.value.tenantUserId)
+    (!!pendingAppletSave.value && !pendingAppletSave.value.tenantUserId)
 )
 
 // 表单数据
@@ -300,14 +286,17 @@ const rolesLoading = ref(false)
 // 应用相关
 const allApplets = ref([])
 const appletsLoading = ref(false)
+const appletOptions = computed(() =>
+  allApplets.value.map(applet => ({
+    applet,
+    title: formatAppletTitle(applet),
+    description: formatAppletDescription(applet)
+  }))
+)
 
 // 权限和API Keys
 const userPermissions = ref([])
 const apiKeys = ref([])
-
-// OTP 二维码相关
-const qrcodeStatus = ref('loading') // 'loading' | 'existed' | 'unexisted'
-const qrcodeUrl = ref('')
 
 // 应用标题翻译映射
 const appletTitleMap = {
@@ -318,6 +307,25 @@ const appletTitleMap = {
   get '#{app_vap.title}'() { return t('settings.user.appPatch') },
   get '#{app_spm.title}'() { return t('settings.user.appYum') },
   get '#{app_uim.name}'() { return t('settings.user.appUsers') }
+}
+
+const appletTitleKeys = new Map([
+  ['acm', 'navigation.groups.asset-management'],
+  ['vap', 'navigation.groups.patch-testing'],
+  ['spm', 'navigation.modules.yum-repo'],
+  ['cac', 'navigation.groups.system-inspection'],
+  ['uim', 'settings.user.appUserSystem']
+])
+
+const appletSaveMessages = {
+  create: {
+    failed: 'settings.user.appsFailedAfterCreate',
+    missingIdentity: 'settings.user.createdIdentityMissing'
+  },
+  edit: {
+    failed: 'settings.user.appsFailedAfterUpdate',
+    missingIdentity: 'settings.user.updatedIdentityMissing'
+  }
 }
 
 function validatePasswordComplexity(rule, value, callback) {
@@ -366,7 +374,7 @@ const formRules = computed(() => ({
 watch([() => props.modelValue, () => props.user, () => props.mode, currentTenantId], () => {
   session++
   saving.value = false
-  createdUser.value = null
+  pendingAppletSave.value = null
   saveIssue.value = ''
   contextTenantId = currentTenantId()
   if (props.modelValue) {
@@ -464,20 +472,12 @@ async function initDialog() {
   // 加载角色列表
   loadRoles(token)
 
-  // 加载应用列表（新建和编辑模式都需要）
-  if (!isViewMode.value) {
+  if (!isViewMode.value || props.user?.tenantUserId) {
     loadApplets(token)
   }
 
-  // 编辑/查看现有用户时加载额外数据
-  if (props.user?.tenantUserId) {
-    if (isViewMode.value) {
-      loadApplets(token)
-    }
-    loadQRCode()
-    if (props.mode === 'view') {
-      loadApiKeys(token)
-    }
+  if (isViewMode.value && props.user?.tenantUserId) {
+    loadApiKeys(token)
   }
 }
 
@@ -559,97 +559,85 @@ function formatTime(time) {
   }
 }
 
-// 格式化应用标题，处理未翻译的 #{...} 格式
 function formatAppletTitle(applet) {
+  const titleKey = appletTitleKeys.get(applet.name)
+  if (titleKey && (currentLocale.value !== DEFAULT_LOCALE || !applet.title)) {
+    return t(titleKey)
+  }
   const title = applet.title || applet.name || ''
-  // 检查是否是翻译键格式 #{xxx}
   if (title.startsWith('#{') && title.endsWith('}')) {
-    // 尝试从映射表获取翻译
-    if (appletTitleMap[title]) {
-      return appletTitleMap[title]
-    }
-    // 没有映射则使用 name 字段
-    return applet.name || title
+    return appletTitleMap[title] || applet.name || title
   }
   return title
 }
 
-// 加载二维码
-function loadQRCode() {
-  if (!props.user?.qrcodeImagePath) {
-    qrcodeStatus.value = 'unexisted'
-    return
+function formatAppletDescription(applet) {
+  const description = typeof applet.description === 'string' ? applet.description.trim() : ''
+  if (
+    appletTitleKeys.has(applet.name) &&
+    (currentLocale.value !== DEFAULT_LOCALE || !description)
+  ) {
+    return t(`settings.user.appletDescriptions.${applet.name}`)
   }
-  qrcodeStatus.value = 'existed'
-  qrcodeUrl.value = props.user.qrcodeImagePath
+  return description
 }
 
-// 生成二维码
-async function generateQRCode() {
-  if (!form.value.tenantUserId) return
-
-  qrcodeStatus.value = 'loading'
-  try {
-    // TODO: 调用生成二维码的API
-    ElMessage.info(t('settings.user.generatingQr'))
-    // 模拟异步操作
-    setTimeout(() => {
-      qrcodeStatus.value = 'existed'
-      qrcodeUrl.value = `/portal/qrcode/${form.value.tenantUserId}.png?t=${Date.now()}`
-    }, 1000)
-  } catch (error) {
-    console.error('Failed to generate QR code:', error)
-    ElMessage.error(t('settings.user.qrFailed'))
-    qrcodeStatus.value = 'unexisted'
+async function saveApplications(target, applets, token) {
+  const { tenantUserId, mode } = target
+  if (tenantUserId) {
+    try {
+      await settingsApi.saveUserApplets(tenantUserId, applets)
+      return true
+    } catch {
+      // 用户资料已保存，保留应用勾选供重试。
+    }
   }
+  if (!isCurrent(token)) return false
+  pendingAppletSave.value = target
+  activeTab.value = 'applets'
+  const messages = appletSaveMessages[mode]
+  saveIssue.value = message(tenantUserId ? messages.failed : messages.missingIdentity)
+  return false
 }
 
 async function handleSave() {
-  if (!props.modelValue || isViewMode.value || saveDisabled.value || !formRef.value) return
+  if (!props.modelValue || isViewMode.value || saveDisabled.value) return
   const token = session
   const tenantId = contextTenantId
   if (!isCurrent(token)) return
   saving.value = true
-  const applets = JSON.parse(JSON.stringify(allApplets.value))
-  if (createdUser.value) {
-    try {
-      await settingsApi.saveUserApplets(createdUser.value.tenantUserId, applets)
-      if (!isCurrent(token)) return
+  try {
+    const applets = JSON.parse(JSON.stringify(allApplets.value))
+    if (pendingAppletSave.value) {
+      const saved = await saveApplications(pendingAppletSave.value, applets, token)
+      if (!saved || !isCurrent(token)) return
       ElMessage.success(t('settings.user.savedWithApps'))
       handleClose()
-    } catch {
-      if (!isCurrent(token)) return
-      saveIssue.value = message('settings.user.appsFailedAfterCreate')
-    } finally {
-      if (isCurrent(token)) saving.value = false
-    }
-    return
-  }
-
-  try {
-    await formRef.value.validate()
-  } catch {
-    if (!isCurrent(token)) return
-    saving.value = false
-    ElMessage.warning(t('settings.user.checkForm'))
-    return
-  }
-  if (!isCurrent(token)) return
-
-  // 密码确认
-  if (showPasswordEdit.value || !form.value.id) {
-    if (form.value.password && form.value.password !== form.value.confirmPassword) {
-      ElMessage.warning(t('settings.user.passwordMismatch'))
-      saving.value = false
       return
     }
-  }
 
-  try {
-    // 获取选中的角色
-    const selectedRoles = allRoles.value.filter(r => selectedRoleIds.value.includes(r.id))
+    if (!formRef.value) return
+    try {
+      await formRef.value.validate()
+    } catch {
+      if (isCurrent(token)) ElMessage.warning(t('settings.user.checkForm'))
+      return
+    }
+    if (!isCurrent(token)) return
 
     const isNewUser = !form.value.id
+    if (
+      (showPasswordEdit.value || isNewUser) &&
+      form.value.password &&
+      form.value.password !== form.value.confirmPassword
+    ) {
+      ElMessage.warning(t('settings.user.passwordMismatch'))
+      return
+    }
+
+    // 获取选中的角色
+    const selectedRoles = allRoles.value.filter(r => selectedRoleIds.value.includes(r.id))
+    let tenantUserId = form.value.tenantUserId
 
     if (isNewUser) {
       // 创建新用户 - POST /api/users
@@ -681,38 +669,12 @@ async function handleSave() {
       const result = response?.data ?? response
       const matches =
         Array.isArray(result) && tenantId ? result.filter(item => item?.tenantId === tenantId) : []
-      const identity =
+      tenantUserId =
         matches.length === 1 &&
         typeof matches[0].tenantUserId === 'string' &&
         matches[0].tenantUserId.trim()
           ? matches[0].tenantUserId
           : ''
-      // 创建已完成；后续失败不能再发创建请求或保留凭据用于重试。
-      createdUser.value = { tenantId, tenantUserId: identity }
-      form.value.password = ''
-      form.value.confirmPassword = ''
-      emit('saved')
-      if (!isCurrent(token)) return
-      if (applets.length) {
-        activeTab.value = 'applets'
-        if (!identity) {
-          saveIssue.value =
-            message('settings.user.createdIdentityMissing')
-          return
-        }
-        try {
-          await settingsApi.saveUserApplets(identity, applets)
-        } catch {
-          if (!isCurrent(token)) return
-          saveIssue.value =
-            message('settings.user.appsFailedAfterCreate')
-          return
-        }
-        if (!isCurrent(token)) return
-      }
-      ElMessage.success(applets.length ? t('settings.user.savedWithApps') : t('settings.user.created'))
-      handleClose()
-      return
     } else {
       // 更新现有用户 - PUT /api/users
       const saveData = {
@@ -727,22 +689,28 @@ async function handleSave() {
       delete saveData.confirmPassword
 
       await settingsApi.updateUser(saveData)
-      if (!isCurrent(token)) return
+    }
+    if (!isCurrent(token)) return
 
-      // 保存应用权限（仅编辑现有用户时）
-      if (form.value.tenantUserId && allApplets.value.length > 0) {
-        try {
-          await settingsApi.saveUserApplets(form.value.tenantUserId, applets)
-          if (!isCurrent(token)) return
-        } catch (appletError) {
-          if (!isCurrent(token)) return
-          console.error('Failed to save applets:', appletError)
-        }
-      }
+    form.value.password = ''
+    form.value.confirmPassword = ''
+    showPasswordEdit.value = false
+    emit('saved')
+    if (!isCurrent(token)) return
+
+    if (applets.length) {
+      const target = { tenantUserId, mode: isNewUser ? 'create' : 'edit' }
+      const saved = await saveApplications(target, applets, token)
+      if (!saved || !isCurrent(token)) return
     }
 
-    ElMessage.success(t('settings.user.saved'))
-    emit('saved')
+    if (isNewUser) {
+      ElMessage.success(
+        applets.length ? t('settings.user.savedWithApps') : t('settings.user.created')
+      )
+    } else {
+      ElMessage.success(t('settings.user.saved'))
+    }
     handleClose()
   } catch (error) {
     if (!isCurrent(token)) return
@@ -767,6 +735,42 @@ function handleClose() {
   padding: 8px 0;
 }
 
+.applet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 16px 24px;
+  padding: 8px 0;
+}
+
+.applet-option {
+  align-items: flex-start;
+  height: auto;
+  min-width: 0;
+  margin: 0;
+  white-space: normal;
+
+  :deep(.el-checkbox__input) {
+    margin-top: 2px;
+  }
+
+  :deep(.el-checkbox__label) {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+}
+
+.applet-option__title {
+  display: block;
+  font-weight: 500;
+}
+
+.applet-option__description {
+  display: block;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  margin-top: 4px;
+}
+
 .permissions-grid {
   display: flex;
   flex-wrap: wrap;
@@ -784,33 +788,5 @@ function handleClose() {
 
 :deep(.el-collapse-item__content) {
   padding-bottom: 0;
-}
-
-.otp-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 20px;
-}
-
-.qrcode-loading {
-  width: 200px;
-  height: 200px;
-}
-
-.qrcode-image {
-  max-width: 200px;
-  max-height: 200px;
-  border: 1px solid var(--el-border-color-light);
-  border-radius: 8px;
-}
-
-.qrcode-missing {
-  padding: 40px;
-  color: var(--el-text-color-regular);
-}
-
-.qrcode-actions {
-  margin-top: 16px;
 }
 </style>

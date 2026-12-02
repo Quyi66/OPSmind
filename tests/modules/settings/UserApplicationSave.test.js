@@ -185,7 +185,7 @@ describe('用户创建与应用衔接（全部API为mock，不是真实授权验
     const state = await open('create')
     await state.handleSave()
     expect(api.saveUserApplets).not.toHaveBeenCalled()
-    expect(state.createdUser.tenantUserId).toBe('')
+    expect(state.pendingAppletSave.tenantUserId).toBe('')
   })
 
   it('应用失败保留选择并清除凭据，手动重试只发应用请求', async () => {
@@ -217,7 +217,7 @@ describe('用户创建与应用衔接（全部API为mock，不是真实授权验
     await state.handleSave()
     expect(api.createUser).toHaveBeenCalledOnce()
     expect(api.saveUserApplets).toHaveBeenCalledTimes(2)
-    expect(state.createdUser.tenantUserId).toBe(user.tenantUserId)
+    expect(state.pendingAppletSave.tenantUserId).toBe(user.tenantUserId)
     expect(state.saveIssue).toContain('应用保存失败')
   })
 
@@ -240,7 +240,7 @@ describe('用户创建与应用衔接（全部API为mock，不是真实授权验
     api.createUser.mockRejectedValueOnce(new Error('create failure'))
     const state = await open('create')
     await state.handleSave()
-    expect(state.createdUser).toBeNull()
+    expect(state.pendingAppletSave).toBeNull()
     expect(api.saveUserApplets).not.toHaveBeenCalled()
     expect(wrapper.emitted('saved')).toBeUndefined()
     await state.handleSave()
@@ -288,7 +288,7 @@ describe('用户创建与应用衔接（全部API为mock，不是真实授权验
     wait.resolve({ data: createdRows })
     await saving
     expect(api.saveUserApplets).not.toHaveBeenCalled()
-    expect(state.createdUser).toBeNull()
+    expect(state.pendingAppletSave).toBeNull()
     expect(state.form.fullName).toBe('新的草稿')
   })
 
@@ -401,13 +401,43 @@ describe('用户创建与应用衔接（全部API为mock，不是真实授权验
     expect(state.allApplets[0]._user_applet).toBe(true)
   })
 
-  it('现有编辑分支应用保存失败后仍提示成功并关闭，不能用成功提示证明应用保存成功', async () => {
-    api.saveUserApplets.mockRejectedValue(new Error('mock application save failure'))
+  it('编辑应用保存失败后保留勾选并只重试授权请求', async () => {
+    api.saveUserApplets.mockRejectedValueOnce(new Error('mock application save failure'))
     const state = await open('edit')
+    state.showPasswordEdit = true
+    state.form.password = 'StrongPassword1!'
+    state.form.confirmPassword = 'StrongPassword1!'
     await state.handleSave()
     expect(api.saveUserApplets).toHaveBeenCalledOnce()
-    expect(ElMessage.success).toHaveBeenCalledWith('保存成功')
+    expect(state.activeTab).toBe('applets')
+    expect(state.saveIssue).toContain('用户资料已保存，应用授权保存失败')
+    expect(state.allApplets[0]._user_applet).toBe(true)
+    expect(state.form.password).toBe('')
+    expect(state.form.confirmPassword).toBe('')
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+
+    state.allApplets[0]._user_applet = false
+    await button('仅重试应用保存').trigger('click')
+    await flushPromises()
+    expect(api.updateUser).toHaveBeenCalledOnce()
+    expect(validate).toHaveBeenCalledOnce()
+    expect(api.saveUserApplets.mock.calls[1]).toEqual([user.tenantUserId, applets])
+    expect(ElMessage.success).toHaveBeenCalledWith('用户和应用配置保存成功')
     expect(wrapper.emitted('saved')).toHaveLength(1)
     expect(wrapper.emitted('update:modelValue')).toContainEqual([false])
+  })
+
+  it('编辑详情缺少租户用户标识时提示应用未保存', async () => {
+    api.getUserDetail.mockResolvedValueOnce({ data: { ...user, tenantUserId: null } })
+    const state = await open('edit')
+    await state.handleSave()
+    expect(api.updateUser).toHaveBeenCalledOnce()
+    expect(api.saveUserApplets).not.toHaveBeenCalled()
+    expect(state.saveIssue).toContain('应用授权未保存')
+    expect(state.saveDisabled).toBe(true)
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 })
