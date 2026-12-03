@@ -528,6 +528,10 @@
         </div>
 
         <div class="pipeline-detail-ops">
+          <el-button v-if="run" size="small" @click="navigate(pipeline.id, 'history')">
+            <i class="fas fa-arrow-left me-1" aria-hidden="true" />
+            返回构建历史
+          </el-button>
           <el-button v-if="run" type="primary" size="small" @click="navigate(pipeline.id, 'editor')">编辑流水线</el-button>
           <el-button
             v-if="!run"
