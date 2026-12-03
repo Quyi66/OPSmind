@@ -131,8 +131,24 @@
             <span v-else-if="previewPending" role="status" class="bk-file-placeholder">{{ t('pipeline.preview.loading') }}</span>
           </div>
           <div class="bk-preview-check-actions">
-            <el-button size="small" link type="primary" :disabled="interactionLocked" @click="skippedTaskPaths = []">{{ t('pipeline.preview.selectAll') }}</el-button>
-            <el-button size="small" link :disabled="interactionLocked" @click="skipAllOptional">{{ t('pipeline.preview.requiredOnly') }}</el-button>
+            <el-button
+              size="small"
+              plain
+              type="primary"
+              :disabled="interactionLocked || skippedTaskPaths.length === 0"
+              @click="skippedTaskPaths = []"
+            >
+              {{ t('pipeline.preview.selectAll') }}
+            </el-button>
+            <el-button
+              v-if="hasFixedTasks && optionalTaskPaths.length"
+              size="small"
+              plain
+              :disabled="interactionLocked || onlyFixedTasksSelected"
+              @click="skipAllOptional"
+            >
+              {{ t('pipeline.preview.requiredOnly') }}
+            </el-button>
           </div>
         </header>
 
@@ -229,11 +245,42 @@ let previewRequestId = 0
 let completedPreviewRequestId = -1
 let previewPromise = null
 
+const previewTasks = computed(() => (config.value?.stages || []).flatMap(stage => {
+  const stagePath = pipelineNodePath(stage)
+  return (stage.jobs || []).flatMap(job => {
+    const jobPath = pipelineNodePath(stage, job)
+    return (job.tasks || []).map(task => ({
+      stagePath,
+      jobPath,
+      path: pipelineNodePath(stage, job, task),
+      fixed: Boolean(task.fixed)
+    }))
+  })
+}))
+
+const optionalTaskPaths = computed(() => previewTasks.value.filter(task => !task.fixed).map(task => task.path))
+const hasFixedTasks = computed(() => optionalTaskPaths.value.length < previewTasks.value.length)
+const onlyFixedTasksSelected = computed(() => optionalTaskPaths.value.every(path =>
+  isPipelineNodeSkipped(skippedTaskPaths.value, path)
+))
+
 const remotePreviewSummary = computed(() => {
+  if (!Object.keys(previewDecisions.value).length) return null
   const counts = { run: 0, conditional: 0, skip: 0 }
-  for (const action of Object.values(previewDecisions.value)) counts[action.toLowerCase()] += 1
+  for (const task of previewTasks.value) {
+    const action = taskPreviewAction(task, skippedTaskPaths.value)
+    if (action) counts[action.toLowerCase()] += 1
+  }
   return counts.run + counts.conditional + counts.skip > 0 ? counts : null
 })
+
+function taskPreviewAction(task, skipPaths) {
+  if (isPipelineNodeSkipped(skipPaths, task.path)) return 'SKIP'
+  const actions = [task.stagePath, task.jobPath, task.path].map(path => previewDecisions.value[path])
+  if (actions.includes('SKIP')) return 'SKIP'
+  if (actions.includes('CONDITIONAL')) return 'CONDITIONAL'
+  return actions[2]
+}
 
 function mapPreviewDecisions(body) {
   const decisions = Object.create(null)
@@ -271,6 +318,8 @@ function refreshRemotePreview(requestId) {
   if (completedPreviewRequestId === requestId) return Promise.resolve(true)
   if (previewPromise) return previewPromise
 
+  if (previewDebounceTimer !== null) window.clearTimeout(previewDebounceTimer)
+  previewDebounceTimer = null
   previewPending.value = true
   previewError.value = ''
   previewPromise = previewPipelineBuild(props.pipeline.id, {
@@ -312,10 +361,8 @@ function scheduleRemotePreview() {
   invalidateRemotePreview()
   if (!props.visible || !props.pipeline?.isRemote || !config.value || missingRequiredParameter()) return
   const requestId = previewRequestId
-  previewDebounceTimer = window.setTimeout(() => {
-    previewDebounceTimer = null
-    void refreshRemotePreview(requestId)
-  }, 220)
+  previewPending.value = true
+  previewDebounceTimer = window.setTimeout(() => void refreshRemotePreview(requestId), 220)
 }
 
 watch([skippedTaskPaths, () => form.customParams], scheduleRemotePreview, { deep: true })
@@ -388,11 +435,7 @@ function restoreDefaults() {
 }
 
 function skipAllOptional() {
-  skippedTaskPaths.value = (config.value?.stages || []).flatMap(stage =>
-    (stage.jobs || []).flatMap(job =>
-      (job.tasks || []).filter(task => !task.fixed).map(task => pipelineNodePath(stage, job, task))
-    )
-  )
+  skippedTaskPaths.value = toSkipPaths(config.value, [...skippedTaskPaths.value, ...optionalTaskPaths.value])
 }
 
 function onVisibilityChange(visible) {
@@ -406,13 +449,7 @@ function findReviewStageWithoutRunnableTasks(skipPaths) {
     if (previewDecisions.value[stagePath] === 'SKIP' ||
         !skipPaths.some(path => path.startsWith(`${stagePath}/`))) return false
 
-    return !(stage.jobs || []).some(job => {
-      if (previewDecisions.value[pipelineNodePath(stage, job)] === 'SKIP') return false
-      return (job.tasks || []).some(task => {
-        const path = pipelineNodePath(stage, job, task)
-        return !isPipelineNodeSkipped(skipPaths, path) && previewDecisions.value[path] !== 'SKIP'
-      })
-    })
+    return !previewTasks.value.some(task => task.stagePath === stagePath && taskPreviewAction(task, skipPaths) !== 'SKIP')
   })
 }
 

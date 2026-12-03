@@ -142,6 +142,7 @@
     "alwaysRunDescription": "无论前置成败均执行",
     "run": "执行",
     "skip": "跳过",
+    "predictedSkip": "预计跳过",
     "conditional": "条件待定",
     "weekly": "每周 {days} {time}",
     "manualSummary": "支持手工预览参数执行",

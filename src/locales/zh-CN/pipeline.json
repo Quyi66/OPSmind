@@ -254,7 +254,7 @@
     "select": "请选择",
     "enterVariable": "请输入 {name}",
     "hostsPlaceholder": "输入主机 ID，多个用逗号分隔",
-    "taskSelection": "选择可执行的阶段与插件（取消勾选将在本次构建中跳过）",
+    "taskSelection": "选择本次构建的阶段、作业和插件（取消勾选可跳过）",
     "expected": "预计执行 {count}",
     "conditional": "条件执行 {count}",
     "skip": "将跳过 {count}",

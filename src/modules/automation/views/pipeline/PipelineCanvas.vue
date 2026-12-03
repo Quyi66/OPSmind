@@ -106,6 +106,7 @@
                 {
                   'is-selected': selectedType === 'stage' && selectedId === stage.id,
                   'is-dimmed': isStageDimmed(sIndex),
+                  'is-predicted-skip': isPredictedSkip(stage),
                   'is-dragging': dragState.kind === 'stage' && draggingVisualId === stage.id,
                   'is-drop-left': dropTarget.kind === 'stage' && dropTarget.stageId === stage.id && !dropTarget.after,
                   'is-drop-right': dropTarget.kind === 'stage' && dropTarget.stageId === stage.id && dropTarget.after,
@@ -150,15 +151,6 @@
                   <strong class="bk-stage-title" :title="stage.name">
                     {{ stage.name || t('pipelineRun.canvas.unnamedStageNumber', { number: sIndex + 2 }) }}
                   </strong>
-                  <el-tag
-                    v-if="previewDecision(stage)"
-                    size="small"
-                    effect="plain"
-                    :type="previewDecision(stage).tone"
-                    :title="previewReason(stage)"
-                  >
-                    {{ previewDecision(stage).label }}
-                  </el-tag>
                   <span v-if="stage.fastKill" class="bk-stage-mini-badge" :title="t('pipelineRun.canvas.fastKillEnabled')">
                     FastKill
                   </span>
@@ -216,11 +208,21 @@
                     </button>
                   </template>
                   <template v-else-if="mode === 'preview'">
+                    <el-tag
+                      v-if="previewDecision(stage)"
+                      size="small"
+                      effect="plain"
+                      :type="previewDecision(stage).tone"
+                      :title="previewReason(stage)"
+                    >
+                      {{ previewDecision(stage).label }}
+                    </el-tag>
                     <el-checkbox
-                      :disabled="previewLocked"
-                      :model-value="isStageAllChecked(stage)"
-                      :indeterminate="isStageIndeterminate(stage)"
-                      @change="toggleStageChecked(stage, $event)"
+                      :disabled="previewLocked || !scopeSelection(stage).hasOptionalTasks"
+                      :model-value="scopeSelection(stage).checked"
+                      :indeterminate="scopeSelection(stage).indeterminate"
+                      :aria-label="stage.name"
+                      @change="updateSkippedPath(pipelineNodePath(stage), !$event)"
                     />
                   </template>
                   <template v-else-if="mode === 'run'">
@@ -238,6 +240,16 @@
                   </template>
                 </div>
               </header>
+
+              <!-- 预览模式跳过原因提示 -->
+              <div
+                v-if="isPredictedSkip(stage) && previewReason(stage)"
+                class="bk-preview-reason-bar"
+                :title="previewReason(stage)"
+              >
+                <i class="fas fa-info-circle" aria-hidden="true" />
+                <span>{{ previewReason(stage) }}</span>
+              </div>
 
               <!-- 人工审核提示标签条 -->
               <div
@@ -286,8 +298,8 @@
                 >
                   <!-- Job 柔和工程风格头部（使用 div 避免原生 button 拦截 HTML5 拖拽） -->
                   <div
-                    role="button"
-                    :tabindex="previewLocked ? -1 : 0"
+                    :role="mode === 'preview' ? undefined : 'button'"
+                    :tabindex="mode === 'preview' ? undefined : 0"
                     class="bk-job-head"
                     :class="[
                       `is-state-${getJobState(job)}`,
@@ -299,8 +311,8 @@
                     :draggable="mode === 'edit'"
                     @dragstart="onJobDragStart($event, stage, job)"
                     @dragend="resetDragState"
-                    @click="emit('select-job', { stageId: stage.id, jobId: job.id })"
-                    @keydown.enter.prevent="emit('select-job', { stageId: stage.id, jobId: job.id })"
+                    @click="mode !== 'preview' && emit('select-job', { stageId: stage.id, jobId: job.id })"
+                    @keydown.enter.self.prevent="mode !== 'preview' && emit('select-job', { stageId: stage.id, jobId: job.id })"
                     @contextmenu.prevent="mode === 'edit' && emit('save-as-plugin', { kind: 'job', job })"
                   >
                     <span
@@ -328,7 +340,7 @@
 
                     <span class="bk-job-badges">
                       <el-tag
-                        v-if="previewDecision(stage, job)"
+                        v-if="previewDecision(stage, job) && !isPredictedSkip(stage)"
                         size="small"
                         effect="plain"
                         :type="previewDecision(stage, job).tone"
@@ -338,13 +350,14 @@
                       </el-tag>
                       <el-checkbox
                         v-if="mode === 'preview'"
-                        :disabled="previewLocked"
-                        :model-value="isJobAllChecked(stage, job)"
-                        :indeterminate="isJobIndeterminate(stage, job)"
+                        :disabled="previewLocked || !scopeSelection(stage, job).hasOptionalTasks"
+                        :model-value="scopeSelection(stage, job).checked"
+                        :indeterminate="scopeSelection(stage, job).indeterminate"
                         size="small"
+                        :aria-label="job.name"
                         :title="t('pipelineRun.canvas.toggleJobSkipped')"
                         @click.stop
-                        @change="val => toggleJobChecked(stage, job, val)"
+                        @change="updateSkippedPath(pipelineNodePath(stage, job), !$event)"
                       />
                       <button
                         v-if="mode === 'edit'"
@@ -365,10 +378,19 @@
                       <span v-if="mode === 'run' && getJobDuration(job)" class="bk-job-duration">
                         {{ getJobDuration(job) }}
                       </span>
-                      <span class="bk-job-env-icon" :title="envLabel(job)">
+                      <span v-if="mode !== 'preview'" class="bk-job-env-icon" :title="envLabel(job)">
                         <i :class="envIcon(job)" aria-hidden="true" />
                       </span>
                     </span>
+                  </div>
+
+                  <div
+                    v-if="isPredictedSkip(stage, job) && !isPredictedSkip(stage) && previewReason(stage, job)"
+                    class="bk-preview-reason-bar bk-preview-reason-bar--job"
+                    :title="previewReason(stage, job)"
+                  >
+                    <i class="fas fa-info-circle" aria-hidden="true" />
+                    <span>{{ previewReason(stage, job) }}</span>
                   </div>
 
                   <div v-if="job.environment && mode !== 'run'" class="bk-job-env-sub">
@@ -414,8 +436,8 @@
                           <i class="fas fa-arrow-right" aria-hidden="true" />
                         </span>
                         <div
-                          role="button"
-                          :tabindex="previewLocked ? -1 : 0"
+                          :role="mode === 'preview' ? undefined : 'button'"
+                          :tabindex="mode === 'preview' ? undefined : 0"
                           class="bk-task-card"
                           :class="[
                             `is-state-${getTaskState(task)}`,
@@ -431,8 +453,8 @@
                           @contextmenu.prevent="mode === 'edit' && emit('save-as-plugin', { kind: 'task', task })"
                           @dragstart="onTaskDragStart($event, stage, job, task)"
                           @dragend="resetDragState"
-                          @click="emit('select-task', { stageId: stage.id, jobId: job.id, taskId: task.id })"
-                          @keydown.enter.prevent="emit('select-task', { stageId: stage.id, jobId: job.id, taskId: task.id })"
+                          @click="mode !== 'preview' && emit('select-task', { stageId: stage.id, jobId: job.id, taskId: task.id })"
+                          @keydown.enter.self.prevent="mode !== 'preview' && emit('select-task', { stageId: stage.id, jobId: job.id, taskId: task.id })"
                         >
                           <span class="bk-task-dot" />
                           <span
@@ -514,7 +536,7 @@
 
                           <span v-else-if="mode === 'preview'" class="bk-task-check" @click.stop>
                             <el-tag
-                              v-if="previewDecision(stage, job, task)"
+                              v-if="previewDecision(stage, job, task) && !isPredictedSkip(stage) && !isPredictedSkip(stage, job)"
                               size="small"
                               effect="plain"
                               :type="previewDecision(stage, job, task).tone"
@@ -525,6 +547,7 @@
                             <el-checkbox
                               :disabled="previewLocked || Boolean(task.fixed)"
                               :model-value="!isStepSkipped(stage, job, task)"
+                              :aria-label="task.name"
                               @change="updateSkippedPath(pipelineNodePath(stage, job, task), !$event)"
                             />
                           </span>
@@ -728,6 +751,7 @@ const emit = defineEmits([
 const decisionLabels = computed(() => ({
   RUN: { label: t('pipelineRun.canvas.run'), tone: 'success' },
   SKIP: { label: t('pipelineRun.canvas.skip'), tone: 'info' },
+  PREDICTED_SKIP: { label: t('pipelineRun.canvas.predictedSkip'), tone: 'warning' },
   CONDITIONAL: { label: t('pipelineRun.canvas.conditional'), tone: 'warning' }
 }))
 const nowTick = ref(Date.now())
@@ -1457,10 +1481,20 @@ function togglePost(jobId) {
   expandedPosts[jobId] = !expandedPosts[jobId]
 }
 
+function isPredictedSkip(...nodes) {
+  return previewAction(...nodes) === 'PREDICTED_SKIP'
+}
+
 function previewDecision(...nodes) {
-  return props.mode === 'preview'
-    ? decisionLabels.value[props.previewDecisions[pipelineNodePath(...nodes)]]
-    : null
+  return decisionLabels.value[previewAction(...nodes)]
+}
+
+function previewAction(...nodes) {
+  if (props.mode !== 'preview') return undefined
+  const path = pipelineNodePath(...nodes)
+  if (isPipelineNodeSkipped(props.skippedTaskPaths, path)) return 'SKIP'
+  const action = props.previewDecisions[path]
+  return action === 'SKIP' ? 'PREDICTED_SKIP' : action
 }
 
 function previewReason(...nodes) {
@@ -1476,37 +1510,35 @@ function updateSkippedPath(path, skip) {
   emit('update:skippedTaskPaths', setPipelineSkipPath(props.config, props.skippedTaskPaths, path, skip))
 }
 
-function isScopeChecked(path) {
-  return !isPipelineNodeSkipped(props.skippedTaskPaths, path) && !isScopeIndeterminate(path)
+// 勾选状态只反映本次手动跳过的任务。
+const previewScopeSelections = computed(() => {
+  const selections = new Map()
+  for (const stage of stages.value) {
+    const stageTasks = []
+    for (const job of stage.jobs || []) {
+      const jobTasks = (job.tasks || []).map(task => ({
+        checked: !isStepSkipped(stage, job, task),
+        fixed: task.fixed
+      }))
+      selections.set(pipelineNodePath(stage, job), summarizeSelection(jobTasks))
+      stageTasks.push(...jobTasks)
+    }
+    selections.set(pipelineNodePath(stage), summarizeSelection(stageTasks))
+  }
+  return selections
+})
+
+function summarizeSelection(tasks) {
+  const checkedCount = tasks.filter(task => task.checked).length
+  return {
+    checked: checkedCount > 0 && checkedCount === tasks.length,
+    indeterminate: checkedCount > 0 && checkedCount < tasks.length,
+    hasOptionalTasks: tasks.some(task => !task.fixed)
+  }
 }
 
-function isScopeIndeterminate(path) {
-  return !isPipelineNodeSkipped(props.skippedTaskPaths, path) &&
-    props.skippedTaskPaths.some(scope => scope.startsWith(`${path}/`))
-}
-
-function isJobAllChecked(stage, job) {
-  return isScopeChecked(pipelineNodePath(stage, job))
-}
-
-function isJobIndeterminate(stage, job) {
-  return isScopeIndeterminate(pipelineNodePath(stage, job))
-}
-
-function toggleJobChecked(stage, job, checked) {
-  updateSkippedPath(pipelineNodePath(stage, job), !checked)
-}
-
-function isStageAllChecked(stage) {
-  return isScopeChecked(pipelineNodePath(stage))
-}
-
-function isStageIndeterminate(stage) {
-  return isScopeIndeterminate(pipelineNodePath(stage))
-}
-
-function toggleStageChecked(stage, checked) {
-  updateSkippedPath(pipelineNodePath(stage), !checked)
+function scopeSelection(...nodes) {
+  return previewScopeSelections.value.get(pipelineNodePath(...nodes))
 }
 </script>
 
@@ -1589,6 +1621,15 @@ function toggleStageChecked(stage, checked) {
 
 .is-compact .bk-stage-card {
   width: 268px;
+}
+
+.is-mode-preview .bk-stage-card {
+  width: 340px;
+
+  &.is-predicted-skip {
+    border-style: dashed;
+    border-color: var(--el-color-warning-light-5);
+  }
 }
 
 .bk-stage-head {
@@ -1731,6 +1772,15 @@ function toggleStageChecked(stage, checked) {
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
+}
+
+.is-mode-preview .bk-stage-head-right {
+  gap: 6px;
+
+  :deep(.el-checkbox) {
+    height: auto;
+    margin-right: 0;
+  }
 }
 
 .bk-icon-btn {
@@ -1978,6 +2028,60 @@ function toggleStageChecked(stage, checked) {
   margin-left: 6px;
   color: var(--el-text-color-secondary);
   flex-shrink: 0;
+}
+
+.is-mode-preview .bk-job-badges {
+  gap: 8px;
+  margin-left: 8px;
+
+  :deep(.el-checkbox) {
+    height: auto;
+    margin-right: 0;
+  }
+}
+
+.bk-task-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 8px;
+  flex-shrink: 0;
+
+  :deep(.el-checkbox) {
+    height: auto;
+    margin-right: 0;
+  }
+}
+
+.bk-preview-reason-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 10px 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--el-color-warning-light-7);
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning-dark-2);
+  font-size: 11px;
+  line-height: 1.4;
+
+  i {
+    flex-shrink: 0;
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &--job {
+    margin: 0 0 6px;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+  }
 }
 
 .bk-job-duration {

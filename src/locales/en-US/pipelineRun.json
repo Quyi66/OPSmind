@@ -142,6 +142,7 @@
     "alwaysRunDescription": "Run regardless of earlier results",
     "run": "Run",
     "skip": "Skip",
+    "predictedSkip": "Expected to skip",
     "conditional": "Depends on conditions",
     "weekly": "Weekly: {days} at {time}",
     "manualSummary": "Preview and run with parameters",

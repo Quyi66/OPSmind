@@ -254,7 +254,7 @@
     "select": "Select an option",
     "enterVariable": "Enter {name}",
     "hostsPlaceholder": "Enter comma-separated host IDs",
-    "taskSelection": "Select stages and plugins to run. Unchecked items will be skipped.",
+    "taskSelection": "Select stages, jobs, and plugins for this build. Uncheck an item to skip it.",
     "expected": "Run: {count}",
     "conditional": "Conditional: {count}",
     "skip": "Skip: {count}",
