@@ -40,6 +40,7 @@ import { t } from '@/core/i18n'
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as gfsApi from '@/modules/automation/api/gfs'
+import { isValidGfsFileName } from '@/modules/automation/utils/gfsFileName'
 
 const props = defineProps({
   modelValue: Boolean,
@@ -94,8 +95,13 @@ watch(
 
 // 提交
 async function handleSubmit() {
-  if (!form.value.name) {
+  const folderName = form.value.name
+  if (!folderName) {
     ElMessage.warning(t('automation.library.folderNameRequired'))
+    return
+  }
+  if (!isEdit.value && !isValidGfsFileName(folderName)) {
+    ElMessage.warning(t('automation.library.nameTooShort'))
     return
   }
 
@@ -108,7 +114,7 @@ async function handleSubmit() {
           repo: props.repo,
           dir: props.dir
         },
-        form.value.name,
+        folderName,
         form.value.description
       )
       ElMessage.success(t('automation.library.modified'))
@@ -119,7 +125,7 @@ async function handleSubmit() {
           repo: props.repo,
           dir: props.dir
         },
-        form.value.name,
+        folderName,
         form.value.description
       )
       ElMessage.success(t('automation.schedule.created'))

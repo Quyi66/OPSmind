@@ -97,6 +97,7 @@ import { t } from '@/core/i18n'
 import { ref, computed, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as gfsApi from '@/modules/automation/api/gfs'
+import { isValidGfsFileName } from '@/modules/automation/utils/gfsFileName'
 
 const props = defineProps({
   modelValue: Boolean,
@@ -156,8 +157,13 @@ function updateLineNumbers() {
 
 // 提交
 async function handleSubmit() {
-  if (!form.value.name) {
+  const fileName = form.value.name.trim()
+  if (!fileName) {
     ElMessage.warning(t('automation.library.scriptNameRequired'))
+    return
+  }
+  if (!isValidGfsFileName(fileName)) {
+    ElMessage.warning(t('automation.library.nameTooShort'))
     return
   }
   if (!form.value.content) {
@@ -167,7 +173,6 @@ async function handleSubmit() {
 
   saving.value = true
   try {
-    const fileName = form.value.name.trim()
     const normalizedDir = String(props.dir || '').replace(/^\/+|\/+$/g, '')
     const createdPath = normalizedDir ? `${normalizedDir}/${fileName}` : fileName
     const blob = new Blob([form.value.content], { type: 'text/plain' })

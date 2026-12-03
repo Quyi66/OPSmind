@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { setLocale } from '@/core/i18n'
+import { ElMessage } from 'element-plus'
+import { setLocale, t } from '@/core/i18n'
 import Page from '@/modules/automation/views/script/ScriptFileListPage.vue'
 import Upload from '@/modules/automation/components/script/dialogs/UploadFileDialog.vue'
+import AddFolder from '@/modules/automation/components/script/dialogs/AddFolderDialog.vue'
 import AddScript from '@/modules/automation/components/script/dialogs/AddScriptDialog.vue'
 import Sync from '@/modules/automation/components/script/dialogs/SyncFileDialog.vue'
 import Settings from '@/modules/automation/components/script/dialogs/GitRepoSettingsDialog.vue'
@@ -13,6 +15,8 @@ import * as api from '@/modules/automation/api/gfs'
 vi.mock('@/modules/automation/api/gfs', () => ({
   listFiles: vi.fn(),
   loadCurrentRepo: vi.fn(),
+  addFolder: vi.fn(),
+  editFolder: vi.fn(),
   uploadFile: vi.fn(),
   syncFile: vi.fn(),
   initGitRepo: vi.fn(),
@@ -116,7 +120,7 @@ describe('script library language and raw data boundaries', () => {
       repo: 'raw-repo',
       dir: '原目录'
     })
-    const file = new File(['原始字节内容'], '文件.zip', { type: 'application/zip' })
+    const file = new File(['原始字节内容'], '测试文件.zip', { type: 'application/zip' })
     vm.form = {
       fileList: [{ name: file.name, raw: file }],
       unzipMode: 'ExtractWithoutDir',
@@ -263,5 +267,81 @@ describe('script library language and raw data boundaries', () => {
     await flushPromises()
     expect(vm.loadError).toBe('审批历史响应不是列表，请重试')
     expect(api.getAllApproveHistory).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('script library creation name validation', () => {
+  it('checks the part before the last dot when creating a folder', async () => {
+    const config = { repoType: 'git', repo: 'raw-repo', dir: 'parent' }
+    const { vm } = await open(AddFolder, { modelValue: true, ...config })
+    vm.form.name = 'ab.folder'
+    await vm.handleSubmit()
+
+    expect(api.addFolder).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalledWith(t('automation.library.nameTooShort'))
+
+    vm.form.name = 'a.b.folder'
+    await vm.handleSubmit()
+
+    expect(api.addFolder).toHaveBeenCalledExactlyOnceWith(config, 'a.b.folder', '')
+  })
+
+  it('edits the description of an existing folder with a short name', async () => {
+    const config = { repoType: 'git', repo: 'raw-repo', dir: 'parent' }
+    const { vm } = await open(AddFolder, {
+      modelValue: true,
+      ...config,
+      editData: { name: 'ab', description: 'original' }
+    })
+    vm.form.description = 'updated'
+    await vm.handleSubmit()
+
+    expect(api.editFolder).toHaveBeenCalledExactlyOnceWith(config, 'ab', 'updated')
+    expect(ElMessage.warning).not.toHaveBeenCalled()
+  })
+
+  it('checks the trimmed script name before creating a file', async () => {
+    const { vm } = await open(AddScript, { modelValue: true })
+    vm.form.name = ' ab.sh '
+    vm.form.content = 'echo test'
+    await vm.handleSubmit()
+
+    expect(api.uploadFile).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalledWith(t('automation.library.nameTooShort'))
+
+    vm.form.name = ' abc '
+    await vm.handleSubmit()
+
+    expect(api.uploadFile).toHaveBeenCalledTimes(1)
+    expect(api.uploadFile.mock.calls[0][2].file.name).toBe('abc')
+  })
+
+  it('keeps valid upload selections when a selected file name is too short', async () => {
+    const { vm } = await open(Upload, { modelValue: true })
+    const valid = { name: 'abc.zip', raw: new File(['valid'], 'abc.zip') }
+    const invalid = { name: 'ab.zip', raw: new File(['invalid'], 'ab.zip') }
+    vm.handleFileChange(invalid, [valid, invalid])
+
+    expect(vm.form.fileList).toEqual([valid])
+    expect(ElMessage.warning).toHaveBeenCalledWith(
+      t('automation.library.uploadFileNameTooShort', { name: invalid.name })
+    )
+    await vm.handleSubmit()
+
+    expect(api.uploadFile).toHaveBeenCalledTimes(1)
+    expect(api.uploadFile.mock.calls[0][2].file).toBe(valid.raw)
+  })
+
+  it('checks an entire upload batch before sending any file', async () => {
+    const { vm } = await open(Upload, { modelValue: true })
+    const valid = { name: 'abc.zip', raw: new File(['valid'], 'abc.zip') }
+    const invalid = { name: '.env', raw: new File(['invalid'], '.env') }
+    vm.form.fileList = [valid, invalid]
+    await vm.handleSubmit()
+
+    expect(api.uploadFile).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalledWith(
+      t('automation.library.uploadFileNameTooShort', { name: invalid.name })
+    )
   })
 })

@@ -124,6 +124,7 @@ import { t } from '@/core/i18n'
 import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as gfsApi from '@/modules/automation/api/gfs'
+import { isValidGfsFileName } from '@/modules/automation/utils/gfsFileName'
 
 const props = defineProps({
   modelValue: Boolean,
@@ -167,7 +168,10 @@ const hasZipFile = computed(() => {
 
 // 文件变化
 function handleFileChange(file, fileList) {
-  form.value.fileList = fileList
+  form.value.fileList = fileList.filter(item => isValidGfsFileName(item.name))
+  if (!isValidGfsFileName(file.name)) {
+    ElMessage.warning(t('automation.library.uploadFileNameTooShort', { name: file.name }))
+  }
 }
 
 // 文件移除
@@ -177,14 +181,20 @@ function handleFileRemove(file, fileList) {
 
 // 提交上传
 async function handleSubmit() {
-  if (!form.value.fileList.length) {
+  const { fileList } = form.value
+  if (!fileList.length) {
     ElMessage.warning(t('automation.library.selectUploadFiles'))
+    return
+  }
+  const invalidFile = fileList.find(file => !isValidGfsFileName(file.name))
+  if (invalidFile) {
+    ElMessage.warning(t('automation.library.uploadFileNameTooShort', { name: invalidFile.name }))
     return
   }
 
   uploading.value = true
   try {
-    for (const item of form.value.fileList) {
+    for (const item of fileList) {
       await gfsApi.uploadFile(props.repoType, props.repo, {
         file: item.raw,
         dir: props.dir,
