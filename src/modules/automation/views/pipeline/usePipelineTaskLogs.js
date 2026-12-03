@@ -34,27 +34,37 @@ function getLogChunk(data) {
   return { batchId: 'default', message: data }
 }
 
-function subscribeToRunLog(runId, batches) {
+function subscribeToRunLog(runId, batches, onDisconnect) {
   const { protocol, host } = window.location
   const scheme = protocol === 'https:' ? 'wss:' : 'ws:'
   const url = `${scheme}//${host}/sjxy-ws/log/${encodeURIComponent(runId)}`
   let socket
   let reconnectTimer
+  let stopped = false
+
+  function scheduleReconnect() {
+    if (stopped) return
+    reconnectTimer = window.setTimeout(connect, RETRY_MS)
+  }
 
   function connect() {
+    if (stopped) return
     try {
       socket = new window.WebSocket(url)
     } catch {
-      reconnectTimer = window.setTimeout(connect, RETRY_MS)
+      onDisconnect?.()
+      scheduleReconnect()
       return
     }
 
     const connection = socket
     const replay = new Map(batches)
+    let receivedOnThisSocket = false
     connection.onmessage = ({ data }) => {
       if (socket !== connection || typeof data !== 'string') return
       const { batchId, message } = getLogChunk(data)
       if (typeof message !== 'string' || !message) return
+      receivedOnThisSocket = true
 
       // 重连可能从头重放，按分片跳过已收到的前缀。
       const previous = replay.get(batchId)
@@ -70,12 +80,16 @@ function subscribeToRunLog(runId, batches) {
     connection.onclose = () => {
       if (socket !== connection) return
       socket = null
-      reconnectTimer = window.setTimeout(connect, RETRY_MS)
+      if (!receivedOnThisSocket) {
+        onDisconnect?.()
+      }
+      scheduleReconnect()
     }
   }
 
   connect()
   return () => {
+    stopped = true
     window.clearTimeout(reconnectTimer)
     const connection = socket
     socket = null
@@ -126,12 +140,22 @@ export function usePipelineTaskLogs(selectedTask, buildActive) {
         }
         return { runId, log: logs.get(runId) }
       })
-      const disconnect = isLive
-        ? entries.map(({ runId, log }) => subscribeToRunLog(runId, log.batches))
-        : []
       let current = true
       let timer
       let attempts = 0
+      const disconnect = isLive
+        ? entries.map(({ runId, log }) => {
+            const close = subscribeToRunLog(runId, log.batches, () => {
+              if (!current || typeof log.archivedText === 'string') return
+              void readArchivedLog(runId).then(text => {
+                if (!current || typeof text !== 'string') return
+                log.archivedText = text
+                close()
+              })
+            })
+            return close
+          })
+        : []
 
       onCleanup(() => {
         current = false
@@ -184,7 +208,10 @@ export function usePipelineTaskLogs(selectedTask, buildActive) {
   const lines = computed(() =>
     selectedRunIds.value.flatMap(runId => {
       const log = logs.get(runId)
-      return formatRunLog(runId, log, mode.value === 'archive' ? log?.archivedText : undefined)
+      const archived = mode.value === 'archive'
+        ? log?.archivedText
+        : (typeof log?.archivedText === 'string' ? log.archivedText : undefined)
+      return formatRunLog(runId, log, archived)
     })
   )
   const results = computed(() =>

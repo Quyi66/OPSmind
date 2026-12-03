@@ -173,7 +173,7 @@
               </span>
               <span class="bk-time-sep">—</span>
               <span class="bk-time-node">
-                <i>○</i> {{ t('pipelineRun.detail.endedAt', { time: run.endedAt ? formatTime(run.endedAt) : t('pipelineRun.detail.inProgress') }) }}
+                <i>○</i> {{ t('pipelineRun.detail.endedAt', { time: run.endedAt ? formatTime(run.endedAt) : (active ? t('pipelineRun.detail.inProgress') : '—') }) }}
               </span>
               <span class="bk-duration-chip">{{ t('pipelineRun.detail.duration', { duration: elapsed }) }}</span>
             </div>
@@ -308,7 +308,7 @@
               <el-table-column prop="name" :label="t('pipelineRun.detail.errorLocation')" width="240" show-overflow-tooltip />
               <el-table-column :label="t('pipelineRun.detail.errorMessage')" min-width="360">
                 <template #default="{ row }">
-                  <span class="bk-err-msg">{{ run.states[row.id]?.error }}</span>
+                  <span class="bk-err-msg">{{ formatTaskErrorMessage(run.states[row.id]?.error) }}</span>
                 </template>
               </el-table-column>
               <el-table-column :label="t('pipelineRun.detail.actions')" width="100" align="center" header-align="center">
@@ -377,11 +377,14 @@ import { t } from '@/core/i18n'
 import PipelineCanvas from './PipelineCanvas.vue'
 import {
   ACTIVE_STATUSES,
+  containsPipelineVariableRef,
   formatDuration,
   formatFullTime,
+  formatTaskErrorMessage,
   formatTime,
   getApprovalTimeoutMs,
   getRunErrors,
+  resolveElapsedMs,
   runTasks,
   statusMeta,
   statusTagType,
@@ -473,8 +476,8 @@ const active = computed(() => ACTIVE_STATUSES.includes(props.run.status))
 const errors = computed(() => getRunErrors(props.run))
 const tasks = computed(() => runTasks(props.run))
 const elapsed = computed(() => {
-  const { startedAt, endedAt } = props.run
-  return startedAt ? formatDuration((endedAt || props.now) - startedAt) : '—'
+  const ms = resolveElapsedMs(props.run, props.now)
+  return ms === null ? '—' : formatDuration(ms)
 })
 
 const currentApprovalStage = computed(() => {
@@ -551,9 +554,28 @@ const selectedTask = computed(() => {
 
 const selectedTaskTarget = computed(() => {
   const task = selectedTask.value
-  if (task?.atomCode !== 'wait-window') return task?.target
-  const seconds = task.flowControl?.waitBeforeSec ?? task.params?.delaySeconds
-  return seconds == null ? task.target : t('pipeline.defaults.waitTarget', { seconds })
+  if (!task) return ''
+  if (task.atomCode === 'wait-window') {
+    const seconds = task.flowControl?.waitBeforeSec ?? task.params?.delaySeconds
+    return seconds == null ? task.target : t('pipeline.defaults.waitTarget', { seconds })
+  }
+  if (task.atomCode === 'service-probe') {
+    const mode = String(task.params?.probeType || 'http').trim().toUpperCase()
+    const target = String(task.params?.target || task.target || '').trim()
+    if (!target) return ''
+    if (mode === 'TCP' && task.params?.port) return `TCP ${target}:${task.params.port}`
+    if (mode === 'HOST') return `HOST ${target}:22`
+    return `${mode} ${target}`
+  }
+  if (task.atomCode === 'patch-upgrade-bundle') {
+    const rawWait = task.params?.waitTimeoutSec
+    if (containsPipelineVariableRef(rawWait)) {
+      return t('pipeline.defaults.patchUpgradeTarget', { seconds: String(rawWait).trim() })
+    }
+    const seconds = Number(rawWait ?? 300)
+    return t('pipeline.defaults.patchUpgradeTarget', { seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : 300 })
+  }
+  return task.target
 })
 
 const selectedTaskOutputs = computed(() => {
@@ -623,7 +645,12 @@ const filteredLogLines = computed(() => {
   let lines
   if (props.run.isRemote) {
     const task = selectedTask.value
-    lines = [...(task.logs || []), ...remoteLogLines.value]
+    const taskLogs = (task.logs || []).map(line =>
+      typeof line === 'string' && line.startsWith('[ERROR] ')
+        ? `[ERROR] ${formatTaskErrorMessage(line.slice(8))}`
+        : line
+    )
+    lines = [...taskLogs, ...remoteLogLines.value]
     if (!lines.length) {
       if (task.waitUntil && task.waitUntil > props.now) {
         lines = [t('pipelineRun.detail.waitingRemaining', { duration: formatDuration(task.waitUntil - props.now) })]

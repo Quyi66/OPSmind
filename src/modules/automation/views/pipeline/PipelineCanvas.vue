@@ -673,7 +673,9 @@ import {
   getJobValidationIssues,
   getStageReviewerNames,
   getTaskValidationIssues,
+  isInFlightStatus,
   jobStatus,
+  resolveElapsedMs,
   stageRunsAfterFailure,
   stageStatus,
   statusIcon,
@@ -731,14 +733,15 @@ const decisionLabels = computed(() => ({
 const nowTick = ref(Date.now())
 let waitCountdownTimer = null
 
-const hasActiveWaitTask = computed(() => {
+const hasActiveTimer = computed(() => {
   if (props.mode !== 'run') return false
+  if (isInFlightStatus(props.run?.status)) return true
   const states = props.run?.states || {}
   return Object.values(states).some(st => Number(st?.waitUntil || 0) > nowTick.value)
 })
 
 watch(
-  hasActiveWaitTask,
+  hasActiveTimer,
   active => {
     if (waitCountdownTimer) {
       window.clearInterval(waitCountdownTimer)
@@ -1416,18 +1419,32 @@ function taskRunFlags(task) {
 
 function getTaskDuration(task) {
   const state = props.run?.states?.[task.id]
-  if (!state?.startedAt) return ''
-  const end = state.endedAt || Date.now()
-  return formatClockDuration(end - state.startedAt)
+  const startedAt = Number(state?.startedAt || task?.startedAt || 0)
+  const endedAt = Number(state?.endedAt || task?.endedAt || 0)
+  const ms = resolveElapsedMs({ startedAt, endedAt, status: getTaskState(task) }, nowTick.value)
+  return ms === null ? '' : formatClockDuration(ms)
 }
 
 function getJobDuration(job) {
-  const starts = job.tasks.map(t => props.run?.states?.[t.id]?.startedAt).filter(Boolean)
-  const ends = job.tasks.map(t => props.run?.states?.[t.id]?.endedAt).filter(Boolean)
-  if (!starts.length) return ''
-  const minStart = Math.min(...starts)
-  const maxEnd = ends.length === starts.length ? Math.max(...ends) : Date.now()
-  return formatClockDuration(maxEnd - minStart)
+  const status = getJobState(job)
+  const jobStart = Number(job?.startedAt || 0)
+  const jobEnd = Number(job?.endedAt || 0)
+  if (jobStart) {
+    const ms = resolveElapsedMs({ startedAt: jobStart, endedAt: jobEnd, status }, nowTick.value)
+    return ms === null ? '' : formatClockDuration(ms)
+  }
+  const taskTimes = (job?.tasks || [])
+    .map(t => ({
+      startedAt: Number(props.run?.states?.[t.id]?.startedAt || t?.startedAt || 0),
+      endedAt: Number(props.run?.states?.[t.id]?.endedAt || t?.endedAt || 0)
+    }))
+    .filter(item => item.startedAt > 0)
+  if (!taskTimes.length) return ''
+  const minStart = Math.min(...taskTimes.map(item => item.startedAt))
+  const endedValues = taskTimes.map(item => item.endedAt).filter(end => end > 0)
+  const derivedEnd = endedValues.length === taskTimes.length ? Math.max(...endedValues) : 0
+  const ms = resolveElapsedMs({ startedAt: minStart, endedAt: derivedEnd, status }, nowTick.value)
+  return ms === null ? '' : formatClockDuration(ms)
 }
 
 function postActions(job) {

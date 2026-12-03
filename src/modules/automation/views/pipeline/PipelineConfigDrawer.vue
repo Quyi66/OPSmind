@@ -440,41 +440,66 @@
                 </template>
 
                 <template v-else-if="task.atomCode === 'service-probe'">
-                  <el-form-item :label="t('pipelineEditor.probeMode')">
-                    <el-radio-group v-model="task.params.probeType" @change="onProbeTypeChange">
+                  <el-form-item :label="t('pipelineEditor.probeMode')" required>
+                    <el-radio-group v-model="probeTypeValue">
                       <el-radio value="http">HTTP / HTTPS</el-radio>
                       <el-radio value="tcp">{{ t('pipelineEditor.tcpPort') }}</el-radio>
                       <el-radio value="host">{{ t('pipelineEditor.hostReachability') }}</el-radio>
                     </el-radio-group>
+                    <p v-if="probeTypeValue === 'host'" class="bk-field-hint">
+                      {{ t('pipelineEditor.probeHostHint') }}
+                    </p>
                   </el-form-item>
                   <el-form-item
-                    :label="t(task.params.probeType === 'http' ? 'pipelineEditor.applicationUrl' : 'pipelineEditor.hostnameOrIp')"
+                    :label="t(probeTypeValue === 'http' ? 'pipelineEditor.applicationUrl' : 'pipelineEditor.hostnameOrIp')"
                     required
                   >
-                    <el-select
-                      v-if="hostOptions.length && task.params.probeType !== 'http'"
-                      v-model="task.target"
-                      filterable
-                      allow-create
-                      default-first-option
-                      style="width: 100%"
-                      @change="val => (task.params.target = val)"
-                    >
-                      <el-option v-for="h in hostOptions" :key="h" :label="h" :value="h" />
-                    </el-select>
                     <el-input
-                      v-else
-                      v-model.trim="task.target"
-                      @input="val => (task.params.target = val)"
+                      v-model.trim="probeTargetValue"
+                      clearable
+                      :placeholder="probeTypeValue === 'http' ? t('pipelineEditor.probeUrlPlaceholder', { variable: '${host}' }) : t('pipelineEditor.probeHostPlaceholder', { variable: '${host}' })"
+                    >
+                      <template v-if="probeTypeValue !== 'http'" #append>
+                        <el-button class="bk-probe-device-btn" @click="openProbeDeviceSelector">
+                          <i class="fas fa-server" style="margin-right: 4px" aria-hidden="true" />
+                          {{ t('pipelineEditor.selectDevice') }}
+                        </el-button>
+                      </template>
+                    </el-input>
+                  </el-form-item>
+                  <el-form-item v-if="probeTypeValue === 'tcp'" :label="t('pipelineEditor.tcpPort')" required>
+                    <el-input
+                      v-model.trim="probePortValue"
+                      :placeholder="t('pipelineEditor.probePortPlaceholder', { variable: '${port}' })"
+                    />
+                  </el-form-item>
+                  <el-form-item v-else-if="probeTypeValue === 'http'" :label="t('pipelineEditor.expectedStatusCode')">
+                    <el-input
+                      v-model.trim="probeExpectStatusValue"
+                      :placeholder="t('pipelineEditor.expectStatusPlaceholder')"
                     />
                   </el-form-item>
                   <div class="bk-two-col">
-                    <el-form-item v-if="task.params.probeType === 'tcp'" :label="t('pipelineEditor.tcpPort')" required>
-                      <el-input-number v-model="task.port" :min="1" :max="65535" @change="val => (task.params.port = val)" />
-                    </el-form-item>
                     <el-form-item :label="t('pipelineEditor.timeoutSeconds')">
-                      <el-input-number v-model="task.params.timeout" :min="1" :max="60" @change="val => (task.timeout = val)" />
+                      <el-input
+                        v-model.trim="probeTimeoutValue"
+                        :placeholder="t('pipelineEditor.probeTimeoutPlaceholder', { variable: '${timeout}' })"
+                      />
                     </el-form-item>
+                    <el-form-item :label="t('pipelineEditor.probeRetries')">
+                      <el-input
+                        v-model.trim="probeRetriesValue"
+                        :placeholder="t('pipelineEditor.probeRetriesPlaceholder', { variable: '${retries}' })"
+                      />
+                    </el-form-item>
+                  </div>
+                  <div
+                    v-if="currentJobHostsEmpty"
+                    class="bk-required-alert"
+                    style="margin-top: 6px; width: 100%"
+                  >
+                    <i class="fas fa-exclamation-triangle" aria-hidden="true" />
+                    <span>{{ t('pipelineEditor.missingProbeTargets') }}</span>
                   </div>
                 </template>
 
@@ -500,53 +525,36 @@
                   <div class="bk-bundle-cmds">
                     <div class="bk-bundle-cmd-row">
                       <span class="bk-bundle-cmd-index">1</span>
-                      <code>
-                        {{ task.params.packageManager === 'dnf' ? 'dnf' : 'yum' }} update{{ task.params.securityOnly ? ' --security' : '' }}
-                      </code>
-                      <span class="bk-bundle-cmd-note">{{ t('pipelineEditor.upgradePackages') }}</span>
+                      <div class="bk-bundle-cmd-content">
+                        <code>yum -y update</code>
+                        <span class="bk-bundle-cmd-note">{{ t('pipelineEditor.upgradePackagesNote') }}</span>
+                      </div>
                     </div>
-                    <div
-                      class="bk-bundle-cmd-row"
-                      :class="{ 'is-muted': task.params.autoReboot === false }"
-                    >
+                    <div class="bk-bundle-cmd-row">
                       <span class="bk-bundle-cmd-index">2</span>
-                      <code>reboot</code>
-                      <span class="bk-bundle-cmd-note">
-                        {{ t(task.params.autoReboot === false ? 'pipelineEditor.rebootDisabled' : 'pipelineEditor.rebootAndReconnect') }}
-                      </span>
+                      <div class="bk-bundle-cmd-content">
+                        <code>reboot</code>
+                        <span class="bk-bundle-cmd-note">{{ t('pipelineEditor.rebootAndReconnectNote') }}</span>
+                      </div>
                     </div>
                   </div>
-                  <el-form-item :label="t('pipelineEditor.packageManager')">
-                    <el-select v-model="task.params.packageManager" style="width: 100%">
-                      <el-option :label="t('pipelineEditor.detectPackageManager')" value="auto" />
-                      <el-option :label="t('pipelineEditor.forceYum')" value="yum" />
-                      <el-option :label="t('pipelineEditor.forceDnf')" value="dnf" />
-                    </el-select>
+                  <el-form-item :label="t('pipelineEditor.reconnectTimeout')">
+                    <el-input
+                      v-model.trim="patchWaitTimeoutValue"
+                      :placeholder="t('pipelineEditor.reconnectTimeoutPlaceholder', { variable: '${waitTimeoutSec}' })"
+                    />
+                    <p class="bk-field-hint">
+                      {{ t('pipelineEditor.patchUpgradeTimeoutHint') }}
+                    </p>
                   </el-form-item>
-                  <div class="bk-check-grid" style="margin-bottom: 10px">
-                    <el-checkbox v-model="task.params.backupRpmDb">
-                      {{ t('pipelineEditor.backupRpmDatabase') }}
-                    </el-checkbox>
-                    <el-checkbox v-model="task.params.securityOnly">
-                      {{ t('pipelineEditor.securityUpdatesOnly') }}
-                    </el-checkbox>
-                    <el-checkbox v-model="task.params.autoReboot">
-                      {{ t('pipelineEditor.rebootAfterUpgrade') }}
-                    </el-checkbox>
+                  <div
+                    v-if="currentJobHostsEmpty"
+                    class="bk-required-alert"
+                    style="margin-top: 6px; width: 100%"
+                  >
+                    <i class="fas fa-exclamation-triangle" aria-hidden="true" />
+                    <span>{{ t('pipelineEditor.missingPatchUpgradeTargets') }}</span>
                   </div>
-                  <template v-if="task.params.autoReboot !== false">
-                    <el-form-item :label="t('pipelineEditor.reconnectTimeout')">
-                      <el-input-number v-model="task.params.waitTimeoutSec" :min="30" :max="1800" />
-                    </el-form-item>
-                    <div class="bk-check-grid" style="margin-bottom: 10px">
-                      <el-checkbox v-model="task.params.waitReconnect">
-                        {{ t('pipelineEditor.waitForAgent') }}
-                      </el-checkbox>
-                      <el-checkbox v-model="task.params.verifyKernel">
-                        {{ t('pipelineEditor.verifyKernel') }}
-                      </el-checkbox>
-                    </div>
-                  </template>
                 </template>
 
                 <template v-else-if="task.atomCode === 'patch-install' || task.atomCode === 'patch-rollback'">
@@ -751,6 +759,14 @@
       job-type="script"
       @success="handleJaoJobCreated"
     />
+    <AcmDeviceSelectorDialog
+      v-if="probeDeviceSelectorVisible"
+      v-model="probeDeviceSelectorVisible"
+      ci-types="[auto]"
+      :options="probeDeviceSelectorOptions"
+      :allow-empty="false"
+      @confirm="handleProbeDeviceSelected"
+    />
   </Teleport>
 </template>
 
@@ -768,6 +784,7 @@ import { ATOM_MAP, COMMAND_TYPES } from './pipelineConstants.js'
 import { pipelineApiKey } from './pipelineApiAdapter.js'
 import {
   computeRetryWaitSec,
+  containsPipelineVariableRef,
   getEffectiveJobHosts,
   getGfsScriptFileName,
   getGfsScriptPath,
@@ -785,6 +802,9 @@ import {
 
 const CreateJobDialog = defineAsyncComponent(() =>
   import('@/modules/automation/components/job/JobListView/CreateJobDialog.vue').then(module => module.default)
+)
+const AcmDeviceSelectorDialog = defineAsyncComponent(() =>
+  import('@/modules/automation/components/job/schedule/components/AcmDeviceSelectorDialog.vue').then(module => module.default)
 )
 
 const props = defineProps({
@@ -1254,14 +1274,128 @@ const jobHostVarsText = computed({
   }
 })
 
-function onProbeTypeChange(probeType) {
-  if (!props.task) return
-  props.task.patchType = probeType
-  if (probeType === 'tcp' && !props.task.port) {
-    props.task.port = 443
-    props.task.params.port = 443
+const probeTypeValue = computed({
+  get() {
+    const raw = String(props.task?.params?.probeType || props.task?.patchType || 'http').trim().toLowerCase()
+    return ['http', 'tcp', 'host'].includes(raw) ? raw : 'http'
+  },
+  set(probeType) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    const normalized = ['http', 'tcp', 'host'].includes(probeType) ? probeType : 'http'
+    props.task.params.probeType = normalized
+    props.task.patchType = normalized
+    if (normalized === 'tcp' && !(props.task.params.port ?? props.task.port)) {
+      props.task.params.port = 443
+      props.task.port = 443
+    }
+  }
+})
+
+const probeTargetValue = computed({
+  get() {
+    return String(props.task?.params?.target ?? props.task?.target ?? '')
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    const text = String(val ?? '')
+    props.task.params.target = text
+    props.task.target = text
+  }
+})
+
+function parseEditableNumberOrVar(val) {
+  const text = String(val ?? '').trim()
+  if (!text) return ''
+  if (containsPipelineVariableRef(text)) return text
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text)
+  return text
+}
+
+const probePortValue = computed({
+  get() {
+    const raw = props.task?.params?.port ?? props.task?.port
+    return raw === null || raw === undefined ? '' : String(raw)
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    const parsed = parseEditableNumberOrVar(val)
+    props.task.params.port = parsed
+    props.task.port = parsed
+  }
+})
+
+const probeExpectStatusValue = computed({
+  get() {
+    return String(props.task?.params?.expectStatus ?? '')
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    props.task.params.expectStatus = String(val ?? '')
+  }
+})
+
+const probeTimeoutValue = computed({
+  get() {
+    const raw = props.task?.params?.timeout ?? props.task?.timeout
+    return raw === null || raw === undefined ? '10' : String(raw)
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    const parsed = parseEditableNumberOrVar(val)
+    props.task.params.timeout = parsed
+    props.task.timeout = parsed
+  }
+})
+
+const probeRetriesValue = computed({
+  get() {
+    const raw = props.task?.params?.retries
+    return raw === null || raw === undefined ? '2' : String(raw)
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    props.task.params.retries = parseEditableNumberOrVar(val)
+  }
+})
+
+const probeDeviceSelectorVisible = ref(false)
+const probeDeviceSelectorOptions = {
+  selectMode: 'host,recently',
+  selector: 'single'
+}
+
+function openProbeDeviceSelector() {
+  probeDeviceSelectorVisible.value = true
+}
+
+function handleProbeDeviceSelected(selectedHosts) {
+  const first = Array.isArray(selectedHosts) ? selectedHosts[0] : null
+  if (!first) return
+  const hostTarget = typeof first === 'string'
+    ? first.trim()
+    : String(first.value || first.IP || first.ip || first.hostname || first.key || '').trim()
+  if (hostTarget) {
+    probeTargetValue.value = hostTarget
   }
 }
+
+const patchWaitTimeoutValue = computed({
+  get() {
+    const raw = props.task?.params?.waitTimeoutSec
+    return raw === null || raw === undefined ? '300' : String(raw)
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    props.task.params.waitTimeoutSec = parseEditableNumberOrVar(val)
+  }
+})
 </script>
 
 <style scoped lang="scss">
@@ -1512,8 +1646,8 @@ function onProbeTypeChange(probeType) {
 .bk-bundle-cmds {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 10px 12px;
   margin-bottom: 12px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 6px;
@@ -1522,17 +1656,27 @@ function onProbeTypeChange(probeType) {
 
 .bk-bundle-cmd-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
   font-size: 12px;
 
+  & + .bk-bundle-cmd-row {
+    padding-top: 8px;
+    border-top: 1px dashed var(--el-border-color-lighter);
+  }
+
   code {
-    padding: 1px 6px;
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    white-space: nowrap;
+    padding: 2px 8px;
     border-radius: 4px;
     background: var(--el-bg-color);
     border: 1px solid var(--el-border-color-lighter);
     font-family: Consolas, 'Courier New', monospace;
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 1.45;
     color: var(--el-text-color-primary);
   }
 
@@ -1546,12 +1690,13 @@ function onProbeTypeChange(probeType) {
 }
 
 .bk-bundle-cmd-index {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
   border-radius: 50%;
   background: var(--el-color-primary-light-9);
   color: var(--el-color-primary);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -1559,9 +1704,17 @@ function onProbeTypeChange(probeType) {
   flex-shrink: 0;
 }
 
+.bk-bundle-cmd-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .bk-bundle-cmd-note {
-  margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.45;
   color: var(--el-text-color-secondary);
 }
 
@@ -1913,6 +2066,7 @@ function onProbeTypeChange(probeType) {
   line-height: 20px;
 }
 
+.bk-field-hint,
 .bk-script-variable-hint,
 .bk-cmd-editor__hint {
   font-size: 12px;
@@ -1925,6 +2079,11 @@ function onProbeTypeChange(probeType) {
     background: var(--el-fill-color-light);
     font-size: 11px;
   }
+}
+
+.bk-field-hint {
+  width: 100%;
+  margin: 4px 0 0;
 }
 
 .bk-script-variable-hint {

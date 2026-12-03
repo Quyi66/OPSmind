@@ -5,6 +5,7 @@ import { setLocale } from '@/core/i18n'
 import { getJobDetail } from '@/modules/automation/api/jao'
 import CreateJobDialog from '@/modules/automation/components/job/JobListView/CreateJobDialog.vue'
 import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
+import AcmDeviceSelectorDialog from '@/modules/automation/components/job/schedule/components/AcmDeviceSelectorDialog.vue'
 import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
 import { normalizeConfig } from './pipelineModel.js'
@@ -13,6 +14,9 @@ vi.mock('@/modules/automation/api/jao', () => ({ getJobDetail: vi.fn() }))
 vi.mock('@/modules/automation/api/pipeline', () => ({ unwrapPipelineData: response => response.data }))
 vi.mock('@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue', () => ({
   default: { template: '<div />' }
+}))
+vi.mock('@/modules/automation/components/job/schedule/components/AcmDeviceSelectorDialog.vue', () => ({
+  default: { emits: ['confirm', 'update:modelValue'], template: '<div />' }
 }))
 vi.mock('@/modules/automation/components/job/JobListView/FileSelectorDialog.vue', () => ({
   default: { emits: ['confirm', 'update:modelValue'], template: '<div />' }
@@ -254,6 +258,108 @@ it('shows the selected GFS script on the edit canvas when a saved step has a dif
     const card = wrapper.get('.bk-task-card')
     expect(card.get('strong').text()).toBe('update-package')
     expect(card.get('.bk-task-script-path').text()).toBe('脚本：bc')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('renders service-probe and patch-upgrade-bundle forms aligned with backend inputs', async () => {
+  const probeTask = reactive({
+    id: 'probe',
+    atomCode: 'service-probe',
+    name: '业务健康探活',
+    target: '',
+    params: { probeType: 'http', target: '', port: 443, expectStatus: '', timeout: 10, retries: 2 },
+    flowControl: {}
+  })
+  const job = reactive({ id: 'job-1', name: '应用组', hosts: [], tasks: [probeTask] })
+  const Slot = { template: '<div><slot /></div>' }
+  const InputWithAppend = {
+    inheritAttrs: false,
+    props: ['modelValue'],
+    emits: ['update:modelValue', 'input', 'clear'],
+    template: '<div><input v-bind="$attrs" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" /><slot name="append" /></div>'
+  }
+  const InputNumber = {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<input type="number" :value="modelValue" @input="$emit(\'update:modelValue\', Number($event.target.value))" />'
+  }
+  const wrapper = mount(PipelineConfigDrawer, {
+    props: {
+      visible: true,
+      inline: true,
+      config: {},
+      selectionType: 'task',
+      job,
+      task: probeTask,
+      systemTools: []
+    },
+    global: {
+      stubs: {
+        teleport: true,
+        'el-alert': { props: ['title'], template: '<div role="alert">{{ title }}</div>' },
+        'el-button': { template: '<button><slot /></button>' },
+        'el-form': Slot,
+        'el-form-item': { props: ['label'], template: '<div><label>{{ label }}</label><slot /></div>' },
+        'el-select': Slot,
+        'el-option': true,
+        'el-input': InputWithAppend,
+        'el-input-number': InputNumber,
+        'el-checkbox': true,
+        'el-radio': { props: ['value'], template: '<label><slot /></label>' },
+        'el-radio-group': Slot,
+        'el-tag': true
+      }
+    }
+  })
+
+  try {
+    expect(wrapper.text()).toContain('期望状态码')
+    expect(wrapper.text()).toContain('重试次数（间隔 3 秒）')
+    expect(wrapper.text()).toContain('仅作下发锚点')
+
+    probeTask.params.probeType = 'tcp'
+    await flushPromises()
+    expect(wrapper.text()).toContain('TCP 端口')
+    expect(wrapper.text()).not.toContain('期望状态码')
+
+    const portInput = wrapper.get('input[placeholder*="${port}"]')
+    await portInput.setValue('${svc_port}')
+    expect(probeTask.params.port).toBe('${svc_port}')
+
+    probeTask.params.probeType = 'host'
+    await flushPromises()
+    expect(wrapper.text()).toContain('22 端口')
+
+    await wrapper.get('.bk-probe-device-btn').trigger('click')
+    await flushPromises()
+    const deviceDialog = wrapper.getComponent(AcmDeviceSelectorDialog)
+    deviceDialog.vm.$emit('confirm', [{ key: 'host-id-1', value: '10.1.40.88', assetType: 'linux' }])
+    await flushPromises()
+    expect(probeTask.params.target).toBe('10.1.40.88')
+    expect(probeTask.target).toBe('10.1.40.88')
+
+    const upgradeTask = reactive({
+      id: 'upgrade',
+      atomCode: 'patch-upgrade-bundle',
+      name: '升级软件包',
+      target: 'yum -y update + reboot',
+      params: { waitTimeoutSec: 300 },
+      flowControl: {}
+    })
+    await wrapper.setProps({ task: upgradeTask })
+    await flushPromises()
+    expect(wrapper.text()).toContain('yum -y update')
+    expect(wrapper.text()).toContain('不做 yum clean all')
+    expect(wrapper.text()).toContain('等待节点重连超时 (秒)')
+    expect(wrapper.text()).toContain('timeoutMinutes')
+    expect(wrapper.text()).not.toContain('包管理器策略')
+    expect(wrapper.text()).not.toContain('仅更新安全补丁')
+
+    const waitInput = wrapper.get('input[placeholder*="${waitTimeoutSec}"]')
+    await waitInput.setValue('${upgrade_wait}')
+    expect(upgradeTask.params.waitTimeoutSec).toBe('${upgrade_wait}')
   } finally {
     wrapper.unmount()
   }

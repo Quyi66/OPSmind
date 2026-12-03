@@ -376,7 +376,7 @@
                   <template v-if="row.latest">
                     <div>{{ formatTime(row.latest.createdAt) }}</div>
                     <small class="pipeline-sub-muted">
-                      {{ t('pipelinePage.durationValue', { duration: row.latest.startedAt ? formatDuration((row.latest.endedAt || now) - row.latest.startedAt) : '—' }) }}
+                      {{ t('pipelinePage.durationValue', { duration: formatRunElapsed(row.latest) }) }}
                     </small>
                   </template>
                   <span v-else class="pipeline-sub-muted">—</span>
@@ -650,7 +650,7 @@
             </el-table-column>
             <el-table-column :label="t('pipelinePage.duration')" width="100">
               <template #default="{ row }">
-                {{ row.startedAt ? formatDuration((row.endedAt || now) - row.startedAt) : '—' }}
+                {{ formatRunElapsed(row) }}
               </template>
             </el-table-column>
             <el-table-column :label="t('pipelinePage.remark')" min-width="150" show-overflow-tooltip>
@@ -880,6 +880,7 @@ import {
   makeTask,
   newRun,
   normalizePipeline,
+  resolveElapsedMs,
   restartRun,
   retryFailedTask,
   statusMeta,
@@ -924,6 +925,12 @@ const currentLogin = authService.getCurrentUser()?.login || 'admin'
 const data = usePipelineWorkspace(currentLogin)
 
 const now = ref(Date.now())
+
+function formatRunElapsed(runItem) {
+  if (!runItem) return '—'
+  const ms = resolveElapsedMs(runItem, now.value)
+  return ms === null ? '—' : formatDuration(ms)
+}
 const search = ref('')
 const searchKeyword = ref('')
 const listStatuses = ref([])

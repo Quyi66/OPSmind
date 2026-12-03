@@ -24,6 +24,7 @@ import {
   toSkipPaths
 } from './pipelineApiAdapter.js'
 import {
+  formatTaskErrorMessage,
   getTaskValidationIssues,
   makeCheckIn,
   makeConfig,
@@ -31,6 +32,7 @@ import {
   makeStage,
   makeTask,
   normalizeTask,
+  resolveElapsedMs,
   validateConfig
 } from './pipelineModel.js'
 import {
@@ -185,6 +187,229 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     expect(roundTripped.stages[0].approval).toBe(true)
     expect(roundTripped.stages[0].jobs[0].tasks[0].flowControl.retryCount).toBe(2)
     expect(roundTripped.stages[0].jobs[0].tasks[1].atomCode).toBe('wait-window')
+  })
+
+  it('round-trips service-probe and patch-upgrade-bundle plugins with backend inputs', () => {
+    const httpProbe = makeTask('service-probe', 'HTTP 探活', 'https://${host}/health', {
+      apiKey: 'probe_http',
+      params: {
+        probeType: 'http',
+        target: 'https://${host}/health',
+        expectStatus: '200,204',
+        timeout: 15,
+        retries: 3
+      }
+    })
+    const tcpProbe = makeTask('service-probe', 'TCP 探活', '10.0.0.10', {
+      apiKey: 'probe_tcp',
+      params: {
+        probeType: 'tcp',
+        target: '10.0.0.10',
+        port: 8080,
+        timeout: 10,
+        retries: 0
+      }
+    })
+    const hostProbe = makeTask('service-probe', '主机探活', '${target_ip}', {
+      apiKey: 'probe_host',
+      params: {
+        probeType: 'host',
+        target: '${target_ip}',
+        timeout: 8,
+        retries: 2
+      }
+    })
+    const upgradeTask = makeTask('patch-upgrade-bundle', '升级软件包', 'yum -y update + reboot', {
+      apiKey: 'upgrade',
+      params: { waitTimeoutSec: 600 }
+    })
+
+    const cfg = makeConfig([
+      makeStage('变更与探活', [
+        makeJob('应用组', [upgradeTask, httpProbe, tcpProbe, hostProbe], 'host-1', {
+          apiKey: 'app',
+          hosts: ['host-1']
+        })
+      ], false, { apiKey: 'deploy' })
+    ])
+
+    expect(validateConfig(cfg)).toBe('')
+
+    const apiModel = toApiModel(cfg)
+    const apiTasks = apiModel.stages[0].jobs[0].tasks
+    expect(apiTasks[0]).toMatchObject({
+      key: 'upgrade',
+      plugin: 'patch-upgrade-bundle',
+      inputs: { waitTimeoutSec: 600 }
+    })
+    expect(apiTasks[1]).toMatchObject({
+      key: 'probe_http',
+      plugin: 'service-probe',
+      inputs: {
+        probeType: 'http',
+        target: 'https://${host}/health',
+        expectStatus: '200,204',
+        timeout: 15,
+        retries: 3
+      }
+    })
+    expect(apiTasks[1].inputs).not.toHaveProperty('port')
+    expect(apiTasks[2]).toMatchObject({
+      key: 'probe_tcp',
+      plugin: 'service-probe',
+      inputs: {
+        probeType: 'tcp',
+        target: '10.0.0.10',
+        port: 8080,
+        timeout: 10,
+        retries: 0
+      }
+    })
+    expect(apiTasks[2].inputs).not.toHaveProperty('expectStatus')
+    expect(apiTasks[3]).toMatchObject({
+      key: 'probe_host',
+      plugin: 'service-probe',
+      inputs: {
+        probeType: 'host',
+        target: '${target_ip}',
+        timeout: 8,
+        retries: 2
+      }
+    })
+    expect(apiTasks[3].inputs).not.toHaveProperty('port')
+
+    const restored = fromApiModel(apiModel)
+    const restoredTasks = restored.stages[0].jobs[0].tasks
+    expect(restoredTasks[0]).toMatchObject({
+      atomCode: 'patch-upgrade-bundle',
+      params: { waitTimeoutSec: 600 }
+    })
+    expect(restoredTasks[1]).toMatchObject({
+      atomCode: 'service-probe',
+      target: 'https://${host}/health',
+      params: {
+        probeType: 'http',
+        target: 'https://${host}/health',
+        expectStatus: '200,204',
+        timeout: 15,
+        retries: 3
+      }
+    })
+    expect(restoredTasks[2]).toMatchObject({
+      atomCode: 'service-probe',
+      target: '10.0.0.10',
+      params: {
+        probeType: 'tcp',
+        target: '10.0.0.10',
+        port: 8080,
+        timeout: 10,
+        retries: 0
+      }
+    })
+    expect(restoredTasks[3]).toMatchObject({
+      atomCode: 'service-probe',
+      target: '${target_ip}',
+      params: {
+        probeType: 'host',
+        target: '${target_ip}',
+        timeout: 8,
+        retries: 2
+      }
+    })
+  })
+
+  it('validates required hosts and inputs for service-probe and patch-upgrade-bundle', () => {
+    const probeNoHost = makeJob(
+      '探活作业',
+      [makeTask('service-probe', '健康探活', 'https://app/health', { params: { probeType: 'http', target: 'https://app/health' } })],
+      '未指定主机',
+      { hosts: [] }
+    )
+    expect(validateConfig(makeConfig([makeStage('阶段 1', [probeNoHost])]))).toContain('需选择目标主机')
+
+    const upgradeNoHost = makeJob(
+      '升级作业',
+      [makeTask('patch-upgrade-bundle', '升级软件包', 'yum -y update + reboot', { params: { waitTimeoutSec: 300 } })],
+      '未指定主机',
+      { hosts: [] }
+    )
+    expect(validateConfig(makeConfig([makeStage('阶段 1', [upgradeNoHost])]))).toContain('需选择目标主机')
+
+    const emptyProbe = makeTask('service-probe', '空探活', '', { params: { probeType: 'tcp', target: '', port: null, timeout: 90 } })
+    const issues = getTaskValidationIssues(emptyProbe)
+    expect(issues).toContain('未填写探活目标地址')
+    expect(issues).toContain('TCP 探活端口须为 1~65535 的整数')
+    expect(issues).toContain('探活超时须为 1~60 秒')
+
+    const badUpgrade = makeTask('patch-upgrade-bundle', '升级软件包', 'yum -y update + reboot', { params: { waitTimeoutSec: 0 } })
+    expect(getTaskValidationIssues(badUpgrade)).toContain('重连超时须为大于 0 的秒数')
+  })
+
+  it('allows variable references in numeric plugin inputs and defaults patch-upgrade timeoutMinutes to 60', () => {
+    const varProbe = makeTask('service-probe', '变量探活', '${host}', {
+      apiKey: 'probe_var',
+      params: {
+        probeType: 'tcp',
+        target: '${host}',
+        port: '${probe_port}',
+        timeout: '${probe_timeout}',
+        retries: '${probe_retries}'
+      }
+    })
+    const varUpgrade = makeTask('patch-upgrade-bundle', '升级软件包', 'yum -y update + reboot', {
+      apiKey: 'upgrade_var',
+      params: { waitTimeoutSec: '${wait_sec}' },
+      flowControl: { timeoutMinutes: undefined }
+    })
+
+    expect(getTaskValidationIssues(varProbe)).toEqual([])
+    expect(getTaskValidationIssues(varUpgrade)).toEqual([])
+
+    const cfg = makeConfig([
+      makeStage('变更', [makeJob('主机组', [varProbe, varUpgrade], 'h1', { hosts: ['h1'] })])
+    ])
+    expect(validateConfig(cfg)).toBe('')
+
+    const apiModel = toApiModel(cfg)
+    expect(apiModel.stages[0].jobs[0].tasks[0].inputs).toEqual({
+      probeType: 'tcp',
+      target: '${host}',
+      port: '${probe_port}',
+      timeout: '${probe_timeout}',
+      retries: '${probe_retries}'
+    })
+    expect(apiModel.stages[0].jobs[0].tasks[1]).toMatchObject({
+      plugin: 'patch-upgrade-bundle',
+      timeoutMinutes: 60,
+      inputs: { waitTimeoutSec: '${wait_sec}' }
+    })
+
+    const restored = fromApiModel(apiModel)
+    expect(restored.stages[0].jobs[0].tasks[0].params).toMatchObject({
+      port: '${probe_port}',
+      timeout: '${probe_timeout}',
+      retries: '${probe_retries}'
+    })
+    expect(restored.stages[0].jobs[0].tasks[1].params.waitTimeoutSec).toBe('${wait_sec}')
+    expect(restored.stages[0].jobs[0].tasks[1].flowControl.timeoutMinutes).toBe(60)
+  })
+
+  it('computes elapsed duration strictly from endTime or in-flight status and formats structured task errors', () => {
+    const start = 1700000000000
+    const end = start + 3601000 // 60:01
+    const later = start + 5083000 // 84:43
+
+    expect(resolveElapsedMs({ startedAt: start, endedAt: end, status: 'failed' }, later)).toBe(3601000)
+    expect(resolveElapsedMs({ startedAt: start, endedAt: end, status: 'timeout' }, later)).toBe(3601000)
+    expect(resolveElapsedMs({ startedAt: start, endedAt: 0, status: 'timeout' }, later)).toBeNull()
+    expect(resolveElapsedMs({ startedAt: start, endedAt: 0, status: 'failed' }, later)).toBeNull()
+    expect(resolveElapsedMs({ startedAt: start, endedAt: 0, status: 'running' }, later)).toBe(5083000)
+    expect(resolveElapsedMs({ startedAt: start, endedAt: 0, status: 'dependent_waiting' }, later)).toBe(5083000)
+    expect(resolveElapsedMs({ startedAt: start, endedAt: 0, status: 'approval' }, later)).toBe(5083000)
+
+    expect(formatTaskErrorMessage('{"UnreachableHosts":2}')).toBe('主机不可达：2 台')
+    expect(formatTaskErrorMessage('{"UnreachableHosts":1,"FailedTask":3}')).toBe('主机不可达：1 台，任务失败：3 项')
+    expect(formatTaskErrorMessage('plain timeout error')).toBe('plain timeout error')
   })
 
   it('hydrates build detail with state tree, outputs, waitUntil and review deadline', () => {

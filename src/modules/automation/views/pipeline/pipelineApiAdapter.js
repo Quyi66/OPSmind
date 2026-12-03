@@ -1,11 +1,12 @@
 import { t } from '@/core/i18n'
 /**
  * 流水线前后端数据模型双向适配器
- * 对应接口文档：docs/流水线-前端接口文档(3).md
+ * 对应接口文档：docs/流水线-前端接口文档(5).md
  * 负责在后端 model / state / pipeline / build / component 结构与前端画布/执行视图结构之间无损转换
  */
 import {
   clone,
+  containsPipelineVariableRef,
   getStageReviewerNames,
   inferAtomCode,
   makeCheckIn,
@@ -155,6 +156,15 @@ function toApiWhenExpression(conditions = [], explicitWhen = '') {
   return parts.length ? parts.join(' && ') : undefined
 }
 
+function resolveNumericOrVar(raw, { defaultValue, min = -Infinity, max = Infinity } = {}) {
+  if (containsPipelineVariableRef(raw)) return String(raw).trim()
+  if (raw === '' || raw === undefined || raw === null) return defaultValue
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) return defaultValue
+  const floored = Math.floor(parsed)
+  return Math.min(max, Math.max(min, floored))
+}
+
 function mapUiTaskToApi(task, usedTaskKeys) {
   const key = pipelineApiKey(task, 'task', usedTaskKeys)
   const fc = task.flowControl || {}
@@ -173,6 +183,32 @@ function mapUiTaskToApi(task, usedTaskKeys) {
     inputs = {
       command: rawCmd,
       commandType
+    }
+  } else if (atomCode === 'service-probe') {
+    plugin = 'service-probe'
+    const rawProbeType = String(task.params?.probeType || task.patchType || 'http').trim().toLowerCase()
+    const probeType = ['http', 'tcp', 'host'].includes(rawProbeType) ? rawProbeType : 'http'
+    const target = String(task.params?.target ?? task.target ?? '').trim()
+    const rawPort = task.params?.port ?? task.port
+    const portValue = containsPipelineVariableRef(rawPort)
+      ? String(rawPort).trim()
+      : resolveNumericOrVar(rawPort, { defaultValue: undefined, min: 1, max: 65535 })
+    const expectStatus = String(task.params?.expectStatus ?? '').trim()
+    const timeout = resolveNumericOrVar(task.params?.timeout ?? task.timeout, { defaultValue: 10, min: 1, max: 60 })
+    const retries = resolveNumericOrVar(task.params?.retries, { defaultValue: 2, min: 0 })
+    inputs = {
+      probeType,
+      target,
+      ...(probeType === 'tcp' && portValue !== undefined ? { port: portValue } : {}),
+      ...(probeType === 'http' && expectStatus ? { expectStatus } : {}),
+      timeout,
+      retries
+    }
+  } else if (atomCode === 'patch-upgrade-bundle') {
+    plugin = 'patch-upgrade-bundle'
+    const waitTimeoutSec = resolveNumericOrVar(task.params?.waitTimeoutSec, { defaultValue: 300, min: 1 })
+    inputs = {
+      waitTimeoutSec
     }
   } else if (atomCode === 'jao-job') {
     plugin = 'job'
@@ -228,13 +264,14 @@ function mapUiTaskToApi(task, usedTaskKeys) {
     )
   )
 
+  const defaultTimeoutMinutes = plugin === 'patch-upgrade-bundle' ? 60 : 30
   const apiTask = {
     key,
     name: String(task.name || t('pipeline.defaults.untitledStep')).trim(),
     plugin,
     inputs,
     runIf: mapUiTaskRunIf(task),
-    timeoutMinutes: Math.max(0, Number(fc.timeoutMinutes ?? 30) || 0),
+    timeoutMinutes: Math.max(0, Number(fc.timeoutMinutes ?? defaultTimeoutMinutes) || 0),
     retry: retryCount,
     retryIntervalSeconds,
     delaySeconds,
@@ -378,6 +415,22 @@ export function fromApiTask(apiTask = {}, idx = 0, jobPath = '') {
     target = firstLine.slice(0, 80)
     params.command = cmdText
     params.commandType = commandType
+  } else if (plugin === 'service-probe') {
+    atomCode = 'service-probe'
+    const rawProbeType = String(inputs.probeType || 'http').trim().toLowerCase()
+    const probeType = ['http', 'tcp', 'host'].includes(rawProbeType) ? rawProbeType : 'http'
+    const probeTarget = String(inputs.target ?? '').trim()
+    target = probeTarget
+    params.probeType = probeType
+    params.target = probeTarget
+    params.port = resolveNumericOrVar(inputs.port, { defaultValue: 443, min: 1, max: 65535 })
+    params.expectStatus = String(inputs.expectStatus ?? '').trim()
+    params.timeout = resolveNumericOrVar(inputs.timeout, { defaultValue: 10, min: 1, max: 60 })
+    params.retries = resolveNumericOrVar(inputs.retries, { defaultValue: 2, min: 0 })
+  } else if (plugin === 'patch-upgrade-bundle') {
+    atomCode = 'patch-upgrade-bundle'
+    target = 'yum -y update + reboot'
+    params.waitTimeoutSec = resolveNumericOrVar(inputs.waitTimeoutSec, { defaultValue: 300, min: 1 })
   } else if (plugin === 'job') {
     atomCode = 'jao-job'
     target = String(inputs.jobId || '')
@@ -396,6 +449,7 @@ export function fromApiTask(apiTask = {}, idx = 0, jobPath = '') {
 
   const retryNum = Math.min(5, Math.max(0, Number(apiTask.retry ?? 0) || 0))
   const key = String(apiTask.key || `task_${idx + 1}`)
+  const defaultTimeoutMinutes = plugin === 'patch-upgrade-bundle' ? 60 : 30
 
   return makeTask(atomCode, apiTask.name || key, target, {
     id: jobPath ? `${jobPath}/${key}` : key,
@@ -411,7 +465,7 @@ export function fromApiTask(apiTask = {}, idx = 0, jobPath = '') {
       retryCount: retryNum > 0 ? retryNum : 1,
       retryIntervalSec: Number(apiTask.retryIntervalSeconds ?? 60),
       waitBeforeSec: Number(apiTask.delaySeconds ?? 0),
-      timeoutMinutes: Number(apiTask.timeoutMinutes ?? 30),
+      timeoutMinutes: Number(apiTask.timeoutMinutes ?? defaultTimeoutMinutes),
       runCondition: mapApiTaskRunIfToUi(apiTask.runIf),
       conditions: []
     }

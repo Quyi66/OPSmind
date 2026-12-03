@@ -454,25 +454,19 @@ export const ATOM_CATALOG = [
   },
   {
     atomCode: 'patch-upgrade-bundle',
-    category: 'patch',
+    category: 'automation',
     get name() { return t('pipeline.atom.upgrade') },
     isBundle: true,
-    bundlePreview: 'yum update + reboot',
+    bundlePreview: 'yum -y update + reboot',
     legacyType: 'command',
     version: '1.latest',
     versions: ['1.latest'],
     icon: 'fa-cubes',
     color: '#409eff',
-    summary: '',
-    defaultTarget: 'yum update + reboot',
+    get summary() { return t('pipeline.atom.upgradeSummary') },
+    defaultTarget: 'yum -y update + reboot',
     defaultParams: {
-      packageManager: 'auto',
-      backupRpmDb: true,
-      securityOnly: false,
-      autoReboot: true,
-      waitReconnect: true,
-      waitTimeoutSec: 300,
-      verifyKernel: true
+      waitTimeoutSec: 300
     }
   },
   {
@@ -529,7 +523,7 @@ export const ATOM_CATALOG = [
   },
   {
     atomCode: 'service-probe',
-    category: 'patch',
+    category: 'automation',
     get name() { return t('pipeline.atom.probe') },
     legacyType: 'rest',
     version: '1.latest',
@@ -537,8 +531,8 @@ export const ATOM_CATALOG = [
     icon: 'fa-heartbeat',
     color: '#67c23a',
     get summary() { return t('pipeline.atom.probeSummary') },
-    defaultTarget: 'https://app.example.internal/health',
-    defaultParams: { probeType: 'http', target: 'https://app.example.internal/health', port: 443, timeout: 10, retries: 2 }
+    defaultTarget: '',
+    defaultParams: { probeType: 'http', target: '', port: 443, expectStatus: '', timeout: 10, retries: 2 }
   },
   {
     atomCode: 'patch-validate',
@@ -583,8 +577,15 @@ export const ATOM_CATALOG = [
 
 export const ATOM_MAP = Object.fromEntries(ATOM_CATALOG.map(atom => [atom.atomCode, atom]))
 
-// 对齐后端接口文档：内置插件包含 job / script / command / wait 四类
-const MARKET_VISIBLE_ATOM_CODES = ['jao-job', 'gfs-script', 'cmd-exec', 'wait-window']
+// 对齐后端接口文档：内置插件包含 job / script / command / wait / service-probe / patch-upgrade-bundle 六类
+const MARKET_VISIBLE_ATOM_CODES = [
+  'jao-job',
+  'gfs-script',
+  'cmd-exec',
+  'wait-window',
+  'service-probe',
+  'patch-upgrade-bundle'
+]
 
 export const COMMAND_TYPES = [
   { value: 'shell', label: 'shell' },

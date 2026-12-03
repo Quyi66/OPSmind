@@ -347,6 +347,17 @@ describe('pipeline canvas orchestration, execution engine, and API alignment', (
       '业务健康探活 (HTTP/TCP/Host)'
     ])
     expect(config.stages[0].jobs[0].tasks[2].position).toBe('after')
+    expect(config.stages[0].jobs[0].tasks[1].fixed).toBe(true)
+
+    // In regular pipelines (non-patchMode), patch-upgrade-bundle stays editable and unlocked
+    const generalConfig = makeConfig([])
+    insertAtomAtCanvasDrop(
+      generalConfig,
+      { atomCode: 'patch-upgrade-bundle', name: '升级软件包' },
+      { createStage: true }
+    )
+    expect(generalConfig.stages[0].jobs[0].tasks[0].atomCode).toBe('patch-upgrade-bundle')
+    expect(Boolean(generalConfig.stages[0].jobs[0].tasks[0].fixed)).toBe(false)
   })
 
   it('supports random failure injection and recovers cleanly on retry from failure', () => {

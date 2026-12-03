@@ -89,7 +89,7 @@ const isRestartFixedTask = task =>
         task.name === 'reboot')
   )
 
-export function expandAtomSelection(atom) {
+export function expandAtomSelection(atom, options = {}) {
   if (atom?.isCustom) {
     if (atom.scope === 'task' && atom.template) {
       return [cloneComponentWithFreshKeys(atom.template, 'task')]
@@ -121,7 +121,14 @@ export function expandAtomSelection(atom) {
     ]
   }
   if (atom?.atomCode === 'patch-upgrade-bundle') {
-    return [makeTask('patch-upgrade-bundle', '升级软件包', 'yum update + reboot', { fixed: true })]
+    return [
+      makeTask(
+        'patch-upgrade-bundle',
+        t('pipeline.atom.upgrade'),
+        'yum -y update + reboot',
+        options.fixedPatchBundle ? { fixed: true } : {}
+      )
+    ]
   }
   return [makeTask(atom?.atomCode || 'cmd-exec')]
 }
@@ -302,7 +309,7 @@ export function insertAtomAtCanvasDrop(config, atom, target = {}) {
   if (atom.template && ['stage', 'job'].includes(atom.scope)) {
     return insertStructuredComponent(config, atom, target)
   }
-  const tasks = expandAtomSelection(atom)
+  const tasks = expandAtomSelection(atom, { fixedPatchBundle: Boolean(config.patchMode) })
   if (!tasks.length) return null
 
   if (target.createStage || Number.isInteger(target.insertStageIndex)) {

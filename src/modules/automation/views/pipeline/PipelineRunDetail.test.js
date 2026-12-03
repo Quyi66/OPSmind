@@ -269,4 +269,100 @@ describe('pipeline task logs', () => {
     expect(logLines()).not.toContain('First run live output')
     expect(fetchPipelineRunLogText.mock.calls).toEqual([['run-1'], ['run-2'], ['run-1']])
   })
+
+  it('falls back to archived log-text when WebSocket closes without streaming and suppresses 404 while running', async () => {
+    vi.useFakeTimers()
+    fetchPipelineRunLogText
+      .mockRejectedValueOnce({ response: { status: 404 } })
+      .mockResolvedValueOnce({ data: 'Fallback archive output' })
+
+    openRun([makeTask('script', ['run-ws'])])
+    await selectTask('script')
+    expect(sockets).toHaveLength(1)
+
+    // First disconnect while log-text still returns 404: should NOT show logMissing warning
+    sockets[0].disconnect()
+    await flushPromises()
+    expect(fetchPipelineRunLogText).toHaveBeenCalledTimes(1)
+    expect(logLines().join('\n')).not.toContain('暂无法拉取作业日志')
+
+    // Reconnects after 2s, closes again without data, fallback log-text now succeeds
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(sockets).toHaveLength(2)
+    sockets[1].disconnect()
+    await flushPromises()
+    expect(fetchPipelineRunLogText).toHaveBeenCalledTimes(2)
+    expect(logLines()).toContain('Fallback archive output')
+  })
+
+  it('freezes job and task duration at endTime - startTime and formats structured UnreachableHosts/FailedTask errors', async () => {
+    const end = startedAt + (60 * 60 + 1) * 1000 // 60:01
+    const later = startedAt + (84 * 60 + 43) * 1000 // 84:43
+    const failedTask = {
+      ...makeTask('probe', ['run-fail'], 'timeout'),
+      name: '升级软件包',
+      startedAt,
+      endedAt: end,
+      error: '{"UnreachableHosts":1,"FailedTask":2}',
+      logs: ['[ERROR] {"UnreachableHosts":1,"FailedTask":2}']
+    }
+    const job = {
+      id: 'job',
+      name: '升级组',
+      status: 'timeout',
+      startedAt,
+      endedAt: end,
+      tasks: [failedTask]
+    }
+    const stage = { id: 'stage', name: '变更', status: 'failed', jobs: [job] }
+    const run = {
+      id: 'build-3',
+      number: 3,
+      status: 'failed',
+      isRemote: true,
+      attempts: [{}],
+      createdAt: startedAt,
+      startedAt,
+      endedAt: end,
+      states: {
+        probe: { status: 'timeout', startedAt, endedAt: end, error: failedTask.error }
+      },
+      jobStates: { job: 'timeout' },
+      stageStates: { stage: 'failed' },
+      stages: [stage],
+      snapshot: { stages: [stage] }
+    }
+
+    fetchPipelineRunLogText.mockResolvedValue({ data: '' })
+    wrapper = mount(PipelineRunDetail, {
+      props: { run, now: later },
+      global: {
+        stubs: {
+          'el-button': { template: '<button><slot /></button>' },
+          'el-checkbox': true,
+          'el-input': true,
+          'el-radio-button': true,
+          'el-radio-group': true,
+          'el-table': {
+            props: ['data'],
+            template: '<div><slot v-for="row in data" :row="row" /></div>'
+          },
+          'el-table-column': {
+            template: '<div><slot :row="{ id: \'probe\' }" /></div>'
+          },
+          'el-tag': { template: '<span><slot /></span>' },
+          teleport: true
+        }
+      }
+    })
+    await flushPromises()
+
+    expect(wrapper.get('.bk-job-duration').text()).toBe('60:01')
+    expect(wrapper.get('.bk-task-time').text()).toBe('60:01')
+    expect(wrapper.text()).toContain('主机不可达：1 台，任务失败：2 项')
+
+    await setLocale('en-US', { persist: false })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Unreachable hosts: 1, Failed tasks: 2')
+  })
 })

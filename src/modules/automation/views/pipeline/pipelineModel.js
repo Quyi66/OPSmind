@@ -50,6 +50,69 @@ export const TOOLS = {
 
 export const ACTIVE_STATUSES = ['queued', 'preparing', 'dependent_waiting', 'running', 'approval', 'waiting']
 
+export function isInFlightStatus(status) {
+  return ACTIVE_STATUSES.includes(String(status || ''))
+}
+
+/**
+ * 计算 Stage / Job / Task / Build 耗时（毫秒）：
+ * - 有 endedAt 时一律返回 endedAt - startedAt
+ * - 无 endedAt 时仅在途状态使用 now - startedAt，避免终态（失败/超时/取消）继续计时增长
+ */
+export function resolveElapsedMs({ startedAt, endedAt, status } = {}, now = Date.now()) {
+  const start = Number(startedAt || 0)
+  if (!start) return null
+  const end = Number(endedAt || 0)
+  if (end > 0) return Math.max(0, end - start)
+  if (isInFlightStatus(status)) return Math.max(0, Number(now || Date.now()) - start)
+  return null
+}
+
+const VARIABLE_REF_RE = /\$\{[^{}]+\}/
+
+export function containsPipelineVariableRef(value) {
+  return typeof value === 'string' && VARIABLE_REF_RE.test(value)
+}
+
+export function formatTaskErrorMessage(rawError) {
+  if (rawError === null || rawError === undefined || rawError === '') return ''
+  let parsed = null
+  if (typeof rawError === 'object' && !Array.isArray(rawError)) {
+    parsed = rawError
+  } else if (typeof rawError === 'string') {
+    const trimmed = rawError.trim()
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const candidate = JSON.parse(trimmed)
+        if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+          parsed = candidate
+        }
+      } catch {
+        parsed = null
+      }
+    }
+  }
+  if (!parsed) return String(rawError)
+
+  const parts = []
+  let matchedKnown = false
+  if (parsed.UnreachableHosts != null) {
+    matchedKnown = true
+    parts.push(t('pipelineRun.detail.errorUnreachableHosts', { count: parsed.UnreachableHosts }))
+  }
+  if (parsed.FailedTask != null) {
+    matchedKnown = true
+    parts.push(t('pipelineRun.detail.errorFailedTask', { count: parsed.FailedTask }))
+  }
+  if (!matchedKnown) return typeof rawError === 'string' ? rawError : JSON.stringify(rawError)
+  Object.entries(parsed).forEach(([key, value]) => {
+    if (key !== 'UnreachableHosts' && key !== 'FailedTask') {
+      parts.push(`${key}: ${value}`)
+    }
+  })
+  return parts.join(t('pipelineRun.detail.errorSeparator'))
+}
+
 export const clone = value => JSON.parse(JSON.stringify(value))
 
 let idCounter = 0
@@ -155,9 +218,9 @@ export function makeTask(typeOrAtom = 'cmd-exec', name, target, extra = {}) {
   const resolvedName = name || (atom ? atom.name : TOOLS[legacyType].label)
   const resolvedTarget = target || (atom ? atom.defaultTarget : TOOLS[legacyType].target)
   const baseParams = resolvedAtom ? clone(resolvedAtom.defaultParams) : {}
-  if (atomCode === 'service-probe' && extra.patchType) {
-    baseParams.probeType = extra.patchType
-    baseParams.target = resolvedTarget
+  if (atomCode === 'service-probe') {
+    if (extra.patchType) baseParams.probeType = extra.patchType
+    if (resolvedTarget && extra.params?.target === undefined) baseParams.target = resolvedTarget
   }
   return {
     id: makeId('step'),
@@ -193,10 +256,10 @@ export function normalizeTask(raw = {}) {
   const legacyType = TOOLS[raw.type] ? raw.type : atom.legacyType
   const defaultParams = clone(atom.defaultParams || {})
   if (atomCode === 'service-probe') {
-    defaultParams.probeType = raw.patchType || raw.params?.probeType || 'http'
-    defaultParams.target = raw.target || raw.params?.target || defaultParams.target
-    if (raw.port) defaultParams.port = raw.port
-    if (raw.timeout) defaultParams.timeout = raw.timeout
+    defaultParams.probeType = raw.params?.probeType || raw.patchType || 'http'
+    defaultParams.target = raw.params?.target ?? raw.target ?? defaultParams.target
+    if (raw.port != null && raw.params?.port == null) defaultParams.port = raw.port
+    if (raw.timeout != null && raw.params?.timeout == null) defaultParams.timeout = raw.timeout
   }
   if (atomCode === 'jao-job' && raw.toolId) {
     defaultParams.toolId = raw.toolId
@@ -246,7 +309,14 @@ export const PLACEHOLDER_JOB_ENVIRONMENTS = new Set([
   '无编译环境'
 ])
 
-export const BACKEND_SUPPORTED_ATOMS = new Set(['jao-job', 'gfs-script', 'cmd-exec', 'wait-window'])
+export const BACKEND_SUPPORTED_ATOMS = new Set([
+  'jao-job',
+  'gfs-script',
+  'cmd-exec',
+  'wait-window',
+  'service-probe',
+  'patch-upgrade-bundle'
+])
 
 export function makeJob(
   name = t('pipeline.defaults.job'),
@@ -556,6 +626,12 @@ export function jobRequiresHosts(job) {
   if (enabledTasks.some(t => t.atomCode === 'cmd-exec')) {
     return { required: true, reason: t('pipeline.validation.hostsForCommand') }
   }
+  if (enabledTasks.some(t => t.atomCode === 'service-probe')) {
+    return { required: true, reason: t('pipeline.validation.hostsForProbe') }
+  }
+  if (enabledTasks.some(t => t.atomCode === 'patch-upgrade-bundle')) {
+    return { required: true, reason: t('pipeline.validation.hostsForPatchUpgrade') }
+  }
   if (enabledTasks.some(t => t.atomCode === 'jao-job' && String(t.params?.hostsParam || '').trim())) {
     return { required: true, reason: t('pipeline.validation.hostsForJao') }
   }
@@ -592,6 +668,43 @@ export function getTaskValidationIssues(task) {
     const delay = Number(task.flowControl?.waitBeforeSec ?? task.params?.delaySeconds ?? 0)
     if (!Number.isFinite(delay) || delay < 0 || delay > 86400) {
       issues.push(t('pipeline.validation.waitSeconds'))
+    }
+  } else if (atomCode === 'service-probe') {
+    const probeType = String(task.params?.probeType || task.patchType || 'http').trim().toLowerCase()
+    const target = String(task.params?.target ?? task.target ?? '').trim()
+    if (!target) {
+      issues.push(t('pipeline.validation.enterProbeTarget'))
+    }
+    if (probeType === 'tcp') {
+      const rawPort = task.params?.port ?? task.port
+      if (!containsPipelineVariableRef(rawPort)) {
+        const port = Number(rawPort)
+        if (rawPort === '' || rawPort === null || rawPort === undefined || !Number.isInteger(port) || port < 1 || port > 65535) {
+          issues.push(t('pipeline.validation.probePort'))
+        }
+      }
+    }
+    const rawTimeout = task.params?.timeout ?? task.timeout
+    if (rawTimeout !== '' && rawTimeout !== null && rawTimeout !== undefined && !containsPipelineVariableRef(rawTimeout)) {
+      const timeout = Number(rawTimeout)
+      if (!Number.isFinite(timeout) || timeout < 1 || timeout > 60) {
+        issues.push(t('pipeline.validation.probeTimeout'))
+      }
+    }
+    const rawRetries = task.params?.retries
+    if (rawRetries !== '' && rawRetries !== null && rawRetries !== undefined && !containsPipelineVariableRef(rawRetries)) {
+      const retries = Number(rawRetries)
+      if (!Number.isInteger(retries) || retries < 0) {
+        issues.push(t('pipeline.validation.probeRetries'))
+      }
+    }
+  } else if (atomCode === 'patch-upgrade-bundle') {
+    const rawWait = task.params?.waitTimeoutSec
+    if (rawWait !== '' && rawWait !== null && rawWait !== undefined && !containsPipelineVariableRef(rawWait)) {
+      const waitTimeoutSec = Number(rawWait)
+      if (!Number.isFinite(waitTimeoutSec) || waitTimeoutSec < 1) {
+        issues.push(t('pipeline.validation.patchWaitTimeout'))
+      }
     }
   } else if (!BACKEND_SUPPORTED_ATOMS.has(atomCode)) {
     issues.push(t('pipeline.validation.unsupportedPlugin'))

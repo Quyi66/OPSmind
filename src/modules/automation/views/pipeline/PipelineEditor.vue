@@ -717,7 +717,7 @@ async function applySelectedAtom(rawAtom) {
     }
     if (atom.isBundle && selectedJob.value) {
       const idx = selectedJob.value.tasks.indexOf(reselectingTask.value)
-      const tasks = expandAtomSelection(atom)
+      const tasks = expandAtomSelection(atom, { fixedPatchBundle: Boolean(draft.value.patchMode) })
       if (idx >= 0) {
         selectedJob.value.tasks.splice(idx, 1, ...tasks)
         syncJobTaskPositions(selectedJob.value)
@@ -745,7 +745,7 @@ async function applySelectedAtom(rawAtom) {
     const stage = draft.value.stages.find(s => s.id === addingTarget.value.stageId)
     const job = stage?.jobs.find(j => j.id === addingTarget.value.jobId)
     if (!job) return
-    const tasks = expandAtomSelection(atom)
+    const tasks = expandAtomSelection(atom, { fixedPatchBundle: Boolean(draft.value.patchMode) })
     job.tasks.push(...tasks)
     syncJobTaskPositions(job)
     addingTarget.value = null
