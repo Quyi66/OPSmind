@@ -532,7 +532,7 @@ export const ATOM_CATALOG = [
     color: '#67c23a',
     get summary() { return t('pipeline.atom.probeSummary') },
     defaultTarget: '',
-    defaultParams: { probeType: 'http', target: '', port: 443, expectStatus: '', timeout: 10, retries: 2 }
+    defaultParams: { probeType: 'http', target: '', port: 443, expectStatus: '', timeout: 10, retries: 2, interval: 10 }
   },
   {
     atomCode: 'patch-validate',

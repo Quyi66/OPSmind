@@ -196,13 +196,15 @@ function mapUiTaskToApi(task, usedTaskKeys) {
     const expectStatus = String(task.params?.expectStatus ?? '').trim()
     const timeout = resolveNumericOrVar(task.params?.timeout ?? task.timeout, { defaultValue: 10, min: 1, max: 60 })
     const retries = resolveNumericOrVar(task.params?.retries, { defaultValue: 2, min: 0 })
+    const interval = resolveNumericOrVar(task.params?.interval, { defaultValue: 10, min: 1, max: 300 })
     inputs = {
       probeType,
       target,
       ...(probeType === 'tcp' && portValue !== undefined ? { port: portValue } : {}),
       ...(probeType === 'http' && expectStatus ? { expectStatus } : {}),
       timeout,
-      retries
+      retries,
+      interval
     }
   } else if (atomCode === 'patch-upgrade-bundle') {
     plugin = 'patch-upgrade-bundle'
@@ -427,6 +429,7 @@ export function fromApiTask(apiTask = {}, idx = 0, jobPath = '') {
     params.expectStatus = String(inputs.expectStatus ?? '').trim()
     params.timeout = resolveNumericOrVar(inputs.timeout, { defaultValue: 10, min: 1, max: 60 })
     params.retries = resolveNumericOrVar(inputs.retries, { defaultValue: 2, min: 0 })
+    params.interval = resolveNumericOrVar(inputs.interval, { defaultValue: 10, min: 1, max: 300 })
   } else if (plugin === 'patch-upgrade-bundle') {
     atomCode = 'patch-upgrade-bundle'
     target = 'yum -y update + reboot'

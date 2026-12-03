@@ -736,6 +736,10 @@ async function applySelectedAtom(rawAtom) {
     task.target = atom.defaultTarget
     task.version = atom.version
     task.params = clone(atom.defaultParams)
+    if (atom.atomCode === 'service-probe') {
+      if (!task.flowControl) task.flowControl = {}
+      task.flowControl.waitBeforeSec = 60
+    }
     reselectingTask.value = null
     atomMarketVisible.value = false
     drawerVisible.value = true

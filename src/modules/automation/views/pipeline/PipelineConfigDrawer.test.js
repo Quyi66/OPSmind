@@ -316,17 +316,25 @@ it('renders service-probe and patch-upgrade-bundle forms aligned with backend in
 
   try {
     expect(wrapper.text()).toContain('期望状态码')
-    expect(wrapper.text()).toContain('重试次数（间隔 3 秒）')
+    expect(wrapper.text()).toContain('重试次数')
+    expect(wrapper.text()).toContain('重试间隔（秒）')
+    expect(wrapper.text()).toContain('总等待约 重试次数 × 间隔，接在重启后面时要覆盖业务启动时间')
     expect(wrapper.text()).toContain('仅作下发锚点')
+
+    const httpNumberInputs = wrapper.findAll('input[type="number"]')
+    await httpNumberInputs[0].setValue('30')
+    expect(probeTask.params.timeout).toBe(30)
+    await httpNumberInputs[2].setValue('30')
+    expect(probeTask.params.interval).toBe(30)
 
     probeTask.params.probeType = 'tcp'
     await flushPromises()
     expect(wrapper.text()).toContain('TCP 端口')
     expect(wrapper.text()).not.toContain('期望状态码')
 
-    const portInput = wrapper.get('input[placeholder*="${port}"]')
-    await portInput.setValue('${svc_port}')
-    expect(probeTask.params.port).toBe('${svc_port}')
+    const tcpNumberInputs = wrapper.findAll('input[type="number"]')
+    await tcpNumberInputs[0].setValue('8080')
+    expect(probeTask.params.port).toBe(8080)
 
     probeTask.params.probeType = 'host'
     await flushPromises()
@@ -357,9 +365,9 @@ it('renders service-probe and patch-upgrade-bundle forms aligned with backend in
     expect(wrapper.text()).not.toContain('包管理器策略')
     expect(wrapper.text()).not.toContain('仅更新安全补丁')
 
-    const waitInput = wrapper.get('input[placeholder*="${waitTimeoutSec}"]')
-    await waitInput.setValue('${upgrade_wait}')
-    expect(upgradeTask.params.waitTimeoutSec).toBe('${upgrade_wait}')
+    const waitInput = wrapper.findAll('input[type="number"]')[0]
+    await waitInput.setValue('600')
+    expect(upgradeTask.params.waitTimeoutSec).toBe(600)
   } finally {
     wrapper.unmount()
   }

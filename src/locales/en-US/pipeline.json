@@ -141,6 +141,7 @@
     "probePort": "TCP port must be an integer between 1 and 65535",
     "probeTimeout": "Probe timeout must be between 1 and 60 seconds",
     "probeRetries": "Probe retries must be a non-negative integer",
+    "probeInterval": "Probe retry interval must be between 1 and 300 seconds",
     "patchWaitTimeout": "Reconnect timeout must be greater than 0 seconds",
     "waitSeconds": "The wait time must be between 0 and 86,400 seconds",
     "unsupportedPlugin": "Select a supported plugin: JAO job, GFS script, ad hoc command, wait step, service health probe, or upgrade packages",

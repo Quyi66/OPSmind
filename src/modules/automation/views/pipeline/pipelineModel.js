@@ -239,7 +239,7 @@ export function makeTask(typeOrAtom = 'cmd-exec', name, target, extra = {}) {
       retryOnFail: false,
       retryCount: 1,
       retryIntervalSec: 3,
-      waitBeforeSec: 0,
+      waitBeforeSec: atomCode === 'service-probe' ? 60 : 0,
       retryWaitMode: 'retry-interval', // 'retry-interval' | 'reuse-wait' | 'combined'
       timeoutMinutes: 60,
       runCondition: 'PRE_TASK_SUCCESS',
@@ -696,6 +696,13 @@ export function getTaskValidationIssues(task) {
       const retries = Number(rawRetries)
       if (!Number.isInteger(retries) || retries < 0) {
         issues.push(t('pipeline.validation.probeRetries'))
+      }
+    }
+    const rawInterval = task.params?.interval
+    if (rawInterval !== '' && rawInterval !== null && rawInterval !== undefined && !containsPipelineVariableRef(rawInterval)) {
+      const interval = Number(rawInterval)
+      if (!Number.isFinite(interval) || interval < 1 || interval > 300) {
+        issues.push(t('pipeline.validation.probeInterval'))
       }
     }
   } else if (atomCode === 'patch-upgrade-bundle') {

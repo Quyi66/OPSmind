@@ -197,7 +197,8 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
         target: 'https://${host}/health',
         expectStatus: '200,204',
         timeout: 15,
-        retries: 3
+        retries: 3,
+        interval: 20
       }
     })
     const tcpProbe = makeTask('service-probe', 'TCP 探活', '10.0.0.10', {
@@ -207,7 +208,8 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
         target: '10.0.0.10',
         port: 8080,
         timeout: 10,
-        retries: 0
+        retries: 0,
+        interval: 15
       }
     })
     const hostProbe = makeTask('service-probe', '主机探活', '${target_ip}', {
@@ -245,12 +247,14 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     expect(apiTasks[1]).toMatchObject({
       key: 'probe_http',
       plugin: 'service-probe',
+      delaySeconds: 60,
       inputs: {
         probeType: 'http',
         target: 'https://${host}/health',
         expectStatus: '200,204',
         timeout: 15,
-        retries: 3
+        retries: 3,
+        interval: 20
       }
     })
     expect(apiTasks[1].inputs).not.toHaveProperty('port')
@@ -262,7 +266,8 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
         target: '10.0.0.10',
         port: 8080,
         timeout: 10,
-        retries: 0
+        retries: 0,
+        interval: 15
       }
     })
     expect(apiTasks[2].inputs).not.toHaveProperty('expectStatus')
@@ -273,7 +278,8 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
         probeType: 'host',
         target: '${target_ip}',
         timeout: 8,
-        retries: 2
+        retries: 2,
+        interval: 10
       }
     })
     expect(apiTasks[3].inputs).not.toHaveProperty('port')
@@ -335,11 +341,12 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     )
     expect(validateConfig(makeConfig([makeStage('阶段 1', [upgradeNoHost])]))).toContain('需选择目标主机')
 
-    const emptyProbe = makeTask('service-probe', '空探活', '', { params: { probeType: 'tcp', target: '', port: null, timeout: 90 } })
+    const emptyProbe = makeTask('service-probe', '空探活', '', { params: { probeType: 'tcp', target: '', port: null, timeout: 90, interval: 301 } })
     const issues = getTaskValidationIssues(emptyProbe)
     expect(issues).toContain('未填写探活目标地址')
     expect(issues).toContain('TCP 探活端口须为 1~65535 的整数')
     expect(issues).toContain('探活超时须为 1~60 秒')
+    expect(issues).toContain('探活重试间隔须为 1~300 秒')
 
     const badUpgrade = makeTask('patch-upgrade-bundle', '升级软件包', 'yum -y update + reboot', { params: { waitTimeoutSec: 0 } })
     expect(getTaskValidationIssues(badUpgrade)).toContain('重连超时须为大于 0 的秒数')
@@ -353,7 +360,8 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
         target: '${host}',
         port: '${probe_port}',
         timeout: '${probe_timeout}',
-        retries: '${probe_retries}'
+        retries: '${probe_retries}',
+        interval: '${probe_interval}'
       }
     })
     const varUpgrade = makeTask('patch-upgrade-bundle', '升级软件包', 'yum -y update + reboot', {
@@ -376,7 +384,8 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
       target: '${host}',
       port: '${probe_port}',
       timeout: '${probe_timeout}',
-      retries: '${probe_retries}'
+      retries: '${probe_retries}',
+      interval: '${probe_interval}'
     })
     expect(apiModel.stages[0].jobs[0].tasks[1]).toMatchObject({
       plugin: 'patch-upgrade-bundle',
@@ -388,7 +397,8 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     expect(restored.stages[0].jobs[0].tasks[0].params).toMatchObject({
       port: '${probe_port}',
       timeout: '${probe_timeout}',
-      retries: '${probe_retries}'
+      retries: '${probe_retries}',
+      interval: '${probe_interval}'
     })
     expect(restored.stages[0].jobs[0].tasks[1].params.waitTimeoutSec).toBe('${wait_sec}')
     expect(restored.stages[0].jobs[0].tasks[1].flowControl.timeoutMinutes).toBe(60)

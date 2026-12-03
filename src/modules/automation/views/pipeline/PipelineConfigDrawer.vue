@@ -467,32 +467,75 @@
                       </template>
                     </el-input>
                   </el-form-item>
-                  <el-form-item v-if="probeTypeValue === 'tcp'" :label="t('pipelineEditor.tcpPort')" required>
-                    <el-input
-                      v-model.trim="probePortValue"
-                      :placeholder="t('pipelineEditor.probePortPlaceholder', { variable: '${port}' })"
-                    />
-                  </el-form-item>
-                  <el-form-item v-else-if="probeTypeValue === 'http'" :label="t('pipelineEditor.expectedStatusCode')">
-                    <el-input
-                      v-model.trim="probeExpectStatusValue"
-                      :placeholder="t('pipelineEditor.expectStatusPlaceholder')"
-                    />
-                  </el-form-item>
-                  <div class="bk-two-col">
-                    <el-form-item :label="t('pipelineEditor.timeoutSeconds')">
-                      <el-input
-                        v-model.trim="probeTimeoutValue"
-                        :placeholder="t('pipelineEditor.probeTimeoutPlaceholder', { variable: '${timeout}' })"
+                  <div v-if="probeTypeValue === 'tcp'" class="bk-two-col">
+                    <el-form-item :label="t('pipelineEditor.tcpPort')" required>
+                      <el-input-number
+                        v-model="probePortValue"
+                        :min="1"
+                        :max="65535"
+                        :step="1"
+                        step-strictly
                       />
                     </el-form-item>
-                    <el-form-item :label="t('pipelineEditor.probeRetries')">
-                      <el-input
-                        v-model.trim="probeRetriesValue"
-                        :placeholder="t('pipelineEditor.probeRetriesPlaceholder', { variable: '${retries}' })"
+                    <el-form-item :label="t('pipelineEditor.timeoutSeconds')">
+                      <el-input-number
+                        v-model="probeTimeoutValue"
+                        :min="1"
+                        :max="60"
+                        :step="1"
+                        step-strictly
                       />
                     </el-form-item>
                   </div>
+                  <div v-else-if="probeTypeValue === 'http'" class="bk-two-col">
+                    <el-form-item :label="t('pipelineEditor.expectedStatusCode')">
+                      <el-input
+                        v-model.trim="probeExpectStatusValue"
+                        :placeholder="t('pipelineEditor.expectStatusPlaceholder')"
+                      />
+                    </el-form-item>
+                    <el-form-item :label="t('pipelineEditor.timeoutSeconds')">
+                      <el-input-number
+                        v-model="probeTimeoutValue"
+                        :min="1"
+                        :max="60"
+                        :step="1"
+                        step-strictly
+                      />
+                    </el-form-item>
+                  </div>
+                  <el-form-item v-else :label="t('pipelineEditor.timeoutSeconds')">
+                    <el-input-number
+                      v-model="probeTimeoutValue"
+                      :min="1"
+                      :max="60"
+                      :step="1"
+                      step-strictly
+                    />
+                  </el-form-item>
+                  <div class="bk-two-col">
+                    <el-form-item :label="t('pipelineEditor.probeRetries')">
+                      <el-input-number
+                        v-model="probeRetriesValue"
+                        :min="0"
+                        :max="100"
+                        :step="1"
+                        step-strictly
+                      />
+                    </el-form-item>
+                    <el-form-item :label="t('pipelineEditor.probeInterval')">
+                      <el-input-number
+                        v-model="probeIntervalValue"
+                        :min="1"
+                        :max="300"
+                        :step="1"
+                        step-strictly
+                      />
+                    </el-form-item>
+                  </div>
+                  <p class="bk-script-variable-hint">
+                    {{ t('pipelineEditor.probeIntervalHint') }}
+                  </p>
                   <div
                     v-if="currentJobHostsEmpty"
                     class="bk-required-alert"
@@ -539,9 +582,12 @@
                     </div>
                   </div>
                   <el-form-item :label="t('pipelineEditor.reconnectTimeout')">
-                    <el-input
-                      v-model.trim="patchWaitTimeoutValue"
-                      :placeholder="t('pipelineEditor.reconnectTimeoutPlaceholder', { variable: '${waitTimeoutSec}' })"
+                    <el-input-number
+                      v-model="patchWaitTimeoutValue"
+                      :min="1"
+                      :max="86400"
+                      :step="30"
+                      step-strictly
                     />
                     <p class="bk-field-hint">
                       {{ t('pipelineEditor.patchUpgradeTimeoutHint') }}
@@ -784,7 +830,6 @@ import { ATOM_MAP, COMMAND_TYPES } from './pipelineConstants.js'
 import { pipelineApiKey } from './pipelineApiAdapter.js'
 import {
   computeRetryWaitSec,
-  containsPipelineVariableRef,
   getEffectiveJobHosts,
   getGfsScriptFileName,
   getGfsScriptPath,
@@ -1305,25 +1350,17 @@ const probeTargetValue = computed({
   }
 })
 
-function parseEditableNumberOrVar(val) {
-  const text = String(val ?? '').trim()
-  if (!text) return ''
-  if (containsPipelineVariableRef(text)) return text
-  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text)
-  return text
-}
-
 const probePortValue = computed({
   get() {
     const raw = props.task?.params?.port ?? props.task?.port
-    return raw === null || raw === undefined ? '' : String(raw)
+    const parsed = Number(raw)
+    return raw === '' || raw === null || raw === undefined || !Number.isFinite(parsed) ? undefined : parsed
   },
   set(val) {
     if (!props.task) return
     if (!props.task.params) props.task.params = {}
-    const parsed = parseEditableNumberOrVar(val)
-    props.task.params.port = parsed
-    props.task.port = parsed
+    props.task.params.port = val
+    props.task.port = val
   }
 })
 
@@ -1341,26 +1378,44 @@ const probeExpectStatusValue = computed({
 const probeTimeoutValue = computed({
   get() {
     const raw = props.task?.params?.timeout ?? props.task?.timeout
-    return raw === null || raw === undefined ? '10' : String(raw)
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 10
   },
   set(val) {
     if (!props.task) return
     if (!props.task.params) props.task.params = {}
-    const parsed = parseEditableNumberOrVar(val)
-    props.task.params.timeout = parsed
-    props.task.timeout = parsed
+    const parsed = Number(val)
+    const next = Number.isFinite(parsed) ? Math.min(60, Math.max(1, Math.floor(parsed))) : 10
+    props.task.params.timeout = next
+    props.task.timeout = next
   }
 })
 
 const probeRetriesValue = computed({
   get() {
     const raw = props.task?.params?.retries
-    return raw === null || raw === undefined ? '2' : String(raw)
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 2
   },
   set(val) {
     if (!props.task) return
     if (!props.task.params) props.task.params = {}
-    props.task.params.retries = parseEditableNumberOrVar(val)
+    const parsed = Number(val)
+    props.task.params.retries = Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : 2
+  }
+})
+
+const probeIntervalValue = computed({
+  get() {
+    const raw = props.task?.params?.interval
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 10
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    const parsed = Number(val)
+    props.task.params.interval = Number.isFinite(parsed) ? Math.min(300, Math.max(1, Math.floor(parsed))) : 10
   }
 })
 
@@ -1388,12 +1443,14 @@ function handleProbeDeviceSelected(selectedHosts) {
 const patchWaitTimeoutValue = computed({
   get() {
     const raw = props.task?.params?.waitTimeoutSec
-    return raw === null || raw === undefined ? '300' : String(raw)
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 300
   },
   set(val) {
     if (!props.task) return
     if (!props.task.params) props.task.params = {}
-    props.task.params.waitTimeoutSec = parseEditableNumberOrVar(val)
+    const parsed = Number(val)
+    props.task.params.waitTimeoutSec = Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 300
   }
 })
 </script>

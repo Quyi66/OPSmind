@@ -141,6 +141,7 @@
     "probePort": "TCP 探活端口须为 1~65535 的整数",
     "probeTimeout": "探活超时须为 1~60 秒",
     "probeRetries": "探活重试次数须为非负整数",
+    "probeInterval": "探活重试间隔须为 1~300 秒",
     "patchWaitTimeout": "重连超时须为大于 0 的秒数",
     "waitSeconds": "等待时长须为 0~86400 秒",
     "unsupportedPlugin": "非后端受支持插件，请重选为 JAO 作业 / GFS 脚本 / 临时命令 / 纯等待 / 业务健康探活 / 升级软件包",
