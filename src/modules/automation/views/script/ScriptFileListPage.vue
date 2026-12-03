@@ -231,10 +231,6 @@
                   {{ row._stageIndicator.text }}
                 </el-tag>
               </a>
-              <PipelineRefBadge
-                v-if="!row.directory && !row._isParentDir"
-                :references="getScriptReferences(row.path || row.name)"
-              />
 
               <!-- 操作下拉菜单 -->
               <el-dropdown
@@ -452,8 +448,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as gfsApi from '@/modules/automation/api/gfs'
 import { sortScriptFiles } from '@/modules/automation/utils/scriptFileSort'
 import { toKnownNumber } from '@/utils/workspacePresentation'
-import PipelineRefBadge from '../../components/shared/PipelineRefBadge.vue'
-import { usePipelineReferences } from '../../composables/usePipelineReferences.js'
 import {
   AddScriptDialog,
   AddFolderDialog,
@@ -698,14 +692,11 @@ const canPaste = computed(() => {
   return !isPasteInCut && clipboardDir.value !== currentDir.value
 })
 
-const { loadReferences: loadPipelineReferences, getScriptReferences } = usePipelineReferences()
-
 // 初始化
 onMounted(() => {
   mounted = true
   currentDir.value = props.initialDir
   loadFiles()
-  void loadPipelineReferences()
 })
 
 // 监听目录变化
