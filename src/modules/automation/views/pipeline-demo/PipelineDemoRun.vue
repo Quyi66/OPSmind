@@ -186,7 +186,7 @@
               <el-checkbox v-model="hideSkipped" size="small">隐藏跳过的步骤</el-checkbox>
               <el-button size="small" type="primary" plain :loading="downloadingLogs" @click="downloadLogs">
                 <i v-show="!downloadingLogs" class="fas fa-download" style="margin-right: 4px" aria-hidden="true" />
-                下载全量日志
+                {{ run.isRemote && active ? '下载当前日志' : '下载全量日志' }}
               </el-button>
             </div>
           </div>
@@ -388,11 +388,7 @@ import {
   taskStatus,
   TRIGGERS
 } from './pipelineDemoModel.js'
-import {
-  fetchPipelineRunLogResult,
-  fetchPipelineRunLogText,
-  unwrapPipelineData
-} from '@/modules/automation/api/pipeline'
+import { usePipelineTaskLogs } from './usePipelineTaskLogs.js'
 
 const props = defineProps({
   run: { type: Object, required: true },
@@ -544,9 +540,6 @@ const approvalTimeoutText = computed(() => {
   return `${actionLabel} · 剩余 ${formatDuration(remainMs)}`
 })
 
-const remoteTaskResults = ref({})
-const LOG_POLL_MS = 4000
-
 const selectedTask = computed(() => {
   if (selectedTaskId.value) {
     return tasks.value.find(t => t.id === selectedTaskId.value) || null
@@ -560,14 +553,14 @@ const selectedTaskOutputs = computed(() => {
   return Object.keys(outputs).map(key => ({ key, value: String(outputs[key] ?? '') }))
 })
 
-function taskResultKey(task) {
-  return task?.runIds?.length ? JSON.stringify([task.id, task.runIds]) : ''
-}
-
-const selectedTaskResultKey = computed(() => props.run.isRemote ? taskResultKey(selectedTask.value) : '')
-const selectedTaskIsActive = computed(() => ACTIVE_STATUSES.includes(selectedTask.value?.status))
-const selectedTaskResult = computed(() => remoteTaskResults.value[selectedTaskResultKey.value])
-const selectedTaskHostResults = computed(() => selectedTaskResult.value?.hostRows || [])
+const selectedRemoteTask = computed(() => props.run.isRemote ? selectedTask.value : null)
+const {
+  lines: remoteLogLines,
+  results: remoteResults,
+  isLive,
+  downloadTaskLogLines
+} = usePipelineTaskLogs(selectedRemoteTask, active)
+const selectedTaskHostResults = computed(() => remoteResults.value.flatMap(extractHostResultRows))
 
 function ansibleHostStatus(host) {
   if (host.unreachable) return '不可达'
@@ -616,56 +609,17 @@ function extractHostResultRows(raw) {
   })
 }
 
-watch(
-  [selectedTaskResultKey, selectedTaskIsActive],
-  ([key, isActive], _, onCleanup) => {
-    if (!key || (!isActive && remoteTaskResults.value[key]?.complete)) return
-    const runIds = selectedTask.value.runIds
-    let current = true
-    let timer
-    onCleanup(() => {
-      current = false
-      clearTimeout(timer)
-    })
-
-    async function refresh() {
-      const responses = await Promise.all(runIds.map(async runId => {
-        const [log, result] = await Promise.all([
-          fetchPipelineRunLogText(runId).catch(() => null),
-          fetchPipelineRunLogResult(runId).catch(() => null)
-        ])
-        return { runId, log, result }
-      }))
-      if (!current) return
-
-      remoteTaskResults.value[key] = {
-        lines: responses.flatMap(({ runId, log }) => {
-          if (!log) return [`[WARN] 暂无法拉取作业日志 ${runId}`]
-          const text = unwrapPipelineData(log)
-          return typeof text === 'string' && text.trim() ? [`=== RunLog ${runId} ===`, ...text.split(/\r?\n/)] : []
-        }),
-        hostRows: responses.flatMap(({ result }) => result ? extractHostResultRows(unwrapPipelineData(result)) : []),
-        complete: !isActive && responses.every(({ log, result }) => log && result)
-      }
-      if (isActive) timer = setTimeout(refresh, LOG_POLL_MS)
-    }
-    void refresh()
-  },
-  { immediate: true }
-)
-
 const filteredLogLines = computed(() => {
   if (!selectedTask.value) return []
   let lines
   if (props.run.isRemote) {
     const t = selectedTask.value
-    const fetched = selectedTaskResult.value?.lines || []
-    lines = [...(t.logs || []), ...fetched]
+    lines = [...(t.logs || []), ...remoteLogLines.value]
     if (!lines.length) {
       if (t.waitUntil && t.waitUntil > props.now) {
         lines = [`[WAITING] 等待执行中，剩余 ${formatDuration(t.waitUntil - props.now)}`]
       } else {
-        lines = ['暂无日志输出']
+        lines = [isLive.value ? '等待实时日志输出' : '暂无日志输出']
       }
     }
   } else {
@@ -755,30 +709,9 @@ async function downloadLogs() {
             if (task.outputs && Object.keys(task.outputs).length) {
               Object.keys(task.outputs).forEach(k => lines.push(`[OUTPUT] ${k}=${task.outputs[k]}`))
             }
-            const runIds = Array.isArray(task.runIds) ? task.runIds : []
-            if (runIds.length) {
-              const cached = remoteTaskResults.value[taskResultKey(task)]
-              if (cached?.complete) {
-                lines.push(...cached.lines)
-              } else {
-                const fetched = []
-                for (const runId of runIds) {
-                  try {
-                    const res = await fetchPipelineRunLogText(runId)
-                    const text = unwrapPipelineData(res)
-                    if (typeof text === 'string' && text.trim()) {
-                      fetched.push(`--- RunLog ${runId} ---`, ...text.split(/\r?\n/))
-                    }
-                  } catch {
-                    fetched.push(`[WARN] 暂无法拉取作业日志 ${runId}`)
-                  }
-                }
-                lines.push(...fetched)
-              }
-            } else if (!task.error && !(task.outputs && Object.keys(task.outputs).length)) {
-              lines.push('(无作业日志)')
-            }
-            sections.push(lines.join('\n'))
+            const taskLogs = await downloadTaskLogLines(task)
+            if (!taskLogs.length && lines.length === 1) lines.push('(无作业日志)')
+            sections.push([...lines, ...taskLogs].join('\n'))
           }
         }
       }

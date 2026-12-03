@@ -262,6 +262,12 @@ export default defineConfig(({ command, mode }): UserConfig => {
             })
           }
         },
+        '/sjxy-ws': {
+          target: backendTarget,
+          changeOrigin: true,
+          secure: false,
+          ws: true
+        },
         '/sjxy-upload': {
           target: backendTarget,
           changeOrigin: true,

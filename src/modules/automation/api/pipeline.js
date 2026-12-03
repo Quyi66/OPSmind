@@ -413,5 +413,7 @@ export function fetchPipelineRunLogResult(runId) {
 
 /** 获取 Task 关联作业的纯文本日志 */
 export function fetchPipelineRunLogText(runId) {
-  return useApi().get(`${WORKFLOW_BASE}/runlogs/${encodeURIComponent(runId)}/log-text`)
+  return useApi().get(`${WORKFLOW_BASE}/runlogs/${encodeURIComponent(runId)}/log-text`, {
+    responseType: 'text'
+  })
 }
