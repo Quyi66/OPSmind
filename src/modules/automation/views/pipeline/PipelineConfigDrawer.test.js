@@ -6,7 +6,7 @@ import CreateJobDialog from '@/modules/automation/components/job/JobListView/Cre
 import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
 import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
-import { normalizeConfig } from './pipelineDemoModel.js'
+import { normalizeConfig } from './pipelineModel.js'
 
 vi.mock('@/modules/automation/api/jao', () => ({ getJobDetail: vi.fn() }))
 vi.mock('@/modules/automation/api/pipeline', () => ({ unwrapPipelineData: response => response.data }))

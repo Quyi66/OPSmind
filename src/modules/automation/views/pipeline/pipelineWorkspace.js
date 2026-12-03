@@ -1,12 +1,13 @@
 import { effectScope, ref, watch } from 'vue'
-import { createDemoSeed } from './pipelineDemoSeed.js'
-import { normalizePipeline } from './pipelineDemoModel.js'
+import { createPipelineSeed } from './pipelineSeed.js'
+import { normalizePipeline } from './pipelineModel.js'
 
 const workspaces = new Map()
-const defaultNamespace = 'koreops.pipeline-demo.v1'
+const workspaceNamespace = 'koreops.pipeline-workspace.v1'
+const legacyNamespace = 'koreops.pipeline-demo.v1'
 
 function upgradeWorkspaceData(raw) {
-  const seed = createDemoSeed()
+  const seed = createPipelineSeed()
   const pipelines = (Array.isArray(raw?.pipelines) ? raw.pipelines : []).map(pipe =>
     normalizePipeline(pipe)
   )
@@ -20,23 +21,29 @@ function upgradeWorkspaceData(raw) {
   }
 }
 
-export function usePipelineWorkspace(login = 'session') {
-  const key = `${defaultNamespace}:${login || 'session'}`
-  if (!workspaces.has(key)) {
-    let initial
+function loadWorkspaceData(keys) {
+  for (const key of keys) {
     try {
-      const saved = JSON.parse(localStorage.getItem(key) || localStorage.getItem(defaultNamespace))
+      const saved = JSON.parse(window.localStorage.getItem(key))
       if (
         Array.isArray(saved?.pipelines) &&
         Array.isArray(saved?.runs) &&
         Array.isArray(saved?.groups)
       ) {
-        initial = upgradeWorkspaceData(saved)
+        return upgradeWorkspaceData(saved)
       }
     } catch {
-      /* Keep the workspace usable when storage is unavailable. */
+      /* Try the next key when a stored workspace cannot be read. */
     }
-    const data = ref(initial || { ...createDemoSeed(), flowEdits: {}, customPlugins: [] })
+  }
+}
+
+export function usePipelineWorkspace(login = 'session') {
+  const account = login || 'session'
+  const key = `${workspaceNamespace}:${account}`
+  if (!workspaces.has(key)) {
+    const initial = loadWorkspaceData([key, `${legacyNamespace}:${account}`, legacyNamespace])
+    const data = ref(initial || { ...createPipelineSeed(), flowEdits: {}, customPlugins: [] })
     let receiving = false
     // The workspace is shared across routes, so persistence outlives the view that first opens it.
     effectScope(true).run(() => {
@@ -45,7 +52,7 @@ export function usePipelineWorkspace(login = 'session') {
         value => {
           if (receiving) return
           try {
-            localStorage.setItem(key, JSON.stringify(value))
+            window.localStorage.setItem(key, JSON.stringify(value))
           } catch {
             /* Keep in-memory edits. */
           }
@@ -84,7 +91,7 @@ export function usePipelineWorkspace(login = 'session') {
 
 export function resetPipelineWorkspace(login = 'session') {
   const workspace = usePipelineWorkspace(login)
-  const fresh = createDemoSeed()
+  const fresh = createPipelineSeed()
   workspace.value.pipelines = fresh.pipelines
   workspace.value.groups = fresh.groups
   workspace.value.runs = fresh.runs

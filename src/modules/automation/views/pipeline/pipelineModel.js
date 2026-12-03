@@ -448,7 +448,7 @@ export function makeDefaultTriggers(overrides = {}) {
     },
     remote: {
       enabled: false,
-      token: 'bk-remote-demo-token',
+      token: '',
       ...(overrides.remote || {})
     },
     patchWizard: {

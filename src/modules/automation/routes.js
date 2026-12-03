@@ -23,8 +23,8 @@ export const AUTO_WORKBENCH_ROUTE_DEFS = [
     title: '流水线',
     navLabel: '流水线',
     icon: 'fas fa-stream',
-    name: 'automation-pipeline-demo',
-    component: () => import('./views/pipeline-demo/PipelineDemoPage.vue')
+    name: 'automation-pipelines',
+    component: () => import('./views/pipeline/PipelinePage.vue')
   }
 ]
 

@@ -45,7 +45,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { stageStatus, STATUSES, statusIcon, statusMeta, statusTagType } from './pipelineDemoModel.js'
+import { stageStatus, STATUSES, statusIcon, statusMeta, statusTagType } from './pipelineModel.js'
 
 const props = defineProps({ run: { type: Object, required: true } })
 const stages = computed(() => {

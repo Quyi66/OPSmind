@@ -678,7 +678,7 @@ import {
   statusIcon,
   taskStatus,
   TRIGGERS
-} from './pipelineDemoModel.js'
+} from './pipelineModel.js'
 
 const props = defineProps({
   config: { type: Object, required: true },

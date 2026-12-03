@@ -749,7 +749,7 @@ import {
   getTaskValidationIssues,
   jobRequiresHosts,
   stageRunsAfterFailure
-} from './pipelineDemoModel.js'
+} from './pipelineModel.js'
 import {
   formatJobHostsSummary,
   getHostAssetType,

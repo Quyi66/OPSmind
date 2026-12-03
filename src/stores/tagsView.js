@@ -57,7 +57,10 @@ export const useTagsViewStore = defineStore('tagsView', () => {
       if (stored) {
         const views = JSON.parse(stored)
         views.forEach(view => {
-          addVisitedView(view)
+          const restoredView = view.name === 'automation-pipeline-demo'
+            ? { ...view, name: 'automation-pipelines' }
+            : view
+          addVisitedView(restoredView)
         })
         // Persist the filtered list even when every stored page has retired.
         saveVisitedViews()

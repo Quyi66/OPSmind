@@ -99,7 +99,7 @@ const uniquePipelines = computed(() => {
 
 function openPipeline(pipelineId) {
   router.push({
-    name: 'automation-pipeline-demo',
+    name: 'automation-pipelines',
     query: { pipeline: pipelineId, view: 'editor' }
   })
 }

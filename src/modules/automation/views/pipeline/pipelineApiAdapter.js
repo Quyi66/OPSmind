@@ -16,7 +16,7 @@ import {
   normalizeConfig,
   normalizePipeline,
   stageRunsAfterFailure
-} from './pipelineDemoModel.js'
+} from './pipelineModel.js'
 
 const VALID_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_-]*$/
 
@@ -620,7 +620,7 @@ export function fromApiBuildSummary(record = {}, pipeline = {}) {
 }
 
 /**
- * 后端构建详情（model + state）→ 前端 UI Run（供 PipelineDemoRun 与 PipelineCanvas 渲染）
+ * 后端构建详情（model + state）→ 前端 UI Run（供 PipelineRunDetail 与 PipelineCanvas 渲染）
  */
 export function fromApiBuildDetail(build = {}, fallbackPipeline = {}) {
   const summary = fromApiBuildSummary(build, fallbackPipeline)

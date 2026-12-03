@@ -5,7 +5,8 @@
 
 export const testRoutes = [
   {
+    // 兼容旧的流水线开发入口。
     path: '/pipeline-demo',
-    redirect: { name: 'automation-pipeline-demo' }
+    redirect: { name: 'automation-pipelines' }
   }
 ]

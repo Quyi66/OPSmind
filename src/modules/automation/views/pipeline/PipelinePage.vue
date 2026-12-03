@@ -547,7 +547,7 @@
       </header>
 
       <!-- 构建详情页 -->
-      <PipelineDemoRun
+      <PipelineRunDetail
         v-if="run"
         :key="run.id"
         v-model:fullscreen="workspaceFullscreen"
@@ -679,7 +679,7 @@
           />
         </section>
 
-        <PipelineDemoEditor
+        <PipelineEditor
           v-else-if="pipeline.versions.length"
           :key="pipeline.id"
           v-model:fullscreen="workspaceFullscreen"
@@ -858,8 +858,8 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref, 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { authService } from '@/core/auth'
-import PipelineDemoEditor from './PipelineDemoEditor.vue'
-import PipelineDemoRun from './PipelineDemoRun.vue'
+import PipelineEditor from './PipelineEditor.vue'
+import PipelineRunDetail from './PipelineRunDetail.vue'
 import PipelineStageProgress from './PipelineStageProgress.vue'
 import PipelineRunPreviewDialog from './PipelineRunPreviewDialog.vue'
 import PipelineAuditLogs from './PipelineAuditLogs.vue'
@@ -884,12 +884,12 @@ import {
   statusMeta,
   statusTagType,
   TRIGGERS
-} from './pipelineDemoModel.js'
+} from './pipelineModel.js'
 import { usePipelineWorkspace } from './pipelineWorkspace.js'
-import { usePipelineDemoSources } from './pipelineDemoSources.js'
+import { usePipelineSources } from './pipelineSources.js'
 import { usePipelineRemote } from './usePipelineRemote.js'
 import { extractPipelineErrorMessage, fetchAllPipelines } from '@/modules/automation/api/pipeline'
-import './pipeline-demo.css'
+import './pipeline.css'
 
 const FlowInstanceViewer = defineAsyncComponent(
   () => import('../../components/job/schedule/components/FlowInstanceViewer.vue')
@@ -915,7 +915,7 @@ const {
   loadSources,
   reloadTools,
   loadFlow
-} = usePipelineDemoSources()
+} = usePipelineSources()
 
 const route = useRoute()
 const router = useRouter()
@@ -1294,7 +1294,7 @@ function navigate(id, view = 'history', runId, group = activeGroup.value) {
   if (id) query.pipeline = id
   if (id && view !== 'history') query.view = view
   if (id && runId) query.run = runId
-  router.push({ name: 'automation-pipeline-demo', query })
+  router.push({ name: 'automation-pipelines', query })
 }
 
 function selectGroup(group) {
@@ -1690,7 +1690,7 @@ async function submitPreviewRun(item, payload) {
     return
   }
 
-  // 本地演示模式：对齐接口文档 3.2 冲突二次确认
+  // 本地构建沿用接口文档 3.2 的冲突二次确认流程。
   const targetEnv = String(payload.environment || '').trim()
   const conflicts = activeRunningRuns.value.filter(r => {
     const samePipeline = r.pipelineId === item.id

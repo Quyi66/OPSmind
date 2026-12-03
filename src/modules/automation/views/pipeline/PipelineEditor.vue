@@ -338,7 +338,7 @@ import {
   makeTask,
   normalizeConfig,
   validateConfig
-} from './pipelineDemoModel.js'
+} from './pipelineModel.js'
 import {
   applyCanvasDrop,
   expandAtomSelection,

@@ -1,4 +1,4 @@
-import { clone, latestVersion, makeConfig, makeId, makeJob, makeStage, makeTask, normalizeConfig, normalizePipeline } from './pipelineDemoModel.js'
+import { clone, latestVersion, makeConfig, makeId, makeJob, makeStage, makeTask, normalizeConfig, normalizePipeline } from './pipelineModel.js'
 import { cloneComponentWithFreshKeys } from './pipelineApiAdapter.js'
 
 function fallbackSystemSteps(system, mode) {

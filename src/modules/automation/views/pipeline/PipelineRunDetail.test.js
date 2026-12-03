@@ -5,7 +5,7 @@ import {
   fetchPipelineRunLogText
 } from '@/modules/automation/api/pipeline'
 import PipelineCanvas from './PipelineCanvas.vue'
-import PipelineDemoRun from './PipelineDemoRun.vue'
+import PipelineRunDetail from './PipelineRunDetail.vue'
 
 vi.mock('@/modules/automation/api/pipeline', () => ({
   fetchPipelineRunLogResult: vi.fn(),
@@ -67,7 +67,7 @@ function makeRun(tasks) {
 }
 
 function openRun(tasks) {
-  wrapper = mount(PipelineDemoRun, {
+  wrapper = mount(PipelineRunDetail, {
     props: { run: makeRun(tasks), now: startedAt + 1000 },
     global: {
       stubs: {

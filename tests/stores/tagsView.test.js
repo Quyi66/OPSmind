@@ -56,6 +56,41 @@ describe('TagsView store', () => {
     expect(JSON.parse(localStorage.getItem(key)).map(view => view.path)).toEqual(['/ssc/engine'])
   })
 
+  it('restores the saved pipeline tab under its current route name', async () => {
+    const user = { id: 'user-a', tenantId: 'tenant-a' }
+    getCurrentUser.mockReturnValue(user)
+    const key = getTagsViewPersistKey(user)
+    const pipeline = {
+      path: '/auto-workbench/pipelines',
+      fullPath: '/auto-workbench/pipelines?pipeline=saved-pipeline&view=editor',
+      name: 'automation-pipeline-demo',
+      title: '流水线',
+      query: { pipeline: 'saved-pipeline', view: 'editor' },
+      meta: {}
+    }
+    const workbench = {
+      path: '/auto-workbench/overview',
+      fullPath: '/auto-workbench/overview',
+      name: 'auto-workbench-overview',
+      title: '工作台',
+      meta: {}
+    }
+    localStorage.setItem(key, JSON.stringify([pipeline, workbench]))
+
+    const store = useTagsViewStore()
+    store.loadPersistedViews()
+
+    const restored = { ...pipeline, name: 'automation-pipelines' }
+    expect(store.visitedViews).toEqual([restored, workbench])
+    expect(JSON.parse(localStorage.getItem(key))).toEqual([restored, workbench])
+
+    store.addView(restored)
+    expect(store.cachedViews).toEqual(['automation-pipelines'])
+    await store.delView(store.visitedViews[0])
+    expect(store.visitedViews).toEqual([workbench])
+    expect(store.cachedViews).toEqual([])
+  })
+
   it('clears storage even when every stored tab is retired', () => {
     const user = { id: 'user-a', tenantId: 'tenant-a' }
     getCurrentUser.mockReturnValue(user)

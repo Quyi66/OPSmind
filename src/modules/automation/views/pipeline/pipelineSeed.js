@@ -7,7 +7,7 @@ import {
   makeTask,
   newRun,
   normalizePipeline
-} from './pipelineDemoModel.js'
+} from './pipelineModel.js'
 
 export function createStandardPatchInstallPipeline(now = Date.now(), owner = '运维平台组') {
   const hour = 3_600_000
@@ -308,7 +308,7 @@ export function createStandardPatchRollbackPipeline(now = Date.now(), owner = '�
   })
 }
 
-export function createDemoSeed() {
+export function createPipelineSeed() {
   const now = Date.now()
   const hour = 3_600_000
   const pipeline = (id, name, description, owner, tags, icon, stages, settings = {}) => {

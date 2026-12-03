@@ -28,7 +28,7 @@
 </template>
 
 <script setup>
-import { STATUSES, statusIcon, stepCount } from './pipelineDemoModel.js'
+import { STATUSES, statusIcon, stepCount } from './pipelineModel.js'
 
 defineProps({
   stages: { type: Array, required: true },

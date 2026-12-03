@@ -387,7 +387,7 @@ import {
   taskLog,
   taskStatus,
   TRIGGERS
-} from './pipelineDemoModel.js'
+} from './pipelineModel.js'
 import { usePipelineTaskLogs } from './usePipelineTaskLogs.js'
 
 const props = defineProps({

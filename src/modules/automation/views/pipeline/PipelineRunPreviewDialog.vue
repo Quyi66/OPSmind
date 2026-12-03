@@ -168,7 +168,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import PipelineCanvas from './PipelineCanvas.vue'
-import { latestVersion, makeId, normalizeConfig } from './pipelineDemoModel.js'
+import { latestVersion, makeId, normalizeConfig } from './pipelineModel.js'
 import {
   extractPipelineErrorMessage,
   previewPipelineBuild,

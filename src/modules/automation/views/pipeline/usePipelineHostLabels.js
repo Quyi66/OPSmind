@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { useApi } from '@/core/api'
 import { getAcmCiTypesAuto, queryAcmInstances } from '@/modules/automation/api/jao'
-import { PLACEHOLDER_JOB_ENVIRONMENTS } from './pipelineDemoModel.js'
+import { PLACEHOLDER_JOB_ENVIRONMENTS } from './pipelineModel.js'
 
 const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/
 

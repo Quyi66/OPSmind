@@ -32,7 +32,7 @@ import {
   makeTask,
   normalizeTask,
   validateConfig
-} from './pipelineDemoModel.js'
+} from './pipelineModel.js'
 import {
   __resetHostLabelCacheForTest,
   formatJobHostsSummary,

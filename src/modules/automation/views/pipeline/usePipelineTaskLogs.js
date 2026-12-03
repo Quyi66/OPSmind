@@ -4,7 +4,7 @@ import {
   fetchPipelineRunLogText,
   unwrapPipelineData
 } from '@/modules/automation/api/pipeline'
-import { ACTIVE_STATUSES } from './pipelineDemoModel.js'
+import { ACTIVE_STATUSES } from './pipelineModel.js'
 
 const RESULT_POLL_MS = 4000
 const RETRY_MS = 2000

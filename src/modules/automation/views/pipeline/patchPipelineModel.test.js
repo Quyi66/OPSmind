@@ -15,7 +15,7 @@ import {
   restartRun,
   stageStatus,
   taskLog
-} from './pipelineDemoModel.js'
+} from './pipelineModel.js'
 import {
   applyCanvasDrop,
   insertAtomAtCanvasDrop,

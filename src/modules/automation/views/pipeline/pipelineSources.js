@@ -12,7 +12,7 @@ import {
 import { listFiles } from '@/modules/automation/api/gfs'
 import { getCronTaskName } from '@/modules/automation/utils/cronTaskPresentation'
 import { getAutomationToolTitle } from '@/modules/automation/utils/resourcePresentation'
-import { makeConfig, makeJob, makeStage, makeTask } from './pipelineDemoModel.js'
+import { makeConfig, makeJob, makeStage, makeTask } from './pipelineModel.js'
 
 const unwrap = response => response?.data?.data ?? response?.data ?? response
 const records = response => {
@@ -194,7 +194,7 @@ export function normalizeGfsScripts(response) {
     }))
 }
 
-export function usePipelineDemoSources() {
+export function usePipelineSources() {
   const flows = ref([])
   const tools = ref([])
   const schedules = ref([])
