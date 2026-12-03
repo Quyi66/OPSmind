@@ -63,6 +63,7 @@
   "noDescription": "No description",
   "buildNotRun": "No builds yet",
   "backToBuildHistory": "Back to build history",
+  "backToAuditLogs": "Back to audit log",
   "editPipeline": "Edit pipeline",
   "runHistory": "Run history",
   "editPipelineWorkflow": "Pipeline editor",

@@ -211,7 +211,7 @@
     <el-dialog
       v-model="varsDialogVisible"
       :title="t('pipelineEditor.globalVariables')"
-      width="820px"
+      width="870px"
       append-to-body
     >
       <div class="bk-vars-dialog">
@@ -266,12 +266,20 @@
               </template>
               <template v-else-if="String(row.type || '').toLowerCase() === 'select' || row.type === 'ENUM'">
                 <el-input
-                  :model-value="Array.isArray(row.options) ? row.options.join(',') : ''"
+                  :model-value="getVariableOptionsText(row)"
                   size="small"
                   :placeholder="t('pipelineEditor.commaSeparatedOptions')"
-                  @change="val => setVariableOptions(row, val)"
+                  @update:model-value="val => setVariableOptions(row, val)"
+                  @blur="formatVariableOptionsText(row)"
                 />
-                <el-select v-model="row.defaultValue" clearable :placeholder="t('pipelineEditor.selectDefault')" @clear="row.defaultValue = ''">
+                <el-select
+                  v-model="row.defaultValue"
+                  size="small"
+                  clearable
+                  style="width: 100%; margin-top: 4px"
+                  :placeholder="t('pipelineEditor.selectDefault')"
+                  @clear="row.defaultValue = ''"
+                >
                   <el-option v-for="option in row.options || []" :key="option" :label="option" :value="option" />
                 </el-select>
               </template>
@@ -831,9 +839,21 @@ function addVariable() {
   })
 }
 
+function getVariableOptionsText(variable) {
+  if (typeof variable?.optionsText === 'string') return variable.optionsText
+  return Array.isArray(variable?.options) ? variable.options.join(',') : ''
+}
+
 function setVariableOptions(variable, value) {
-  variable.options = Array.from(new Set(String(value || '').split(/[,，\n]/).map(s => s.trim()).filter(Boolean)))
+  const text = String(value ?? '')
+  variable.optionsText = text
+  variable.options = Array.from(new Set(text.split(/[,，\n]/).map(s => s.trim()).filter(Boolean)))
   if (!variable.options.includes(variable.defaultValue)) variable.defaultValue = ''
+}
+
+function formatVariableOptionsText(variable) {
+  if (!variable) return
+  variable.optionsText = Array.isArray(variable.options) ? variable.options.join(',') : ''
 }
 
 function applyLoadedVersion(number, config) {

@@ -63,6 +63,7 @@
   "noDescription": "暂无描述",
   "buildNotRun": "尚未执行构建",
   "backToBuildHistory": "返回构建历史",
+  "backToAuditLogs": "返回操作记录",
   "editPipeline": "编辑流水线",
   "runHistory": "执行历史",
   "editPipelineWorkflow": "编排流水线",

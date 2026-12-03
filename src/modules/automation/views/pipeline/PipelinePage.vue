@@ -528,9 +528,9 @@
         </div>
 
         <div class="pipeline-detail-ops">
-          <el-button v-if="run" size="small" @click="navigate(pipeline.id, 'history')">
+          <el-button v-if="run" size="small" @click="navigate(pipeline.id, runReturnTab)">
             <i class="fas fa-arrow-left me-1" aria-hidden="true" />
-            {{ t('pipelinePage.backToBuildHistory') }}
+            {{ t(runReturnTab === 'logs' ? 'pipelinePage.backToAuditLogs' : 'pipelinePage.backToBuildHistory') }}
           </el-button>
           <el-button v-if="run" type="primary" size="small" @click="navigate(pipeline.id, 'editor')">{{ t('pipelinePage.editPipeline') }}</el-button>
           <el-button
@@ -641,7 +641,6 @@
                 {{ TRIGGERS[row.trigger]?.label || row.trigger }} ({{ row.triggerUser || 'admin' }})
               </template>
             </el-table-column>
-            <el-table-column prop="params.environment" :label="t('pipelinePage.targetEnvironment')" min-width="180" show-overflow-tooltip />
             <el-table-column :label="t('pipelinePage.workflowVersion')" width="90">
               <template #default="{ row }">v{{ row.version }}</template>
             </el-table-column>
@@ -1043,6 +1042,7 @@ const activeTab = computed(() => {
   if (route.query.view === 'logs') return 'logs'
   return 'history'
 })
+const runReturnTab = computed(() => (activeTab.value === 'logs' ? 'logs' : 'history'))
 
 watch(
   [globalLogsDrawerVisible, () => route.fullPath],
@@ -1070,7 +1070,7 @@ async function openLogTarget({ pipelineId, buildId }) {
     }
     if (buildId) remote.activeBuildDetail.value = detail
     globalLogsDrawerVisible.value = false
-    navigate(targetPipelineId, 'history', buildId ? detail.id : undefined)
+    navigate(targetPipelineId, buildId ? 'logs' : 'history', buildId ? detail.id : undefined)
   } catch (err) {
     if (request === logTargetRequest) ElMessage.error(extractPipelineErrorMessage(err, fallback))
   } finally {
