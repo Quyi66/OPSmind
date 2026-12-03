@@ -1,5 +1,5 @@
 <template>
-  <ol class="pd-flow-track" aria-label="流水线阶段顺序">
+  <ol class="pd-flow-track" :aria-label="t('pipelineRun.stage.track')">
     <li v-for="(stage, index) in stages" :key="stage.id" class="pd-flow-track__item">
       <button
         class="pd-flow-node"
@@ -13,13 +13,13 @@
         </span>
         <span v-else class="pd-flow-node__mark" aria-hidden="true">{{ index + 1 }}</span>
         <span class="pd-flow-node__text">
-          <strong :title="stage.name">{{ stage.name || '未命名阶段' }}</strong>
+          <strong :title="stage.name">{{ stage.name || t('pipelineRun.stage.unnamed') }}</strong>
           <span v-if="statuses" :class="`pd-state--${statuses[index]}`">
-            {{ STATUSES[statuses[index]] }} · {{ stepCount(stage) }} 个步骤
+            {{ statusMeta(statuses[index]).label }} · {{ t('pipelineRun.stage.steps', { count: stepCount(stage) }) }}
           </span>
           <span v-else>
-            {{ stage.jobs.length }} 个作业
-            <span v-if="stage.approval">· 人工审批</span>
+            {{ t('pipelineRun.stage.jobs', { count: stage.jobs.length }) }}
+            <span v-if="stage.approval">· {{ t('pipelineRun.stage.manualApproval') }}</span>
           </span>
         </span>
       </button>
@@ -28,7 +28,8 @@
 </template>
 
 <script setup>
-import { STATUSES, statusIcon, stepCount } from './pipelineModel.js'
+import { t } from '@/core/i18n'
+import { statusIcon, statusMeta, stepCount } from './pipelineModel.js'
 
 defineProps({
   stages: { type: Array, required: true },

@@ -1,4 +1,5 @@
 import { computed, onActivated, onDeactivated, reactive, ref, watch } from 'vue'
+import { t } from '@/core/i18n'
 import {
   fetchPipelineRunLogResult,
   fetchPipelineRunLogText,
@@ -91,7 +92,7 @@ async function readArchivedLog(runId) {
 function formatRunLog(runId, log, archivedText) {
   const text = archivedText?.trim() ? archivedText : log && [...log.batches.values()].join('\n')
   if (text) return [`=== RunLog ${runId} ===`, ...text.split(/\r?\n/)]
-  return archivedText === null ? [`[WARN] 暂无法拉取作业日志 ${runId}`] : []
+  return archivedText === null ? [t('pipelineRun.detail.logMissing', { runId })] : []
 }
 
 export function usePipelineTaskLogs(selectedTask, buildActive) {

@@ -29,7 +29,7 @@
             text
             circle
             size="small"
-            title="收起配置面板"
+            :title="t('pipelineEditor.collapseConfig')"
             @click="emit('update:visible', false)"
           >
             <i class="fas fa-times" aria-hidden="true" />
@@ -43,32 +43,32 @@
         <template v-if="selectionType === 'stage' || selectionType === 'checkin'">
           <div class="bk-collapse-section">
             <header class="bk-collapse-head">
-              <span>Stage 基础信息</span>
+              <span>{{ t('pipelineEditor.stageDetails') }}</span>
               <el-button
                 size="small"
                 type="primary"
                 plain
-                title="将此阶段内的步骤保存为可复用组件"
+                :title="t('pipelineEditor.saveStageAsComponent')"
                 @click="emit('save-as-plugin', { kind: 'stage', stage })"
               >
                 <i class="fas fa-bookmark" style="margin-right: 4px" aria-hidden="true" />
-                保存为组件
+                {{ t('pipelineEditor.saveAsComponent') }}
               </el-button>
             </header>
             <div class="bk-collapse-body">
               <el-form label-position="top" size="small" require-asterisk-position="right">
-                <el-form-item label="阶段名称" required>
+                <el-form-item :label="t('pipelineEditor.stageName')" required>
                   <el-input v-model.trim="stage.name" maxlength="40" />
                 </el-form-item>
                 <div class="bk-two-col">
-                  <el-form-item label="执行时机">
+                  <el-form-item :label="t('pipelineEditor.runWhen')">
                     <el-select v-model="stageRunIf" style="width: 100%">
-                      <el-option label="前置成功时" value="success" />
-                      <el-option label="总是执行" value="always" />
+                      <el-option :label="t('pipelineEditor.onUpstreamSuccess')" value="success" />
+                      <el-option :label="t('pipelineEditor.alwaysRun')" value="always" />
                     </el-select>
                   </el-form-item>
-                  <el-form-item label="条件表达式">
-                    <el-input v-model.trim="stage.when" placeholder="如：${env} == prod" />
+                  <el-form-item :label="t('pipelineEditor.conditionExpression')">
+                    <el-input v-model.trim="stage.when" :placeholder="t('pipelineEditor.conditionExample', { example: '${env} == prod' })" />
                   </el-form-item>
                 </div>
               </el-form>
@@ -77,54 +77,54 @@
 
           <div class="bk-collapse-section">
             <header class="bk-collapse-head">
-              <span>阶段准入控制</span>
+              <span>{{ t('pipelineEditor.stageApproval') }}</span>
               <el-tag size="small" :type="stage.checkIn.mode === 'manual' ? 'warning' : 'info'" effect="plain">
-                {{ stage.checkIn.mode === 'manual' ? '人工审核' : '自动放行' }}
+                {{ t(stage.checkIn.mode === 'manual' ? 'pipelineEditor.manualApproval' : 'pipelineEditor.autoApprove') }}
               </el-tag>
             </header>
             <div class="bk-collapse-body">
               <el-form label-position="top" size="small" require-asterisk-position="right">
-                <el-form-item label="准入方式">
+                <el-form-item :label="t('pipelineEditor.approvalMode')">
                   <el-radio-group v-model="stage.checkIn.mode" @change="syncStageApproval">
-                    <el-radio value="auto">自动放行</el-radio>
-                    <el-radio value="manual">人工审核</el-radio>
+                    <el-radio value="auto">{{ t('pipelineEditor.autoApprove') }}</el-radio>
+                    <el-radio value="manual">{{ t('pipelineEditor.manualApproval') }}</el-radio>
                   </el-radio-group>
                 </el-form-item>
 
                 <template v-if="stage.checkIn.mode === 'manual'">
-                  <el-form-item label="审核人" required>
+                  <el-form-item :label="t('pipelineEditor.reviewers')" required>
                     <el-select
                       v-model="stageReviewers"
                       multiple
                       filterable
                       allow-create
                       default-first-option
-                      placeholder="选择或输入审核人"
+                      :placeholder="t('pipelineEditor.selectReviewers')"
                       style="width: 100%"
                     >
                       <el-option v-for="u in presetReviewers" :key="u" :label="u" :value="u" />
                     </el-select>
                   </el-form-item>
-                  <el-form-item label="审核说明">
+                  <el-form-item :label="t('pipelineEditor.reviewInstructions')">
                     <el-input
                       v-model="stage.checkIn.description"
                       type="textarea"
                       :rows="2"
-                      placeholder="填写审核说明或验收要求"
+                      :placeholder="t('pipelineEditor.reviewInstructionsPlaceholder')"
                     />
                   </el-form-item>
                   <div class="bk-two-col">
-                    <el-form-item label="审核超时时间 (分钟)">
+                    <el-form-item :label="t('pipelineEditor.approvalTimeout')">
                       <el-input-number
                         v-model="stage.checkIn.timeoutMinutes"
                         :min="1"
                         :max="10080"
                       />
                     </el-form-item>
-                    <el-form-item label="超时处理策略">
+                    <el-form-item :label="t('pipelineEditor.timeoutAction')">
                       <el-select v-model="stage.checkIn.timeoutAction" style="width: 100%">
-                        <el-option label="自动驳回（判失败）" value="REJECT" />
-                        <el-option label="超时自动通过" value="APPROVE" />
+                        <el-option :label="t('pipelineEditor.rejectOnTimeout')" value="REJECT" />
+                        <el-option :label="t('pipelineEditor.approveOnTimeout')" value="APPROVE" />
                       </el-select>
                     </el-form-item>
                   </div>
@@ -138,27 +138,27 @@
         <template v-else-if="selectionType === 'job'">
           <div class="bk-collapse-section">
             <header class="bk-collapse-head">
-              <span>作业基础配置</span>
+              <span>{{ t('pipelineEditor.jobDetails') }}</span>
               <el-button
                 size="small"
                 type="primary"
                 plain
-                title="将此作业内的步骤保存为可复用组件"
+                :title="t('pipelineEditor.saveJobAsComponent')"
                 @click="emit('save-as-plugin', { kind: 'job', job })"
               >
                 <i class="fas fa-bookmark" style="margin-right: 4px" aria-hidden="true" />
-                保存为组件
+                {{ t('pipelineEditor.saveAsComponent') }}
               </el-button>
             </header>
             <div class="bk-collapse-body">
               <el-form label-position="top" size="small" require-asterisk-position="right">
-                <el-form-item label="作业名称" required>
+                <el-form-item :label="t('pipelineEditor.jobName')" required>
                   <el-input v-model.trim="job.name" maxlength="50" />
                 </el-form-item>
-                <el-form-item label="作业 Key">
+                <el-form-item :label="t('pipelineEditor.jobKey')">
                   <el-input :model-value="jobApiKey" readonly />
                 </el-form-item>
-                <el-form-item label="目标主机" :required="currentJobHostReq.required">
+                <el-form-item :label="t('pipelineEditor.targetHosts')" :required="currentJobHostReq.required">
                   <AcmDeviceSelector
                     v-model="jobDevices"
                     ci-types="[auto]"
@@ -167,16 +167,16 @@
                 </el-form-item>
                 <div v-if="currentJobMissingHosts" class="bk-required-alert">
                   <i class="fas fa-exclamation-circle" aria-hidden="true" />
-                  <span>{{ currentJobHostReq.reason }}（请在上方选择 CMDB 主机，或在下方填写主机变量引用）</span>
+                  <span>{{ t('pipelineEditor.chooseJobHostsHint', { reason: currentJobHostReq.reason }) }}</span>
                 </div>
-                <el-form-item label="主机变量引用（可选，逗号分隔）">
+                <el-form-item :label="t('pipelineEditor.hostReferences')">
                   <el-input
                     v-model.trim="jobHostVarsText"
-                    placeholder="如：${hosts} 或直接输入主机 ID（逗号分隔）"
+                    :placeholder="t('pipelineEditor.hostReferenceExample', { example: '${hosts}' })"
                   />
                 </el-form-item>
-                <el-form-item label="条件表达式">
-                  <el-input v-model.trim="job.when" placeholder="如：${env} == prod" />
+                <el-form-item :label="t('pipelineEditor.conditionExpression')">
+                  <el-input v-model.trim="job.when" :placeholder="t('pipelineEditor.conditionExample', { example: '${env} == prod' })" />
                 </el-form-item>
               </el-form>
             </div>
@@ -187,16 +187,16 @@
         <template v-else-if="selectionType === 'task'">
           <div class="bk-collapse-section">
             <header class="bk-collapse-head">
-              <span>插件与参数配置</span>
+              <span>{{ t('pipelineEditor.pluginSettings') }}</span>
               <el-button
                 size="small"
                 type="primary"
                 plain
-                title="将当前节点配置保存为可复用的自定义组件"
+                :title="t('pipelineEditor.saveTaskAsComponent')"
                 @click="emit('save-as-plugin', { kind: 'task', task })"
               >
                 <i class="fas fa-bookmark" style="margin-right: 4px" aria-hidden="true" />
-                保存为组件
+                {{ t('pipelineEditor.saveAsComponent') }}
               </el-button>
             </header>
             <div class="bk-collapse-body">
@@ -213,38 +213,38 @@
                   size="small"
                   @click="emit('reselect-atom', task)"
                 >
-                  重选
+                  {{ t('pipelineEditor.chooseAnother') }}
                 </el-button>
-                <el-tag v-else size="small" type="info">核心锁定</el-tag>
+                <el-tag v-else size="small" type="info">{{ t('pipelineEditor.locked') }}</el-tag>
               </div>
 
               <div v-if="currentTaskIssues.length" class="bk-required-alert" style="margin-top: 10px">
                 <i class="fas fa-exclamation-circle" aria-hidden="true" />
-                <span>必填项未完成：{{ currentTaskIssues.join('；') }}</span>
+                <span>{{ t('pipelineEditor.requiredFieldsMissing', { issues: currentTaskIssues.join(t('pipelineEditor.issueSeparator')) }) }}</span>
               </div>
 
               <el-form label-position="top" size="small" require-asterisk-position="right" style="margin-top: 12px">
-                <el-form-item v-if="isPatchBusinessJob" label="执行位置">
+                <el-form-item v-if="isPatchBusinessJob" :label="t('pipelineEditor.runPosition')">
                   <el-select
                     :model-value="inferredTaskPosition"
                     style="width: 100%"
                     @change="val => emit('change-task-position', val)"
                   >
-                    <el-option label="升级/回滚前" value="before" />
-                    <el-option label="升级后 / 重启前" value="between" />
-                    <el-option label="升级重启后" value="after" />
+                    <el-option :label="t('pipelineEditor.beforeUpgrade')" value="before" />
+                    <el-option :label="t('pipelineEditor.beforeReboot')" value="between" />
+                    <el-option :label="t('pipelineEditor.afterReboot')" value="after" />
                   </el-select>
                 </el-form-item>
 
                 <!-- 插件专属输入参数表单 -->
                 <template v-if="task.atomCode === 'jao-job'">
-                  <el-form-item label="关联系统 JAO 运维工具" required>
+                  <el-form-item :label="t('pipelineEditor.jaoTool')" required>
                     <div class="bk-tool-select-row">
                       <el-select
                         :model-value="task.params.toolId"
                         filterable
                         allow-create
-                        placeholder="选择已有运维工具或输入工具 ID"
+                        :placeholder="t('pipelineEditor.jaoToolPlaceholder')"
                         style="flex: 1; min-width: 0"
                         @change="onSelectJaoTool"
                       >
@@ -262,7 +262,7 @@
                         @click="openCreateJob"
                       >
                         <i class="fas fa-plus" style="margin-right: 4px" aria-hidden="true" />
-                        新建
+                        {{ t('pipelineEditor.createTool') }}
                       </el-button>
                     </div>
                     <el-alert
@@ -275,7 +275,7 @@
                       @close="createdJaoJobHint = ''"
                     />
                   </el-form-item>
-                  <el-form-item label="主机参数名（可选）">
+                  <el-form-item :label="t('pipelineEditor.hostParameterName')">
                     <el-select
                       v-model="task.params.hostsParam"
                       clearable
@@ -283,13 +283,13 @@
                       allow-create
                       default-first-option
                       :loading="loadingJaoJobParams"
-                      placeholder="若作业主机来源为“参数”，请选择对应参数名"
+                      :placeholder="t('pipelineEditor.chooseHostParameter')"
                       style="width: 100%"
                     >
                       <el-option
                         v-for="p in selectedJaoJobParams"
                         :key="p.name"
-                        :label="p.type === 'host' ? `${p.name}（${p.label || '主机参数'}）` : `${p.name}${p.label ? `（${p.label}）` : ''}`"
+                        :label="parameterOptionLabel(p)"
                         :value="p.name"
                       />
                     </el-select>
@@ -299,7 +299,7 @@
                       style="margin-top: 6px"
                     >
                       <i class="fas fa-exclamation-triangle" aria-hidden="true" />
-                      <span>已配置主机参数名，但外层作业尚未选择目标主机，请点击外层作业卡片选择目标主机。</span>
+                      <span>{{ t('pipelineEditor.missingHostParameterTargets') }}</span>
                     </div>
                   </el-form-item>
 
@@ -313,26 +313,26 @@
                         v-model="task.params.jobParams[p.name]"
                         :type="p.secret ? 'password' : 'text'"
                         :show-password="Boolean(p.secret)"
-                        :placeholder="p.description || `支持 \${key} 流水线变量引用`"
+                        :placeholder="p.description || t('pipelineEditor.supportsPipelineVariable', { variable: '${key}' })"
                       />
                     </el-form-item>
                   </template>
                   <div v-else-if="task.params.toolId && !loadingJaoJobParams" class="bk-jao-no-params">
-                    当前所选作业无额外自定义运行参数
+                    {{ t('pipelineEditor.noCustomJobParams') }}
                   </div>
                 </template>
 
                 <template v-else-if="task.atomCode === 'gfs-script'">
-                  <el-form-item label="GFS 脚本路径" required>
+                  <el-form-item :label="t('pipelineEditor.gfsScriptPath')" required>
                     <el-input
                       v-model.trim="gfsScriptPath"
                       clearable
-                      placeholder="点击右侧「选择脚本」浏览目录，或手动输入路径/变量"
+                      :placeholder="t('pipelineEditor.scriptPathPlaceholder')"
                     >
                       <template #append>
                         <el-button @click="openGfsFileSelector">
                           <i class="fas fa-folder-open" style="margin-right: 4px" aria-hidden="true" />
-                          选择脚本
+                          {{ t('pipelineEditor.selectScript') }}
                         </el-button>
                       </template>
                     </el-input>
@@ -342,38 +342,39 @@
                       style="margin-top: 6px"
                     >
                       <i class="fas fa-exclamation-triangle" aria-hidden="true" />
-                      <span>GFS 脚本需要在目标主机上执行，外层作业尚未选择目标主机，请点击外层作业卡片选择目标主机。</span>
+                      <span>{{ t('pipelineEditor.missingGfsTargets') }}</span>
                     </div>
                   </el-form-item>
                   <div class="bk-two-col">
-                    <el-form-item label="脚本类型">
+                    <el-form-item :label="t('pipelineEditor.scriptType')">
                       <el-select v-model="task.params.scriptType" style="width: 100%">
-                        <el-option label="脚本/命令" value="adhoc" />
-                        <el-option label="Ansible 剧本" value="playbook" />
+                        <el-option :label="t('pipelineEditor.scriptOrCommand')" value="adhoc" />
+                        <el-option :label="t('pipelineEditor.ansiblePlaybook')" value="playbook" />
                       </el-select>
                     </el-form-item>
-                    <el-form-item label="脚本参数">
-                      <el-input v-model="task.params.argline" placeholder="支持 ${key} 与 ${jobKey.taskKey.KEY}" />
+                    <el-form-item :label="t('pipelineEditor.scriptArguments')">
+                      <el-input v-model="task.params.argline" :placeholder="t('pipelineEditor.scriptArgumentsPlaceholder', { variable: '${key}', output: '${jobKey.taskKey.KEY}' })" />
                     </el-form-item>
                   </div>
                   <p v-if="task.params.scriptType === 'adhoc'" class="bk-script-variable-hint">
-                    支持正文变量替换的 Executor 会在本次运行的脚本副本中替换 <code v-pre>${key}</code>。
-                    旧版 Executor 会直接执行原始脚本正文。
+                    <I18nT keypath="pipelineEditor.gfsExecutorVariableNotice" :i18n="i18n.global">
+                      <template #variable><code v-pre>${key}</code></template>
+                    </I18nT>
                   </p>
                 </template>
 
                 <template v-else-if="task.atomCode === 'wait-window'">
-                  <el-form-item label="纯等待时长（秒）" required>
+                  <el-form-item :label="t('pipelineEditor.waitDuration')" required>
                     <el-input-number v-model="task.flowControl.waitBeforeSec" :min="1" :max="86400" />
                   </el-form-item>
                 </template>
 
                 <template v-else-if="task.atomCode === 'cmd-exec'">
-                  <el-form-item label="命令语法" required>
+                  <el-form-item :label="t('pipelineEditor.commandSyntax')" required>
                     <el-select
                       v-model="cmdTypeValue"
                       style="width: 100%"
-                      placeholder="请选择命令语法"
+                      :placeholder="t('pipelineEditor.selectCommandSyntax')"
                     >
                       <el-option
                         v-for="item in COMMAND_TYPES"
@@ -383,7 +384,7 @@
                       />
                     </el-select>
                   </el-form-item>
-                  <el-form-item label="命令内容" required>
+                  <el-form-item :label="t('pipelineEditor.commandBody')" required>
                     <div class="bk-cmd-editor">
                       <div class="bk-cmd-editor__lines" aria-hidden="true">
                         <span v-for="n in cmdLineCount" :key="n">{{ n }}</span>
@@ -392,11 +393,20 @@
                         v-model="cmdContentValue"
                         class="bk-cmd-editor__textarea"
                         spellcheck="false"
-                        placeholder="请输入要执行的临时命令，支持 ${key} 变量与 ::set-output name=KEY::VALUE"
+                        :placeholder="t('pipelineEditor.commandPlaceholder', { variable: '${key}', output: '::set-output name=KEY::VALUE' })"
                       />
                     </div>
                     <div class="bk-cmd-editor__hint">
-                      <span>共 {{ cmdLineCount }} 行 · 正文支持 <code v-pre>${key}</code> 引用变量，未定义的 <code v-pre>${xxx}</code> 原样保留</span>
+                      <I18nT
+                        tag="span"
+                        keypath="pipelineEditor.commandLineCountHint"
+                        :i18n="i18n.global"
+                        :plural="cmdLineCount"
+                      >
+                        <template #count>{{ cmdLineCount }}</template>
+                        <template #variable><code v-pre>${key}</code></template>
+                        <template #undefined><code v-pre>${xxx}</code></template>
+                      </I18nT>
                     </div>
                     <div
                       v-if="currentJobHostsEmpty"
@@ -404,13 +414,13 @@
                       style="margin-top: 6px; width: 100%"
                     >
                       <i class="fas fa-exclamation-triangle" aria-hidden="true" />
-                      <span>临时命令需要在目标主机上执行，外层作业尚未选择目标主机，请点击外层作业卡片选择目标主机。</span>
+                      <span>{{ t('pipelineEditor.missingCommandTargets') }}</span>
                     </div>
                   </el-form-item>
                 </template>
 
                 <template v-else-if="task.atomCode === 'cac-audit'">
-                  <el-form-item label="CAC 基线巡检模板" required>
+                  <el-form-item :label="t('pipelineEditor.cacTemplate')" required>
                     <el-select
                       v-model="task.target"
                       filterable
@@ -424,20 +434,23 @@
                         :label="tpl.name"
                         :value="tpl.name"
                       />
-                      <el-option label="Linux 等保安全基线检查" value="Linux 等保安全基线检查" />
+                      <el-option :label="t('pipelineEditor.linuxBaseline')" value="Linux 等保安全基线检查" />
                     </el-select>
                   </el-form-item>
                 </template>
 
                 <template v-else-if="task.atomCode === 'service-probe'">
-                  <el-form-item label="探活模式">
+                  <el-form-item :label="t('pipelineEditor.probeMode')">
                     <el-radio-group v-model="task.params.probeType" @change="onProbeTypeChange">
                       <el-radio value="http">HTTP / HTTPS</el-radio>
-                      <el-radio value="tcp">TCP 端口</el-radio>
-                      <el-radio value="host">主机连通</el-radio>
+                      <el-radio value="tcp">{{ t('pipelineEditor.tcpPort') }}</el-radio>
+                      <el-radio value="host">{{ t('pipelineEditor.hostReachability') }}</el-radio>
                     </el-radio-group>
                   </el-form-item>
-                  <el-form-item :label="task.params.probeType === 'http' ? '业务 URL' : '主机名或 IP'" required>
+                  <el-form-item
+                    :label="t(task.params.probeType === 'http' ? 'pipelineEditor.applicationUrl' : 'pipelineEditor.hostnameOrIp')"
+                    required
+                  >
                     <el-select
                       v-if="hostOptions.length && task.params.probeType !== 'http'"
                       v-model="task.target"
@@ -456,10 +469,10 @@
                     />
                   </el-form-item>
                   <div class="bk-two-col">
-                    <el-form-item v-if="task.params.probeType === 'tcp'" label="TCP 端口" required>
+                    <el-form-item v-if="task.params.probeType === 'tcp'" :label="t('pipelineEditor.tcpPort')" required>
                       <el-input-number v-model="task.port" :min="1" :max="65535" @change="val => (task.params.port = val)" />
                     </el-form-item>
-                    <el-form-item label="超时时间 (秒)">
+                    <el-form-item :label="t('pipelineEditor.timeoutSeconds')">
                       <el-input-number v-model="task.params.timeout" :min="1" :max="60" @change="val => (task.timeout = val)" />
                     </el-form-item>
                   </div>
@@ -467,18 +480,18 @@
 
                 <template v-else-if="task.atomCode === 'rest-webhook'">
                   <div class="bk-two-col">
-                    <el-form-item label="请求方法">
+                    <el-form-item :label="t('pipelineEditor.requestMethod')">
                       <el-select v-model="task.params.method" style="width: 100%">
                         <el-option label="GET" value="GET" />
                         <el-option label="POST" value="POST" />
                         <el-option label="PUT" value="PUT" />
                       </el-select>
                     </el-form-item>
-                    <el-form-item label="期望状态码">
+                    <el-form-item :label="t('pipelineEditor.expectedStatusCode')">
                       <el-input v-model="task.params.expectStatus" placeholder="200,204" />
                     </el-form-item>
                   </div>
-                  <el-form-item label="接口 URL" required>
+                  <el-form-item :label="t('pipelineEditor.endpointUrl')" required>
                     <el-input v-model.trim="task.target" @input="val => (task.params.url = val)" />
                   </el-form-item>
                 </template>
@@ -490,7 +503,7 @@
                       <code>
                         {{ task.params.packageManager === 'dnf' ? 'dnf' : 'yum' }} update{{ task.params.securityOnly ? ' --security' : '' }}
                       </code>
-                      <span class="bk-bundle-cmd-note">升级软件包</span>
+                      <span class="bk-bundle-cmd-note">{{ t('pipelineEditor.upgradePackages') }}</span>
                     </div>
                     <div
                       class="bk-bundle-cmd-row"
@@ -499,80 +512,80 @@
                       <span class="bk-bundle-cmd-index">2</span>
                       <code>reboot</code>
                       <span class="bk-bundle-cmd-note">
-                        {{ task.params.autoReboot === false ? '未启用重启' : '重启并等待恢复' }}
+                        {{ t(task.params.autoReboot === false ? 'pipelineEditor.rebootDisabled' : 'pipelineEditor.rebootAndReconnect') }}
                       </span>
                     </div>
                   </div>
-                  <el-form-item label="包管理器策略">
+                  <el-form-item :label="t('pipelineEditor.packageManager')">
                     <el-select v-model="task.params.packageManager" style="width: 100%">
-                      <el-option label="自动识别 (yum / dnf)" value="auto" />
-                      <el-option label="强制 yum" value="yum" />
-                      <el-option label="强制 dnf" value="dnf" />
+                      <el-option :label="t('pipelineEditor.detectPackageManager')" value="auto" />
+                      <el-option :label="t('pipelineEditor.forceYum')" value="yum" />
+                      <el-option :label="t('pipelineEditor.forceDnf')" value="dnf" />
                     </el-select>
                   </el-form-item>
                   <div class="bk-check-grid" style="margin-bottom: 10px">
                     <el-checkbox v-model="task.params.backupRpmDb">
-                      变更前备份 RPM 数据库
+                      {{ t('pipelineEditor.backupRpmDatabase') }}
                     </el-checkbox>
                     <el-checkbox v-model="task.params.securityOnly">
-                      仅更新安全补丁 (--security)
+                      {{ t('pipelineEditor.securityUpdatesOnly') }}
                     </el-checkbox>
                     <el-checkbox v-model="task.params.autoReboot">
-                      升级后执行重启 (reboot)
+                      {{ t('pipelineEditor.rebootAfterUpgrade') }}
                     </el-checkbox>
                   </div>
                   <template v-if="task.params.autoReboot !== false">
-                    <el-form-item label="等待节点重连超时 (秒)">
+                    <el-form-item :label="t('pipelineEditor.reconnectTimeout')">
                       <el-input-number v-model="task.params.waitTimeoutSec" :min="30" :max="1800" />
                     </el-form-item>
                     <div class="bk-check-grid" style="margin-bottom: 10px">
                       <el-checkbox v-model="task.params.waitReconnect">
-                        等待 SSH / Agent 恢复在线
+                        {{ t('pipelineEditor.waitForAgent') }}
                       </el-checkbox>
                       <el-checkbox v-model="task.params.verifyKernel">
-                        重启后校验目标内核版本
+                        {{ t('pipelineEditor.verifyKernel') }}
                       </el-checkbox>
                     </div>
                   </template>
                 </template>
 
                 <template v-else-if="task.atomCode === 'patch-install' || task.atomCode === 'patch-rollback'">
-                  <el-form-item label="包管理器策略">
+                  <el-form-item :label="t('pipelineEditor.packageManager')">
                     <el-select v-model="task.params.packageManager" style="width: 100%">
-                      <el-option label="自动识别 (yum / dnf)" value="auto" />
-                      <el-option label="强制 yum" value="yum" />
-                      <el-option label="强制 dnf" value="dnf" />
+                      <el-option :label="t('pipelineEditor.detectPackageManager')" value="auto" />
+                      <el-option :label="t('pipelineEditor.forceYum')" value="yum" />
+                      <el-option :label="t('pipelineEditor.forceDnf')" value="dnf" />
                     </el-select>
                   </el-form-item>
                   <div class="bk-check-grid" style="margin-bottom: 10px">
                     <el-checkbox v-model="task.params.backupRpmDb">
-                      变更前备份 RPM 数据库
+                      {{ t('pipelineEditor.backupRpmDatabase') }}
                     </el-checkbox>
                     <el-checkbox
                       v-if="task.atomCode === 'patch-install'"
                       v-model="task.params.securityOnly"
                     >
-                      仅更新安全补丁 (--security)
+                      {{ t('pipelineEditor.securityUpdatesOnly') }}
                     </el-checkbox>
                   </div>
                 </template>
 
                 <template v-else-if="task.atomCode === 'system-reboot'">
-                  <el-form-item label="等待节点重连超时 (秒)">
+                  <el-form-item :label="t('pipelineEditor.reconnectTimeout')">
                     <el-input-number v-model="task.params.waitTimeoutSec" :min="30" :max="1800" />
                   </el-form-item>
                   <div class="bk-check-grid" style="margin-bottom: 10px">
                     <el-checkbox v-model="task.params.waitReconnect">
-                      等待 SSH / Agent 恢复在线
+                      {{ t('pipelineEditor.waitForAgent') }}
                     </el-checkbox>
                     <el-checkbox v-model="task.params.verifyKernel">
-                      重启后校验目标内核版本
+                      {{ t('pipelineEditor.verifyKernel') }}
                     </el-checkbox>
                   </div>
                 </template>
 
                 <template v-else>
-                  <el-form-item label="执行目标 / 描述" required>
+                  <el-form-item :label="t('pipelineEditor.targetOrDescription')" required>
                     <el-input v-model.trim="task.target" :disabled="isFixedTask" />
                   </el-form-item>
                 </template>
@@ -584,51 +597,54 @@
           <!-- 流程控制、等待执行与失败重试（全量对齐后端 Task 字段） -->
           <div class="bk-collapse-section">
             <header class="bk-collapse-head">
-              <span>执行控制、等待与失败重试</span>
+              <span>{{ t('pipelineEditor.executionControl') }}</span>
             </header>
             <div class="bk-collapse-body">
               <el-form label-position="top" size="small" require-asterisk-position="right">
                 <div class="bk-two-col">
-                  <el-form-item label="执行时机">
+                  <el-form-item :label="t('pipelineEditor.runWhen')">
                     <el-select v-model="taskRunIf" style="width: 100%">
-                      <el-option label="前面成功时" value="success" />
-                      <el-option label="前面失败时" value="failure" />
-                      <el-option label="总是执行" value="always" />
+                      <el-option :label="t('pipelineEditor.afterSuccess')" value="success" />
+                      <el-option :label="t('pipelineEditor.afterFailure')" value="failure" />
+                      <el-option :label="t('pipelineEditor.alwaysRun')" value="always" />
                     </el-select>
                   </el-form-item>
-                  <el-form-item label="超时时间（分钟）">
+                  <el-form-item :label="t('pipelineEditor.timeoutMinutes')">
                     <el-input-number
                       v-model="task.flowControl.timeoutMinutes"
                       :min="0"
                       :max="1440"
-                      placeholder="0 表示不限"
+                      :placeholder="t('pipelineEditor.unlimitedPlaceholder')"
                     />
                   </el-form-item>
                 </div>
 
-                <el-form-item label="条件表达式">
-                  <el-input v-model.trim="task.when" placeholder="支持 ==、!=、&&、||，如：${env} == prod" />
+                <el-form-item :label="t('pipelineEditor.conditionExpression')">
+                  <el-input
+                    v-model.trim="task.when"
+                    :placeholder="t('pipelineEditor.taskConditionPlaceholder', { example: '${env} == prod', or: '||' })"
+                  />
                 </el-form-item>
 
-                <el-form-item v-if="task.atomCode !== 'wait-window'" label="执行前等待时间（秒）">
+                <el-form-item v-if="task.atomCode !== 'wait-window'" :label="t('pipelineEditor.waitBeforeExecution')">
                   <el-input-number v-model="task.flowControl.waitBeforeSec" :min="0" :max="86400" />
                 </el-form-item>
 
                 <div class="bk-check-grid" style="margin-bottom: 10px">
                   <el-checkbox v-model="task.flowControl.continueOnError">
-                    失败后继续
+                    {{ t('pipelineEditor.continueOnFailure') }}
                   </el-checkbox>
                   <el-checkbox
                     v-model="task.flowControl.retryOnFail"
                     @change="val => { if (val && (!task.flowControl.retryCount || task.flowControl.retryCount < 1 || task.flowControl.retryCount > 5)) task.flowControl.retryCount = 1 }"
                   >
-                    失败时自动重试
+                    {{ t('pipelineEditor.retryOnFailure') }}
                   </el-checkbox>
                 </div>
 
                 <template v-if="task.flowControl.retryOnFail">
                   <div class="bk-two-col">
-                    <el-form-item label="重试次数（1-5 次）" required>
+                    <el-form-item :label="t('pipelineEditor.retryCount')" required>
                       <el-input-number
                         v-model="task.flowControl.retryCount"
                         :min="1"
@@ -638,7 +654,7 @@
                         placeholder="1-5"
                       />
                     </el-form-item>
-                    <el-form-item label="重试间隔（秒）">
+                    <el-form-item :label="t('pipelineEditor.retryInterval')">
                       <el-input-number v-model="task.flowControl.retryIntervalSec" :min="0" :max="86400" />
                     </el-form-item>
                   </div>
@@ -646,7 +662,7 @@
                   <div class="bk-retry-preview-pill">
                     <i class="fas fa-clock" aria-hidden="true" />
                     <span>
-                      首次执行前等待 {{ task.flowControl.waitBeforeSec || 0 }}s · 重试间隔 {{ computedRetryWaitSec }}s
+                      {{ t('pipelineEditor.retryTiming', { wait: task.flowControl.waitBeforeSec || 0, interval: computedRetryWaitSec }) }}
                     </span>
                   </div>
                 </template>
@@ -657,16 +673,24 @@
           <!-- 变量与步骤输出引用说明（对齐后端语法） -->
           <div class="bk-collapse-section">
             <header class="bk-collapse-head">
-              <span>变量与步骤输出语法参考</span>
+              <span>{{ t('pipelineEditor.variableSyntaxReference') }}</span>
             </header>
             <div class="bk-collapse-body">
               <div class="bk-io-syntax-guide">
-                <div>• 引用流水线变量：<code v-pre>${key}</code>；文件变量原名：<code v-pre>${key.name}</code></div>
-                <div>• 脚本产出步骤结果：打印一行 <code v-pre>::set-output name=KEY::VALUE</code></div>
-                <div>• 下游引用步骤结果：<code v-pre>${KEY}</code> 或 <code v-pre>${jobKey.taskKey.KEY}</code></div>
+                <I18nT tag="div" keypath="pipelineEditor.variableReferenceExample" :i18n="i18n.global">
+                  <template #variable><code v-pre>${key}</code></template>
+                  <template #fileName><code v-pre>${key.name}</code></template>
+                </I18nT>
+                <I18nT tag="div" keypath="pipelineEditor.stepOutputExample" :i18n="i18n.global">
+                  <template #output><code v-pre>::set-output name=KEY::VALUE</code></template>
+                </I18nT>
+                <I18nT tag="div" keypath="pipelineEditor.downstreamOutputExample" :i18n="i18n.global">
+                  <template #simple><code v-pre>${KEY}</code></template>
+                  <template #qualified><code v-pre>${jobKey.taskKey.KEY}</code></template>
+                </I18nT>
               </div>
-              <el-form-item v-if="taskOutputReference" label="此步骤的限定输出引用" style="margin: 8px 0 0">
-                <el-input :model-value="taskOutputReference" aria-label="此步骤的限定输出引用" readonly />
+              <el-form-item v-if="taskOutputReference" :label="t('pipelineEditor.qualifiedOutput')" style="margin: 8px 0 0">
+                <el-input :model-value="taskOutputReference" :aria-label="t('pipelineEditor.qualifiedOutput')" readonly />
               </el-form-item>
             </div>
           </div>
@@ -677,20 +701,20 @@
       <footer v-if="selectionType !== 'trigger'" class="bk-drawer-footer">
         <div class="bk-drawer-footer__left">
           <template v-if="selectionType === 'task' && !isFixedTask">
-            <el-button size="small" :disabled="taskIndex <= 0" @click="emit('move-task', -1)">上移</el-button>
+            <el-button size="small" :disabled="taskIndex <= 0" @click="emit('move-task', -1)">{{ t('pipelineEditor.moveUp') }}</el-button>
             <el-button
               size="small"
               :disabled="taskIndex >= (job?.tasks?.length || 1) - 1"
               @click="emit('move-task', 1)"
             >
-              下移
+              {{ t('pipelineEditor.moveDown') }}
             </el-button>
           </template>
           <span v-else-if="selectionType === 'task' && isFixedTask" class="bk-fixed-order-tip">
-            核心固定步骤
+            {{ t('pipelineEditor.fixedStep') }}
           </span>
           <template v-else-if="selectionType === 'job'">
-            <el-button size="small" @click="emit('copy-job', job.id)">复制 Job</el-button>
+            <el-button size="small" @click="emit('copy-job', job.id)">{{ t('pipelineEditor.copyJob') }}</el-button>
           </template>
         </div>
 
@@ -702,9 +726,9 @@
             plain
             @click="emit('remove-selected')"
           >
-            删除{{ headingPrefix }}
+            {{ t('pipelineEditor.deleteSelection', { kind: headingPrefix }) }}
           </el-button>
-          <el-button size="small" @click="emit('update:visible', false)">收起</el-button>
+          <el-button size="small" @click="emit('update:visible', false)">{{ t('pipelineEditor.collapse') }}</el-button>
         </div>
       </footer>
     </div>
@@ -734,6 +758,8 @@
 /* eslint-disable vue/no-mutating-props */
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { ElDrawer } from 'element-plus'
+import { I18nT } from 'vue-i18n'
+import { i18n, t } from '@/core/i18n'
 import { getJobDetail } from '@/modules/automation/api/jao'
 import { unwrapPipelineData } from '@/modules/automation/api/pipeline'
 import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
@@ -821,24 +847,32 @@ const editableNameTarget = computed(() => {
   return null
 })
 
-const headingPrefix = computed(() => ({
-  trigger: '触发器',
-  stage: 'Stage',
-  checkin: '准入设置',
-  job: 'Job',
-  task: '插件'
-})[props.selectionType] || '配置')
+const selectionLabelKeys = {
+  trigger: 'pipelineEditor.trigger',
+  stage: 'pipelineEditor.stage',
+  checkin: 'pipelineEditor.checkIn',
+  job: 'pipelineEditor.job',
+  task: 'pipelineEditor.plugin'
+}
+const headingPrefix = computed(() => t(selectionLabelKeys[props.selectionType] || 'pipelineEditor.configuration'))
 
 const staticHeading = computed(() => {
-  if (props.selectionType === 'checkin') return `准入：${props.stage?.name || 'Stage'}`
-  if (props.selectionType === 'trigger') return '1-1 Trigger 触发器配置'
-  return props.task?.name || '步骤配置'
+  if (props.selectionType === 'checkin') {
+    return t('pipelineEditor.approvalForStage', { stage: props.stage?.name || t('pipelineEditor.stage') })
+  }
+  if (props.selectionType === 'trigger') return t('pipelineEditor.triggerConfiguration')
+  return props.task?.name || t('pipelineEditor.stepConfiguration')
 })
 
 const breadcrumbPath = computed(() => {
-  if (props.selectionType === 'trigger') return 'Stage-1 / Trigger'
+  if (props.selectionType === 'trigger') return t('pipelineEditor.triggerBreadcrumb')
   return [props.stage?.name, props.job?.name, props.task?.name].filter(Boolean).join(' / ')
 })
+
+function parameterOptionLabel(parameter) {
+  const label = parameter.label || (parameter.type === 'host' ? t('pipelineEditor.hostParameter') : '')
+  return label ? t('pipelineEditor.parameterOption', { name: parameter.name, label }) : parameter.name
+}
 
 const currentAtom = computed(() => ATOM_MAP[props.task?.atomCode] || null)
 
@@ -984,6 +1018,7 @@ function onSelectJaoTool(toolId, knownTitle = '') {
     const isAutoToolName =
       !curName ||
       curName === 'JAO 运维工具作业' ||
+      curName === 'JAO operations job' ||
       curName === prevToolName ||
       curName === prevToolId ||
       props.systemTools.some(item => item.name === curName)
@@ -1010,11 +1045,16 @@ function onSelectJaoTool(toolId, knownTitle = '') {
 }
 
 const createJobVisible = ref(false)
-const createdJaoJobHint = ref('')
+const createdJaoJobNotice = ref(null)
+const createdJaoJobHint = computed(() => {
+  const notice = createdJaoJobNotice.value
+  if (!notice) return ''
+  return t(notice.key, { name: notice.name || t('pipelineEditor.newToolPlaceholder') })
+})
 let creatingJaoForTask = null
 
 watch(activeJaoTask, () => {
-  createdJaoJobHint.value = ''
+  createdJaoJobNotice.value = null
 })
 
 function openCreateJob() {
@@ -1030,17 +1070,17 @@ function handleJaoJobCreated(createdJob) {
 
   const id = String(createdJob?.id ?? '').trim()
   const title = String(createdJob?.title ?? '').trim()
-  const label = title || id || '新运维工具'
+  const name = title || id
   if (!id) {
-    createdJaoJobHint.value = `已新建「${label}」，未获取作业 ID，请从列表中手动选择。`
+    createdJaoJobNotice.value = { key: 'pipelineEditor.newToolMissingId', name }
     return
   }
 
   onSelectJaoTool(id, title)
-  if (createdJob?.needApprove || createdJob?.needReview) {
-    createdJaoJobHint.value = `已新建并关联「${label}」，该工具已开启审批/复核流程，请审批通过后再执行流水线。`
-  } else {
-    createdJaoJobHint.value = `已新建并关联「${label}」；若环境开启了作业审批流程，请审批通过后再执行流水线。`
+  const requiresApproval = createdJob?.needApprove || createdJob?.needReview
+  createdJaoJobNotice.value = {
+    key: requiresApproval ? 'pipelineEditor.newToolAwaitingApproval' : 'pipelineEditor.newToolLinked',
+    name
   }
 }
 
@@ -1101,6 +1141,8 @@ function updateGfsScriptPath(value) {
   if (
     !name ||
     name === defaultName ||
+    name === 'GFS 脚本库执行' ||
+    name === 'GFS script' ||
     name === previousPath ||
     name === getGfsScriptFileName(previousPath)
   ) {
@@ -1162,7 +1204,7 @@ const taskRunIf = computed({
 
 function syncJobEnvironmentSummary(jobObj) {
   if (!jobObj) return
-  jobObj.environment = formatJobHostsSummary(jobObj)
+  jobObj.environment = formatJobHostsSummary(jobObj, { localized: false })
 }
 
 const jobDevices = computed({
@@ -1172,7 +1214,7 @@ const jobDevices = computed({
       .filter(h => !(typeof h === 'string' && h.trim().startsWith('${')))
       .map(h => {
         const key = typeof h === 'object' && h ? String(h.key || h.id || h.hostId || h.value || '') : String(h)
-        const value = getHostDisplayLabel(h) || key
+        const value = getHostDisplayLabel(h, { localized: false }) || key
         const assetType = getHostAssetType(h)
         return typeof h === 'object' && h
           ? { ...h, key, value, ...(assetType ? { assetType } : {}) }

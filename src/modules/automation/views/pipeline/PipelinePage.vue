@@ -4,10 +4,10 @@
     <template v-if="!pipeline">
       <div class="pipeline-shell">
         <!-- 左侧分组导航栏（对齐 JobSchedulePage 扁平侧栏风格） -->
-        <aside class="pipeline-side-panel" aria-label="流水线分组导航">
+        <aside class="pipeline-side-panel" :aria-label="t('pipelinePage.groupNav')">
           <div class="pipeline-side-header">
-            <h3 class="pipeline-side-title">流水线分组</h3>
-            <span v-if="remoteStats?.total != null" class="pipeline-side-count">共 {{ remoteStats.total }} 条</span>
+            <h3 class="pipeline-side-title">{{ t('pipelinePage.groups') }}</h3>
+            <span v-if="remoteStats?.total != null" class="pipeline-side-count">{{ t('pipelinePage.totalCount', { count: remoteStats.total }) }}</span>
           </div>
 
           <div class="pipeline-side-scroll">
@@ -18,7 +18,7 @@
               @click="selectGroup('all')"
             >
               <i class="fas fa-th-large" aria-hidden="true" />
-              <span>全部流水线</span>
+              <span>{{ t('pipelinePage.allPipelines') }}</span>
               <em>{{ remoteStats?.total ?? '—' }}</em>
             </button>
 
@@ -29,19 +29,19 @@
               @click="selectGroup('starred')"
             >
               <i class="fas fa-star" aria-hidden="true" />
-              <span>我收藏的流水线</span>
+              <span>{{ t('pipelinePage.favorites') }}</span>
               <em>{{ remoteStats?.favorite ?? '—' }}</em>
             </button>
 
             <div class="pipeline-side-section">
               <header class="pipeline-side-section__head">
-                <span>业务分组</span>
+                <span>{{ t('pipelinePage.businessGroups') }}</span>
                 <el-button
                   text
                   type="primary"
                   size="small"
                   class="pipeline-side-add-btn"
-                  title="新建分组"
+                  :title="t('pipelinePage.createGroup')"
                   @click="openGroupDialog()"
                 >
                   <i class="fas fa-plus" aria-hidden="true" />
@@ -70,21 +70,21 @@
                   <button
                     type="button"
                     class="pipeline-group-more-btn"
-                    title="分组操作"
+                    :title="t('pipelinePage.groupActions')"
                     @click.stop
                   >
                     <i class="fas fa-ellipsis-v" aria-hidden="true" />
                   </button>
                   <template #dropdown>
                     <el-dropdown-menu>
-                      <el-dropdown-item command="edit">编辑 / 排序</el-dropdown-item>
-                      <el-dropdown-item command="delete" divided>删除分组</el-dropdown-item>
+                      <el-dropdown-item command="edit">{{ t('pipelinePage.editGroupOrder') }}</el-dropdown-item>
+                      <el-dropdown-item command="delete" divided>{{ t('pipelinePage.deleteGroup') }}</el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
               </div>
               <span v-if="remoteStats" class="pipeline-side-empty">
-                未分组 {{ remoteStats.ungrouped ?? '—' }} 条
+                {{ t('pipelinePage.ungroupedCount', { count: remoteStats.ungrouped ?? '—' }) }}
               </span>
             </div>
           </div>
@@ -97,7 +97,7 @@
               @click="selectGroup('recycle')"
             >
               <i class="fas fa-trash-alt" aria-hidden="true" />
-              <span>回收站</span>
+              <span>{{ t('pipelinePage.trash') }}</span>
               <em>{{ remoteStats?.trash ?? '—' }}</em>
             </button>
           </div>
@@ -112,47 +112,47 @@
             show-icon
             :title="listError"
           >
-            <el-button link type="primary" @click="refreshPipelineList">重新加载</el-button>
+            <el-button link type="primary" @click="refreshPipelineList">{{ t('pipelinePage.reload') }}</el-button>
           </el-alert>
 
           <div class="ops-filter-bar pipeline-filter-bar">
             <el-form inline size="small" @submit.prevent>
-              <el-form-item label="当前分组">
+              <el-form-item :label="t('pipelinePage.currentGroup')">
                 <span class="pipeline-current-group">
                   {{ groupTitle }}
                   <el-tag v-if="currentGroup" size="small" effect="plain" type="info">
-                    {{ currentGroup.kind === 'static' ? '静态' : '动态' }}
+                    {{ currentGroup.kind === 'static' ? t('pipelinePage.staticGroup') : t('pipelinePage.dynamicGroup') }}
                   </el-tag>
                 </span>
               </el-form-item>
-              <el-form-item v-if="remoteMeta.tags.length" label="标签">
-                <el-select v-model="listTag" clearable style="width: 120px" placeholder="全部标签">
+              <el-form-item v-if="remoteMeta.tags.length" :label="t('pipelinePage.tags')">
+                <el-select v-model="listTag" clearable style="width: 120px" :placeholder="t('pipelinePage.allTags')">
                   <el-option v-for="t in remoteMeta.tags" :key="t" :label="t" :value="t" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="状态">
+              <el-form-item :label="t('pipelinePage.status')">
                 <el-select
                   v-model="listStatuses"
                   multiple
                   collapse-tags
                   clearable
                   style="width: 185px"
-                  placeholder="全部状态"
+                  :placeholder="t('pipelinePage.allStatuses')"
                 >
-                  <el-option label="运行中" value="RUNNING" />
-                  <el-option label="待审核" value="REVIEWING" />
-                  <el-option label="成功" value="SUCCEEDED" />
-                  <el-option label="失败" value="FAILED" />
-                  <el-option label="已取消" value="CANCELED" />
-                  <el-option label="未运行" value="NONE" />
+                  <el-option :label="t('pipelinePage.running')" value="RUNNING" />
+                  <el-option :label="t('pipelinePage.pendingReview')" value="REVIEWING" />
+                  <el-option :label="t('pipelinePage.succeeded')" value="SUCCEEDED" />
+                  <el-option :label="t('pipelinePage.failed')" value="FAILED" />
+                  <el-option :label="t('pipelinePage.canceled')" value="CANCELED" />
+                  <el-option :label="t('pipelinePage.neverRun')" value="NONE" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="关键词">
+              <el-form-item :label="t('pipelinePage.keyword')">
                 <el-input
                   v-model.trim="search"
                   clearable
                   style="width: 220px"
-                  placeholder="搜索流水线"
+                  :placeholder="t('pipelinePage.searchPipelines')"
                   @keyup.enter="searchPipelines"
                   @clear="searchPipelines"
                 >
@@ -161,9 +161,9 @@
               </el-form-item>
               <el-form-item>
                 <el-button type="primary" size="small" :loading="remote.loadingList.value" @click="searchPipelines">
-                  查询
+                  {{ t('pipelinePage.search') }}
                 </el-button>
-                <el-button size="small" @click="resetFilters">重置</el-button>
+                <el-button size="small" @click="resetFilters">{{ t('pipelinePage.reset') }}</el-button>
               </el-form-item>
             </el-form>
           </div>
@@ -171,10 +171,10 @@
           <div class="ops-action-bar">
             <el-button v-if="activeGroup !== 'recycle'" type="primary" size="small" @click="openCreateDialog">
               <i class="fas fa-plus me-1" aria-hidden="true" />
-              新建流水线
+              {{ t('pipelinePage.createPipeline') }}
             </el-button>
             <el-button v-if="activeGroup !== 'recycle'" size="small" @click="triggerJsonImport">
-              导入 JSON
+              {{ t('pipelinePage.importJson') }}
             </el-button>
             <el-button
               v-if="activeGroup !== 'recycle'"
@@ -184,11 +184,11 @@
               @click="openTodoReviews"
             >
               <i class="fas fa-user-check me-1" aria-hidden="true" />
-              我的待审核 ({{ todoReviews.length }})
+              {{ t('pipelinePage.reviewInboxCount', { count: todoReviews.length }) }}
             </el-button>
             <el-button size="small" @click="globalLogsDrawerVisible = true">
               <i class="fas fa-history me-1" aria-hidden="true" />
-              操作记录
+              {{ t('pipelinePage.auditLogs') }}
             </el-button>
             <input
               ref="importInputRef"
@@ -204,7 +204,7 @@
               plain
               @click="openBatchMoveGroupDialog"
             >
-              移动到分组 ({{ selectedPipelineIds.length }})
+              {{ t('pipelinePage.moveGroupCount', { count: selectedPipelineIds.length }) }}
             </el-button>
             <el-button
               v-if="activeGroup !== 'recycle' && selectedPipelineIds.length"
@@ -213,7 +213,7 @@
               plain
               @click="batchSoftDelete"
             >
-              移入回收站 ({{ selectedPipelineIds.length }})
+              {{ t('pipelinePage.moveTrashCount', { count: selectedPipelineIds.length }) }}
             </el-button>
 
             <span style="flex: 1" />
@@ -221,14 +221,14 @@
             <el-button-group size="small">
               <el-button
                 :type="viewMode === 'table' ? 'primary' : 'default'"
-                title="列表视图"
+                :title="t('pipelinePage.listView')"
                 @click="viewMode = 'table'"
               >
                 <i class="fas fa-list" aria-hidden="true" />
               </el-button>
               <el-button
                 :type="viewMode === 'card' ? 'primary' : 'default'"
-                title="卡片视图"
+                :title="t('pipelinePage.cardView')"
                 @click="viewMode = 'card'"
               >
                 <i class="fas fa-th-large" aria-hidden="true" />
@@ -240,7 +240,7 @@
               circle
               size="small"
               :loading="remote.loadingList.value"
-              title="刷新流水线列表"
+              :title="t('pipelinePage.refreshPipelines')"
               @click="refreshPipelineList"
             >
               <i v-show="!remote.loadingList.value" class="fas fa-sync-alt" aria-hidden="true" />
@@ -254,22 +254,22 @@
               :data="pipelineRows"
               size="small"
               max-height="calc(100vh - 280px)"
-              empty-text="回收站暂无已删除流水线"
+              :empty-text="t('pipelinePage.trashEmpty')"
             >
-              <el-table-column label="流水线名称" min-width="220">
+              <el-table-column :label="t('pipelinePage.pipelineName')" min-width="220">
                 <template #default="{ row }">{{ row.item.name }}</template>
               </el-table-column>
-              <el-table-column label="负责人" width="120">
+              <el-table-column :label="t('pipelinePage.owner')" width="120">
                 <template #default="{ row }">{{ row.item.owner || '—' }}</template>
               </el-table-column>
-              <el-table-column label="删除时间" width="160">
+              <el-table-column :label="t('pipelinePage.deletedAt')" width="160">
                 <template #default="{ row }">{{ formatTime(row.item.deletedAt) }}</template>
               </el-table-column>
-              <el-table-column label="操作" width="160" fixed="right">
+              <el-table-column :label="t('pipelinePage.actions')" width="160" fixed="right">
                 <template #default="{ row }">
                   <div class="pipeline-row-actions">
-                    <el-button text type="primary" size="small" @click="restorePipeline(row.item)">恢复</el-button>
-                    <el-button text type="danger" size="small" @click="permanentDeletePipeline(row.item)">彻底删除</el-button>
+                    <el-button text type="primary" size="small" @click="restorePipeline(row.item)">{{ t('pipelinePage.restore') }}</el-button>
+                    <el-button text type="danger" size="small" @click="permanentDeletePipeline(row.item)">{{ t('pipelinePage.deleteForever') }}</el-button>
                   </div>
                 </template>
               </el-table-column>
@@ -284,11 +284,11 @@
               row-key="id"
               size="small"
               max-height="calc(100vh - 280px)"
-              empty-text="没有符合条件的流水线"
+              :empty-text="t('pipelinePage.noMatchingPipelines')"
               @selection-change="onSelectionChange"
             >
               <el-table-column type="selection" width="44" />
-              <el-table-column label="流水线名称" min-width="180">
+              <el-table-column :label="t('pipelinePage.pipelineName')" min-width="180">
                 <template #default="{ row }">
                   <div class="pipeline-name-cell">
                     <div class="pipeline-name-top">
@@ -296,7 +296,7 @@
                         type="button"
                         class="pipeline-star-btn"
                         :class="{ 'is-starred': row.item.starred }"
-                        title="收藏/取消收藏"
+                        :title="t('pipelinePage.toggleStar')"
                         @click.stop="handleToggleFavorite(row.item)"
                       >
                         <i :class="[row.item.starred ? 'fas' : 'far', 'fa-star']" aria-hidden="true" />
@@ -318,7 +318,7 @@
                         effect="plain"
                         :type="PIPELINE_SCENES[row.item.scene]?.tagType || 'info'"
                       >
-                        {{ row.item.flowId ? 'JAO 流程' : (PIPELINE_SCENES[row.item.scene]?.label || '通用运维') }}
+                        {{ row.item.flowId ? t('pipelinePage.jaoWorkflow') : (PIPELINE_SCENES[row.item.scene]?.label || t('pipelinePage.generalOperations')) }}
                       </el-tag>
                       <el-tag
                         v-for="tag in (row.item.tags || []).slice(0, 2)"
@@ -334,19 +334,19 @@
                 </template>
               </el-table-column>
 
-              <el-table-column label="状态" width="96">
+              <el-table-column :label="t('pipelinePage.status')" width="96">
                 <template #default="{ row }">
                   <el-tag
                     :type="row.item.enabled === false ? 'info' : 'success'"
                     size="small"
                     effect="plain"
                   >
-                    {{ row.item.enabled === false ? '已停用' : '已启用' }}
+                    {{ row.item.enabled === false ? t('pipelinePage.disabled') : t('pipelinePage.enabled') }}
                   </el-tag>
                 </template>
               </el-table-column>
 
-              <el-table-column label="最近执行" min-width="165">
+              <el-table-column :label="t('pipelinePage.lastRun')" min-width="165">
                 <template #default="{ row }">
                   <template v-if="row.latest">
                     <div class="pipeline-latest-build">
@@ -358,39 +358,39 @@
                     </div>
                     <small class="pipeline-sub-muted">{{ row.latest.triggerUser || 'admin' }} · {{ statusMeta(row.latest.status).label }}</small>
                   </template>
-                  <span v-else class="pipeline-sub-muted">未执行</span>
+                  <span v-else class="pipeline-sub-muted">{{ t('pipelinePage.notRun') }}</span>
                 </template>
               </el-table-column>
 
-              <el-table-column label="构建状态" width="120">
+              <el-table-column :label="t('pipelinePage.buildStatus')" width="120">
                 <template #default="{ row }">
                   <el-tag v-if="row.latest" :type="statusTagType(row.latest.status)" size="small" effect="plain">
                     {{ statusMeta(row.latest.status).label }}
                   </el-tag>
-                  <span v-else class="pipeline-sub-muted">未执行</span>
+                  <span v-else class="pipeline-sub-muted">{{ t('pipelinePage.notRun') }}</span>
                 </template>
               </el-table-column>
 
-              <el-table-column label="执行时间" min-width="130">
+              <el-table-column :label="t('pipelinePage.runTime')" min-width="130">
                 <template #default="{ row }">
                   <template v-if="row.latest">
                     <div>{{ formatTime(row.latest.createdAt) }}</div>
                     <small class="pipeline-sub-muted">
-                      耗时 {{ row.latest.startedAt ? formatDuration((row.latest.endedAt || now) - row.latest.startedAt) : '—' }}
+                      {{ t('pipelinePage.durationValue', { duration: row.latest.startedAt ? formatDuration((row.latest.endedAt || now) - row.latest.startedAt) : '—' }) }}
                     </small>
                   </template>
                   <span v-else class="pipeline-sub-muted">—</span>
                 </template>
               </el-table-column>
 
-              <el-table-column label="最近修改" min-width="120">
+              <el-table-column :label="t('pipelinePage.lastModified')" min-width="120">
                 <template #default="{ row }">
                   <div>{{ row.item.owner || 'admin' }}</div>
                   <small class="pipeline-sub-muted">{{ formatTime(row.item.updatedAt) }}</small>
                 </template>
               </el-table-column>
 
-              <el-table-column label="操作" width="140" fixed="right">
+              <el-table-column :label="t('pipelinePage.actions')" width="140" fixed="right">
                 <template #default="{ row }">
                   <div class="pipeline-row-actions">
                     <el-button
@@ -400,25 +400,25 @@
                       :disabled="row.item.enabled === false"
                       @click="openRunPreview(row.item, 'manual')"
                     >
-                      执行
+                      {{ t('pipelinePage.run') }}
                     </el-button>
                     <el-button text type="primary" size="small" @click="navigate(row.id, 'editor')">
-                      编排
+                      {{ t('pipelinePage.edit') }}
                     </el-button>
                     <el-dropdown trigger="click" @command="cmd => handleRowCommand(cmd, row.item)">
                       <el-button text type="primary" size="small">
-                        更多
+                        {{ t('pipelinePage.more') }}
                         <i class="fas fa-chevron-down" style="margin-left: 3px; font-size: 10px" aria-hidden="true" />
                       </el-button>
                       <template #dropdown>
                         <el-dropdown-menu>
-                          <el-dropdown-item command="editMeta">编辑信息</el-dropdown-item>
+                          <el-dropdown-item command="editMeta">{{ t('pipelinePage.editMetadata') }}</el-dropdown-item>
                           <el-dropdown-item v-if="row.item.isRemote" command="toggleEnabled">
-                            {{ row.item.enabled === false ? '启用流水线' : '停用流水线' }}
+                            {{ row.item.enabled === false ? t('pipelinePage.enablePipeline') : t('pipelinePage.disablePipeline') }}
                           </el-dropdown-item>
-                          <el-dropdown-item command="copy">复制为</el-dropdown-item>
-                          <el-dropdown-item command="export">导出 JSON</el-dropdown-item>
-                          <el-dropdown-item v-if="!row.item.flowId" command="delete" divided>移入回收站</el-dropdown-item>
+                          <el-dropdown-item command="copy">{{ t('pipelinePage.copyAs') }}</el-dropdown-item>
+                          <el-dropdown-item command="export">{{ t('pipelinePage.exportJson') }}</el-dropdown-item>
+                          <el-dropdown-item v-if="!row.item.flowId" command="delete" divided>{{ t('pipelinePage.moveToTrash') }}</el-dropdown-item>
                         </el-dropdown-menu>
                       </template>
                     </el-dropdown>
@@ -451,38 +451,38 @@
                     effect="plain"
                     :type="row.item.enabled === false ? 'info' : 'success'"
                   >
-                    {{ row.item.enabled === false ? '已停用' : '已启用' }}
+                    {{ row.item.enabled === false ? t('pipelinePage.disabled') : t('pipelinePage.enabled') }}
                   </el-tag>
                   <el-tag
                     size="small"
                     effect="plain"
                     :type="PIPELINE_SCENES[row.item.scene]?.tagType || 'info'"
                   >
-                    {{ PIPELINE_SCENES[row.item.scene]?.label || '通用运维' }}
+                    {{ PIPELINE_SCENES[row.item.scene]?.label || t('pipelinePage.generalOperations') }}
                   </el-tag>
                 </div>
               </header>
-              <p class="pipeline-card__desc">{{ row.item.description || '暂无描述' }}</p>
+              <p class="pipeline-card__desc">{{ row.item.description || t('pipelinePage.noDescription') }}</p>
               <div class="pipeline-card__progress">
                 <PipelineStageProgress v-if="row.latest" :run="row.latest" />
-                <span v-else class="pipeline-sub-muted">尚未执行构建</span>
+                <span v-else class="pipeline-sub-muted">{{ t('pipelinePage.buildNotRun') }}</span>
               </div>
               <footer class="pipeline-card__foot">
                 <span class="pipeline-sub-muted">{{ row.item.owner || 'admin' }} · v{{ row.item.remoteVersion }}</span>
                 <div class="pipeline-row-actions">
-                  <el-button size="small" @click="navigate(row.id, 'editor')">编排</el-button>
+                  <el-button size="small" @click="navigate(row.id, 'editor')">{{ t('pipelinePage.edit') }}</el-button>
                   <el-button
                     type="primary"
                     size="small"
                     :disabled="row.item.enabled === false"
                     @click="openRunPreview(row.item, 'manual')"
                   >
-                    执行
+                    {{ t('pipelinePage.run') }}
                   </el-button>
                 </div>
               </footer>
             </article>
-            <el-empty v-if="!pipelineRows.length" description="没有符合条件的流水线" :image-size="68" />
+            <el-empty v-if="!pipelineRows.length" :description="t('pipelinePage.noMatchingPipelines')" :image-size="68" />
           </div>
 
           <!-- 标准分页栏 -->
@@ -523,16 +523,16 @@
           </el-select>
           <template v-if="run">
             <span class="pipeline-sep">/</span>
-            <span class="pipeline-crumb-current">构建详情 #{{ run.number }}</span>
+            <span class="pipeline-crumb-current">{{ t('pipelinePage.buildDetails', { number: run.number }) }}</span>
           </template>
         </div>
 
         <div class="pipeline-detail-ops">
           <el-button v-if="run" size="small" @click="navigate(pipeline.id, 'history')">
             <i class="fas fa-arrow-left me-1" aria-hidden="true" />
-            返回构建历史
+            {{ t('pipelinePage.backToBuildHistory') }}
           </el-button>
-          <el-button v-if="run" type="primary" size="small" @click="navigate(pipeline.id, 'editor')">编辑流水线</el-button>
+          <el-button v-if="run" type="primary" size="small" @click="navigate(pipeline.id, 'editor')">{{ t('pipelinePage.editPipeline') }}</el-button>
           <el-button
             v-if="!run"
             type="primary"
@@ -541,7 +541,7 @@
             @click="openRunPreview(pipeline, 'manual')"
           >
             <i class="fas fa-play me-1" aria-hidden="true" />
-            执行
+            {{ t('pipelinePage.run') }}
           </el-button>
         </div>
       </header>
@@ -564,61 +564,61 @@
       <!-- 流水线子页面（执行历史 / 编排流水线） -->
       <template v-else>
         <el-tabs :model-value="activeTab" class="pipeline-main-tabs" @tab-change="navigate(pipeline.id, $event)">
-          <el-tab-pane label="执行历史" name="history" />
-          <el-tab-pane label="编排流水线" name="editor" />
-          <el-tab-pane label="操作记录" name="logs" />
+          <el-tab-pane :label="t('pipelinePage.runHistory')" name="history" />
+          <el-tab-pane :label="t('pipelinePage.editPipelineWorkflow')" name="editor" />
+          <el-tab-pane :label="t('pipelinePage.auditLogs')" name="logs" />
         </el-tabs>
 
         <section v-if="activeTab === 'history'" class="pipeline-history-section">
           <template v-if="pipeline.flowId">
             <div class="pipeline-sub-bar">
-              <h3>系统 JAO 流程实例记录</h3>
-              <el-button size="small" :loading="flowLoading" @click="refreshSelectedFlow">刷新</el-button>
+              <h3>{{ t('pipelinePage.jaoRunHistory') }}</h3>
+              <el-button size="small" :loading="flowLoading" @click="refreshSelectedFlow">{{ t('pipelinePage.refresh') }}</el-button>
             </div>
             <el-table
               v-loading="flowLoading"
               :data="flowHistory || []"
               size="small"
-              empty-text="暂无系统流程实例"
+              :empty-text="t('pipelinePage.noWorkflowRuns')"
             >
-              <el-table-column prop="name" label="实例名称" min-width="200" />
-              <el-table-column label="状态" width="110">
+              <el-table-column prop="name" :label="t('pipelinePage.instanceName')" min-width="200" />
+              <el-table-column :label="t('pipelinePage.status')" width="110">
                 <template #default="{ row }">
                   <el-tag :type="statusTagType(row.status)" size="small" effect="plain">
                     {{ statusMeta(row.status).label }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="createdBy" label="执行人" width="120" />
-              <el-table-column label="开始时间" width="160">
+              <el-table-column prop="createdBy" :label="t('pipelinePage.runBy')" width="120" />
+              <el-table-column :label="t('pipelinePage.startTime')" width="160">
                 <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
               </el-table-column>
-              <el-table-column label="操作" width="100">
+              <el-table-column :label="t('pipelinePage.actions')" width="100">
                 <template #default="{ row }">
-                  <el-button text type="primary" size="small" @click="viewSystemInstance(row.id)">查看详情</el-button>
+                  <el-button text type="primary" size="small" @click="viewSystemInstance(row.id)">{{ t('pipelinePage.viewDetails') }}</el-button>
                 </template>
               </el-table-column>
             </el-table>
           </template>
 
           <div class="pipeline-sub-bar">
-            <h3>流水线构建历史 ({{ historyTotal }})</h3>
+            <h3>{{ t('pipelinePage.buildHistoryCount', { count: historyTotal }) }}</h3>
             <div class="pipeline-history-filters">
               <el-select
                 v-model="historyStatus"
                 size="small"
                 style="width: 130px"
-                placeholder="全部状态"
+                :placeholder="t('pipelinePage.allStatuses')"
                 @change="onHistoryStatusChange"
               >
-                <el-option label="全部状态" value="" />
+                <el-option :label="t('pipelinePage.allStatuses')" value="" />
                 <el-option v-for="st in runStatuses" :key="st" :label="statusMeta(st).label" :value="st" />
               </el-select>
             </div>
           </div>
 
-          <el-table :data="filteredRuns" row-key="id" size="small" empty-text="暂无构建记录">
-            <el-table-column label="构建号" min-width="190">
+          <el-table :data="filteredRuns" row-key="id" size="small" :empty-text="t('pipelinePage.noBuilds')">
+            <el-table-column :label="t('pipelinePage.buildNumber')" min-width="190">
               <template #default="{ row }">
                 <el-button text type="primary" size="small" @click="navigate(pipeline.id, 'history', row.id)">
                   <span class="pipeline-status-dot" :style="{ background: statusMeta(row.status).color }" />
@@ -629,31 +629,31 @@
                 </el-button>
               </template>
             </el-table-column>
-            <el-table-column label="状态" width="110">
+            <el-table-column :label="t('pipelinePage.status')" width="110">
               <template #default="{ row }">
                 <el-tag :type="statusTagType(row.status)" size="small" effect="plain">
                   {{ statusMeta(row.status).label }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="触发方式" min-width="140">
+            <el-table-column :label="t('pipelinePage.trigger')" min-width="140">
               <template #default="{ row }">
                 {{ TRIGGERS[row.trigger]?.label || row.trigger }} ({{ row.triggerUser || 'admin' }})
               </template>
             </el-table-column>
-            <el-table-column prop="params.environment" label="目标主机 / 环境" min-width="180" show-overflow-tooltip />
-            <el-table-column label="编排版本" width="90">
+            <el-table-column prop="params.environment" :label="t('pipelinePage.targetEnvironment')" min-width="180" show-overflow-tooltip />
+            <el-table-column :label="t('pipelinePage.workflowVersion')" width="90">
               <template #default="{ row }">v{{ row.version }}</template>
             </el-table-column>
-            <el-table-column label="开始于" width="140">
+            <el-table-column :label="t('pipelinePage.startedAt')" width="140">
               <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
             </el-table-column>
-            <el-table-column label="耗时" width="100">
+            <el-table-column :label="t('pipelinePage.duration')" width="100">
               <template #default="{ row }">
                 {{ row.startedAt ? formatDuration((row.endedAt || now) - row.startedAt) : '—' }}
               </template>
             </el-table-column>
-            <el-table-column label="备注" min-width="150" show-overflow-tooltip>
+            <el-table-column :label="t('pipelinePage.remark')" min-width="150" show-overflow-tooltip>
               <template #default="{ row }">{{ row.remark || row.params?.note || '—' }}</template>
             </el-table-column>
           </el-table>
@@ -713,48 +713,48 @@
         @submit.prevent="submitDialog"
       >
         <template v-if="dialogType === 'create' || dialogType === 'editMeta'">
-          <el-form-item v-if="dialogType === 'create'" label="克隆自已有">
+          <el-form-item v-if="dialogType === 'create'" :label="t('pipelinePage.cloneFrom')">
             <el-select
               v-model="form.sourceId"
               clearable
               filterable
               :loading="loadingPipelineOptions"
-              placeholder="可选：克隆已有流水线编排"
+              :placeholder="t('pipelinePage.clonePlaceholder')"
               style="width: 100%"
               @visible-change="loadPipelineOptions"
             >
               <el-option v-for="item in pipelineOptions" :key="item.id" :label="item.name" :value="item.id" />
             </el-select>
           </el-form-item>
-          <el-form-item label="流水线名称" required>
-            <el-input v-model.trim="form.name" maxlength="60" placeholder="请输入流水线名称" />
+          <el-form-item :label="t('pipelinePage.pipelineName')" required>
+            <el-input v-model.trim="form.name" maxlength="60" :placeholder="t('pipelinePage.namePlaceholder')" />
           </el-form-item>
-          <el-form-item label="所属分组">
+          <el-form-item :label="t('pipelinePage.parentGroup')">
             <el-select
               v-model="form.groupName"
               filterable
               allow-create
               clearable
               default-first-option
-              placeholder="选择已有分组或直接输入新分组名"
+              :placeholder="t('pipelinePage.groupPlaceholder')"
               style="width: 100%"
             >
               <el-option v-for="g in remoteGroupNames" :key="g" :label="g" :value="g" />
             </el-select>
           </el-form-item>
-          <el-form-item label="标签">
-            <el-input v-model.trim="form.tags" placeholder="多个标签用逗号分隔" />
+          <el-form-item :label="t('pipelinePage.tags')">
+            <el-input v-model.trim="form.tags" :placeholder="t('pipelinePage.tagsPlaceholder')" />
           </el-form-item>
-          <el-form-item label="描述">
+          <el-form-item :label="t('pipelinePage.description')">
             <el-input v-model.trim="form.description" type="textarea" :rows="2" />
           </el-form-item>
         </template>
 
         <template v-else-if="dialogType === 'group'">
-          <el-form-item label="分组名称" required>
-            <el-input v-model.trim="form.name" maxlength="64" placeholder="请输入分组名称（最多 64 字符）" />
+          <el-form-item :label="t('pipelinePage.groupName')" required>
+            <el-input v-model.trim="form.name" maxlength="64" :placeholder="t('pipelinePage.groupNamePlaceholder')" />
           </el-form-item>
-          <el-form-item label="排序值">
+          <el-form-item :label="t('pipelinePage.sortOrder')">
             <el-input-number
               v-model="form.sort"
               size="default"
@@ -763,23 +763,23 @@
               style="width: 150px"
             />
             <span style="margin-left: 8px; font-size: 12px; color: var(--el-text-color-secondary)">
-              数值越小越靠前
+              {{ t('pipelinePage.sortHint') }}
             </span>
           </el-form-item>
         </template>
 
         <template v-else-if="dialogType === 'moveGroup'">
-          <el-form-item label="已选流水线">
-            <span>{{ selectedPipelineIds.length }} 条</span>
+          <el-form-item :label="t('pipelinePage.selectedPipelines')">
+            <span>{{ t('pipelinePage.selectedCount', { count: selectedPipelineIds.length }) }}</span>
           </el-form-item>
-          <el-form-item label="目标分组">
+          <el-form-item :label="t('pipelinePage.targetGroup')">
             <el-select
               v-model="form.groupName"
               filterable
               allow-create
               clearable
               default-first-option
-              placeholder="选择已有分组、输入新分组名，或留空移出分组"
+              :placeholder="t('pipelinePage.targetGroupPlaceholder')"
               style="width: 100%"
             >
               <el-option v-for="g in remoteGroupNames" :key="g" :label="g" :value="g" />
@@ -790,11 +790,11 @@
 
       <el-alert v-if="formError" :title="formError" type="error" :closable="false" show-icon />
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button @click="dialogVisible = false">{{ t('pipelinePage.cancel') }}</el-button>
         <el-button v-if="dialogType === 'group' && form.id" type="danger" plain @click="deleteGroup">
-          删除分组
+          {{ t('pipelinePage.deleteGroup') }}
         </el-button>
-        <el-button type="primary" :loading="submittingPipeline" @click="submitDialog">确定</el-button>
+        <el-button type="primary" :loading="submittingPipeline" @click="submitDialog">{{ t('pipelinePage.confirm') }}</el-button>
       </template>
     </el-dialog>
 
@@ -816,21 +816,21 @@
     />
 
     <!-- 我的待审核抽屉（对应 GET /reviews/todo） -->
-    <el-drawer v-model="todoDrawerVisible" title="我的待审核" size="560px" append-to-body>
-      <el-table :data="todoReviews" size="small" empty-text="当前暂无待我审核的流水线阶段">
-        <el-table-column label="流水线 / 构建" min-width="180">
+    <el-drawer v-model="todoDrawerVisible" :title="t('pipelinePage.reviewInbox')" size="560px" append-to-body>
+      <el-table :data="todoReviews" size="small" :empty-text="t('pipelinePage.noReviews')">
+        <el-table-column :label="t('pipelinePage.pipelineAndBuild')" min-width="180">
           <template #default="{ row }">
             <strong>{{ row.pipelineName }}</strong>
             <span style="margin-left: 6px; color: var(--el-text-color-secondary)">#{{ row.buildNo }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="stageName" label="待审阶段" width="120" show-overflow-tooltip />
-        <el-table-column label="截止时间" width="130">
+        <el-table-column prop="stageName" :label="t('pipelinePage.stageToReview')" width="120" show-overflow-tooltip />
+        <el-table-column :label="t('pipelinePage.deadline')" width="130">
           <template #default="{ row }">{{ formatTime(row.deadline) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="84" fixed="right">
+        <el-table-column :label="t('pipelinePage.actions')" width="84" fixed="right">
           <template #default="{ row }">
-            <el-button text type="primary" size="small" @click="goToTodoReview(row)">去审核</el-button>
+            <el-button text type="primary" size="small" @click="goToTodoReview(row)">{{ t('pipelinePage.review') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -839,7 +839,7 @@
     <!-- 全局流水线操作记录抽屉（对应 GET /logs） -->
     <el-drawer
       v-model="globalLogsDrawerVisible"
-      title="流水线操作记录"
+      :title="t('pipelinePage.pipelineAuditLog')"
       size="min(980px, 86vw)"
       destroy-on-close
       append-to-body
@@ -858,6 +858,7 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref, 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { authService } from '@/core/auth'
+import { t } from '@/core/i18n'
 import PipelineEditor from './PipelineEditor.vue'
 import PipelineRunDetail from './PipelineRunDetail.vue'
 import PipelineStageProgress from './PipelineStageProgress.vue'
@@ -967,23 +968,23 @@ const remoteGroupNames = computed(() => [...new Set([
 const mergedCustomPlugins = computed(() => remote.remoteComponents.value || [])
 
 const currentGroup = computed(() => null)
-const builtInGroupTitles = {
-  all: '全部流水线',
-  starred: '我收藏的流水线',
-  recycle: '回收站'
+const builtInGroupTitleKeys = {
+  all: 'pipelinePage.allPipelines',
+  starred: 'pipelinePage.favorites',
+  recycle: 'pipelinePage.trash'
 }
 
 const activeGroup = computed(() => {
   const q = String(route.query.group || '')
   if (currentGroup.value) return currentGroup.value.id
   if (q.startsWith('group:') && q.length > 6) return q
-  if (Object.prototype.hasOwnProperty.call(builtInGroupTitles, q)) return q
+  if (Object.prototype.hasOwnProperty.call(builtInGroupTitleKeys, q)) return q
   return 'all'
 })
 
 const groupTitle = computed(() => {
   if (activeGroup.value.startsWith('group:')) return activeGroup.value.slice(6)
-  return currentGroup.value?.name || builtInGroupTitles[activeGroup.value] || '全部流水线'
+  return currentGroup.value?.name || t(builtInGroupTitleKeys[activeGroup.value] || builtInGroupTitleKeys.all)
 })
 
 function findPipeline(id) {
@@ -1048,7 +1049,7 @@ watch(
 async function openLogTarget({ pipelineId, buildId }) {
   if ((!pipelineId && !buildId) || openingLogTarget.value) return
   const request = ++logTargetRequest
-  const fallback = buildId ? '关联构建已不可用' : '流水线已不可用'
+  const fallback = buildId ? t('pipelinePage.buildUnavailable') : t('pipelinePage.pipelineUnavailable')
   openingLogTarget.value = true
   try {
     const detail = buildId
@@ -1135,10 +1136,10 @@ function onHistoryPageSizeChange() {
 }
 
 const dialogTitle = computed(() => {
-  if (dialogType.value === 'editMeta') return '编辑流水线信息'
-  if (dialogType.value === 'moveGroup') return '批量移动到分组'
-  if (dialogType.value === 'group') return form.value.id ? '编辑分组' : '新建分组'
-  return '新建流水线'
+  if (dialogType.value === 'editMeta') return t('pipelinePage.editPipelineMetadata')
+  if (dialogType.value === 'moveGroup') return t('pipelinePage.batchMoveToGroup')
+  if (dialogType.value === 'group') return form.value.id ? t('pipelinePage.editGroup') : t('pipelinePage.createGroup')
+  return t('pipelinePage.createPipeline')
 })
 
 let editorAssetsLoaded = false
@@ -1203,7 +1204,7 @@ watch(
     if (!current || current.isRemote) {
       if (!current?.versions?.length || tab === 'editor') {
         void remote.loadPipelineDetail(pid).catch(err => {
-          ElMessage.error(extractPipelineErrorMessage(err, '加载流水线详情失败'))
+          ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.detailsLoadFailed')))
         })
       }
       if (tab === 'history') {
@@ -1260,7 +1261,7 @@ async function loadPipelineOptions(visible) {
       name
     }))
   } catch (err) {
-    ElMessage.error(extractPipelineErrorMessage(err, '加载可选流水线失败'))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.optionsLoadFailed')))
   } finally {
     loadingPipelineOptions.value = false
   }
@@ -1271,9 +1272,9 @@ async function handleToggleFavorite(item) {
     try {
       const next = await remote.toggleRemoteFavorite(item)
       refreshPipelineList()
-      ElMessage.success(next ? '已收藏流水线' : '已取消收藏')
+      ElMessage.success(next ? t('pipelinePage.starred') : t('pipelinePage.unstarred'))
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '更新收藏状态失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.starFailed')))
     }
     return
   }
@@ -1380,9 +1381,9 @@ async function confirmDeleteGroup(group) {
   if (!group?.id) return
   try {
     await ElMessageBox.confirm(
-      `确认删除分组「${group.name}」？组内流水线（含回收站）将自动变为未分组，不会被删除。`,
-      '删除分组',
-      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
+      t('pipelinePage.confirmGroupDelete', { name: group.name }),
+      t('pipelinePage.deleteGroup'),
+      { type: 'warning', confirmButtonText: t('pipelinePage.confirmDelete'), cancelButtonText: t('pipelinePage.cancel') }
     )
     await remote.deleteRemoteGroup(group.id)
     dialogVisible.value = false
@@ -1391,10 +1392,10 @@ async function confirmDeleteGroup(group) {
     } else {
       refreshPipelineList()
     }
-    ElMessage.success('分组已删除')
+    ElMessage.success(t('pipelinePage.groupDeleted'))
   } catch (err) {
     if (err && err !== 'cancel') {
-      ElMessage.error(extractPipelineErrorMessage(err, '删除分组失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.groupDeleteFailed')))
     }
   }
 }
@@ -1414,7 +1415,7 @@ async function submitDialog() {
     if (submittingPipeline.value) return
     const { sourceId, name, groupName, tags, description } = form.value
     if (!name) {
-      formError.value = '请输入流水线名称。'
+      formError.value = t('pipelinePage.nameRequired')
       return
     }
     submittingPipeline.value = true
@@ -1424,18 +1425,18 @@ async function submitDialog() {
       if (sourceId) {
         const version = latestVersion(await remote.loadPipelineDetail(sourceId))
         if (!version?.config) {
-          formError.value = '所选流水线暂无可克隆版本。'
+          formError.value = t('pipelinePage.noVersionToClone')
           return
         }
         config = clone(version.config)
       } else {
         // 后端校验新建流水线至少包含 1 个 Stage -> 1 个 Job -> 1 个合法 Task（默认用 wait 插件避免强依赖 hosts/jobId）
         config = makeConfig([
-          makeStage('阶段 1', [
+          makeStage(t('pipelinePage.defaultStage'), [
             makeJob(
-              '执行作业',
+              t('pipelinePage.defaultJob'),
               [
-                makeTask('wait-window', '初始等待步骤', '', {
+                makeTask('wait-window', t('pipelinePage.defaultWaitStep'), '', {
                   flowControl: { waitBeforeSec: 5 }
                 })
               ],
@@ -1459,9 +1460,9 @@ async function submitDialog() {
       dialogVisible.value = false
       refreshPipelineSidebar()
       navigate(created.id, 'editor', undefined, 'all')
-      ElMessage.success('流水线创建成功')
+      ElMessage.success(t('pipelinePage.pipelineCreated'))
     } catch (err) {
-      formError.value = extractPipelineErrorMessage(err, '创建流水线失败，请检查后端服务是否可用')
+      formError.value = extractPipelineErrorMessage(err, t('pipelinePage.pipelineCreateFailed'))
     } finally {
       submittingPipeline.value = false
     }
@@ -1470,7 +1471,7 @@ async function submitDialog() {
     const target = editingMetaTarget.value
     const { name, groupName, tags, description } = form.value
     if (!name) {
-      formError.value = '请输入流水线名称。'
+      formError.value = t('pipelinePage.nameRequired')
       return
     }
     const parsedTags = String(tags || '')
@@ -1497,9 +1498,9 @@ async function submitDialog() {
         target.updatedAt = Date.now()
       }
       dialogVisible.value = false
-      ElMessage.success('流水线信息已更新')
+      ElMessage.success(t('pipelinePage.metadataUpdated'))
     } catch (err) {
-      formError.value = extractPipelineErrorMessage(err, '更新流水线信息失败')
+      formError.value = extractPipelineErrorMessage(err, t('pipelinePage.metadataUpdateFailed'))
     } finally {
       submittingPipeline.value = false
     }
@@ -1507,11 +1508,11 @@ async function submitDialog() {
     if (submittingPipeline.value) return
     const name = String(form.value.name || '').trim()
     if (!name) {
-      formError.value = '请填写分组名称。'
+      formError.value = t('pipelinePage.groupNameRequired')
       return
     }
     if (name.length > 64) {
-      formError.value = '分组名称不能超过 64 个字符。'
+      formError.value = t('pipelinePage.groupNameTooLong')
       return
     }
     submittingPipeline.value = true
@@ -1527,14 +1528,14 @@ async function submitDialog() {
         } else {
           refreshPipelineList()
         }
-        ElMessage.success('分组已更新')
+        ElMessage.success(t('pipelinePage.groupUpdated'))
       } else {
         await remote.createRemoteGroup({ name, sort })
         dialogVisible.value = false
-        ElMessage.success('分组已创建')
+        ElMessage.success(t('pipelinePage.groupCreated'))
       }
     } catch (err) {
-      formError.value = extractPipelineErrorMessage(err, '保存分组失败')
+      formError.value = extractPipelineErrorMessage(err, t('pipelinePage.groupSaveFailed'))
     } finally {
       submittingPipeline.value = false
     }
@@ -1555,10 +1556,12 @@ async function submitDialog() {
       selectedPipelineIds.value = []
       refreshPipelineList()
       ElMessage.success(
-        groupName ? `已将 ${moved} 条流水线移入分组「${groupName}」` : `已将 ${moved} 条流水线移出分组`
+        groupName
+          ? t('pipelinePage.movedIntoGroup', { count: moved, name: groupName })
+          : t('pipelinePage.movedOutOfGroup', { count: moved })
       )
     } catch (err) {
-      formError.value = extractPipelineErrorMessage(err, '移动分组失败')
+      formError.value = extractPipelineErrorMessage(err, t('pipelinePage.groupMoveFailed'))
     } finally {
       submittingPipeline.value = false
     }
@@ -1571,7 +1574,7 @@ async function openRunPreview(item, trigger = 'manual') {
     try {
       item = await remote.loadPipelineDetail(item.id)
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '加载流水线编排失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.workflowLoadFailed')))
       return
     }
   }
@@ -1581,11 +1584,11 @@ async function openRunPreview(item, trigger = 'manual') {
   }
   const cfg = latestVersion(item)?.config
   if (!cfg || !cfg.stages?.length) {
-    ElMessage.info('当前流水线尚未编排阶段，请先进入编排页添加阶段和步骤')
+    ElMessage.info(t('pipelinePage.noStagesBeforeRun'))
     return
   }
   if (item.enabled === false || cfg.settings?.disabled) {
-    ElMessage.warning('该流水线已被停用，请先启用后再执行')
+    ElMessage.warning(t('pipelinePage.enableBeforeRun'))
     return
   }
   previewPipelineId.value = item.id
@@ -1612,19 +1615,20 @@ const activeRunningRuns = computed(() =>
 )
 
 async function confirmConcurrentLaunch(conflictNames, conflictCount, pipelineName, customHint = '') {
-  const hint = customHint || `检测到 ${conflictCount} 个冲突的在途构建（${conflictNames}）。`
+  const hint = customHint || t('pipelinePage.parallelConflictHint', { count: conflictCount, names: conflictNames })
+  const phrase = t('pipelinePage.parallelPhrase')
   await ElMessageBox.prompt(
-    `${hint}确认后可同时执行，请输入「确认继续并行启动」以放行「${pipelineName}」。`,
-    '并行执行确认',
+    t('pipelinePage.parallelPrompt', { hint, phrase, name: pipelineName }),
+    t('pipelinePage.parallelTitle'),
     {
       type: 'warning',
-      confirmButtonText: '确认并行执行',
-      cancelButtonText: '取消',
-      inputPlaceholder: '请输入：确认继续并行启动',
+      confirmButtonText: t('pipelinePage.confirmParallel'),
+      cancelButtonText: t('pipelinePage.cancel'),
+      inputPlaceholder: t('pipelinePage.parallelInputPlaceholder', { phrase }),
       inputValidator: val =>
-        String(val || '').trim() === '确认继续并行启动'
+        String(val || '').trim() === phrase
           ? true
-          : '请输入「确认继续并行启动」才能放行'
+          : t('pipelinePage.parallelInvalidPhrase', { phrase })
     }
   )
 }
@@ -1657,17 +1661,19 @@ async function submitPreviewRun(item, payload) {
         const names = list
           .slice(0, 3)
           .map(c => {
-            const tag = c.samePipeline ? '同流水线' : '共享主机'
-            return `「${c.pipelineName || item.name} #${c.buildNo || ''}（${tag}）」`
+            const tag = c.samePipeline ? t('pipelinePage.samePipeline') : t('pipelinePage.sharedHosts')
+            return t('pipelinePage.conflictBuild', { name: c.pipelineName || item.name, number: c.buildNo || '', tag })
           })
-          .join('、')
-        const more = list.length > 3 ? ` 等 ${list.length} 个在途构建` : ''
+          .join(t('common.listSeparator'))
+        const more = list.length > 3 ? t('pipelinePage.conflictBuildCount', { count: list.length }) : ''
         try {
           await confirmConcurrentLaunch(
             `${names}${more}`,
             list.length || 1,
             item.name,
-            result.conflict.message ? `${result.conflict.message}${names ? `（${names}${more}）` : ''}。` : ''
+            result.conflict.message && names
+              ? t('pipelinePage.conflictBackendWithNames', { message: result.conflict.message, names: `${names}${more}` })
+              : result.conflict.message
           )
         } catch {
           return
@@ -1679,13 +1685,13 @@ async function submitPreviewRun(item, payload) {
       }
       if (result.ok && result.build) {
         previewVisible.value = false
-        ElMessage.success(`已启动构建 #${result.build.number}`)
+        ElMessage.success(t('pipelinePage.buildStarted', { number: result.build.number }))
         navigate(item.id, 'history', result.build.id)
       } else if (result.conflict) {
-        ElMessage.error(result.conflict.message || '流水线构建仍有冲突，请重试')
+        ElMessage.error(result.conflict.message || t('pipelinePage.stillInConflict'))
       }
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '启动流水线构建失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.buildStartFailed')))
     }
     return
   }
@@ -1701,11 +1707,11 @@ async function submitPreviewRun(item, payload) {
     const names = conflicts
       .slice(0, 3)
       .map(r => {
-        const tag = r.pipelineId === item.id ? '同流水线' : '主机环境交集'
-        return `「${r.pipelineName} #${r.number}（${tag}）」`
+        const tag = r.pipelineId === item.id ? t('pipelinePage.samePipeline') : t('pipelinePage.environmentOverlap')
+        return t('pipelinePage.conflictBuild', { name: r.pipelineName, number: r.number, tag })
       })
-      .join('、')
-    const more = conflicts.length > 3 ? ` 等 ${conflicts.length} 个在途构建` : ''
+      .join(t('common.listSeparator'))
+    const more = conflicts.length > 3 ? t('pipelinePage.conflictBuildCount', { count: conflicts.length }) : ''
     try {
       await confirmConcurrentLaunch(`${names}${more}`, conflicts.length, item.name)
     } catch {
@@ -1738,9 +1744,9 @@ async function handleApproveRun(targetRun, decision) {
         { action, comment },
         pipeline.value
       )
-      ElMessage.success(action === 'APPROVE' ? '审核已通过' : '审核已驳回')
+      ElMessage.success(action === 'APPROVE' ? t('pipelinePage.reviewApproved') : t('pipelinePage.reviewRejected'))
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '提交审核失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.reviewSubmitFailed')))
     }
     return
   }
@@ -1751,9 +1757,9 @@ async function handleCancelRun(targetRun) {
   if (targetRun?.isRemote) {
     try {
       await remote.cancelRemoteBuild(targetRun.id, pipeline.value)
-      ElMessage.success('构建已取消')
+      ElMessage.success(t('pipelinePage.buildCanceled'))
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '取消构建失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.buildCancelFailed')))
     }
     return
   }
@@ -1765,9 +1771,9 @@ async function handleRestartRun(targetRun, fromFailed) {
     if (fromFailed && targetRun.status === 'failed') {
       try {
         await remote.retryRemoteBuild(targetRun.id, pipeline.value)
-        ElMessage.success('已发起失败步骤重试')
+        ElMessage.success(t('pipelinePage.retryStarted'))
       } catch (err) {
-        ElMessage.error(extractPipelineErrorMessage(err, '重试构建失败'))
+        ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.buildRetryFailed')))
       }
       return
     }
@@ -1785,10 +1791,10 @@ async function saveVersion(config) {
   if (item?.isRemote) {
     try {
       const updated = await remote.saveRemotePipeline(item, config)
-      ElMessage.success(`已保存编排版本 v${updated.remoteVersion || latestVersion(updated)?.number || 1}`)
+      ElMessage.success(t('pipelinePage.workflowSaved', { version: updated.remoteVersion || latestVersion(updated)?.number || 1 }))
       return updated
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '保存流水线失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.pipelineSaveFailed')))
       return null
     }
   }
@@ -1800,7 +1806,7 @@ async function saveVersion(config) {
     item.versions.push(version)
     item.updatedAt = Date.now()
   }
-  ElMessage.success(`已保存编排版本 v${number}`)
+  ElMessage.success(t('pipelinePage.workflowSaved', { version: number }))
   return item
 }
 
@@ -1808,10 +1814,10 @@ async function saveCustomPlugin(plugin) {
   if (remote.remoteAvailable.value) {
     try {
       await remote.saveRemoteComponent(plugin)
-      ElMessage.success(`已保存组件「${plugin.name}」，可在任意流水线中直接复用`)
+      ElMessage.success(t('pipelinePage.componentSaved', { name: plugin.name }))
       return
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '保存组件失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.componentSaveFailed')))
       return
     }
   }
@@ -1821,11 +1827,11 @@ async function saveCustomPlugin(plugin) {
     !targetName ||
     data.value.customPlugins.some(item => String(item?.name || '').trim().toLowerCase() === targetName)
   ) {
-    ElMessage.warning(`已存在同名组件「${plugin?.name || ''}」，请更换名称`)
+    ElMessage.warning(t('pipelinePage.componentAlreadyExists', { name: plugin?.name || '' }))
     return
   }
   data.value.customPlugins.unshift(plugin)
-  ElMessage.success(`已保存自定义组件「${plugin.name}」，可在任意流水线中直接复用`)
+  ElMessage.success(t('pipelinePage.customComponentSaved', { name: plugin.name }))
 }
 
 async function openTodoReviews() {
@@ -1846,13 +1852,13 @@ async function goToTodoReview(item) {
       targetPipelineId = matched?.id || ''
     }
     if (!targetPipelineId) {
-      ElMessage.warning('未找到该待审核构建对应的流水线')
+      ElMessage.warning(t('pipelinePage.reviewPipelineUnavailable'))
       return
     }
     todoDrawerVisible.value = false
     navigate(targetPipelineId, 'history', item.buildId)
   } catch (err) {
-    ElMessage.error(extractPipelineErrorMessage(err, '打开待审核构建失败'))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.reviewOpenFailed')))
   }
 }
 
@@ -1861,31 +1867,31 @@ async function handleRollbackVersion(versionNumber) {
   if (!item?.isRemote) return
   try {
     const updated = await remote.rollbackRemoteVersion(item.id, versionNumber)
-    ElMessage.success(`已回滚至 v${versionNumber}（已生成新版本 v${updated?.remoteVersion || versionNumber}）`)
+    ElMessage.success(t('pipelinePage.rolledBack', { version: versionNumber, newVersion: updated?.remoteVersion || versionNumber }))
   } catch (err) {
-    ElMessage.error(extractPipelineErrorMessage(err, '回滚编排版本失败'))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.rollbackFailed')))
   }
 }
 
 async function editCustomPlugin(plugin) {
   if (!plugin) return
   try {
-    const { value } = await ElMessageBox.prompt('请输入新的组件名称', '重命名组件', {
+    const { value } = await ElMessageBox.prompt(t('pipelinePage.newComponentName'), t('pipelinePage.renameComponent'), {
       inputValue: plugin.name,
-      inputValidator: val => (String(val || '').trim() ? true : '请输入组件名称')
+      inputValidator: val => (String(val || '').trim() ? true : t('pipelinePage.componentNameRequired'))
     })
     const nextName = String(value || '').trim()
     if (!nextName || nextName === plugin.name) return
     if (plugin.isRemote) {
       await remote.updateRemoteComponent(plugin, { name: nextName })
-      ElMessage.success('组件名称已更新')
+      ElMessage.success(t('pipelinePage.componentRenamed'))
       return
     }
     plugin.name = nextName
-    ElMessage.success('组件名称已更新')
+    ElMessage.success(t('pipelinePage.componentRenamed'))
   } catch (err) {
     if (err && err !== 'cancel') {
-      ElMessage.error(extractPipelineErrorMessage(err, '更新组件失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.componentUpdateFailed')))
     }
   }
 }
@@ -1895,15 +1901,15 @@ async function deleteCustomPlugin(pluginId) {
   if (remoteHit) {
     try {
       await remote.deleteRemoteComponent(remoteHit.remoteId || remoteHit.id)
-      ElMessage.success('已删除组件')
+      ElMessage.success(t('pipelinePage.componentDeleted'))
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '删除组件失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.componentDeleteFailed')))
     }
     return
   }
   if (!Array.isArray(data.value.customPlugins)) return
   data.value.customPlugins = data.value.customPlugins.filter(item => item.id !== pluginId)
-  ElMessage.success('已删除自定义插件')
+  ElMessage.success(t('pipelinePage.customPluginDeleted'))
 }
 
 async function duplicatePipeline(item, configSnapshot) {
@@ -1912,9 +1918,9 @@ async function duplicatePipeline(item, configSnapshot) {
       const copy = await remote.copyRemotePipeline(item.id, `${item.name}_copy`)
       refreshPipelineSidebar()
       navigate(copy.id, 'editor')
-      ElMessage.success(`已复制为「${copy.name}」`)
+      ElMessage.success(t('pipelinePage.duplicated', { name: copy.name }))
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '复制流水线失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.duplicateFailed')))
     }
     return
   }
@@ -1930,7 +1936,7 @@ async function duplicatePipeline(item, configSnapshot) {
   })
   data.value.pipelines.unshift(copy)
   navigate(copy.id, 'editor')
-  ElMessage.success(`已复制为「${copy.name}」`)
+  ElMessage.success(t('pipelinePage.duplicated', { name: copy.name }))
 }
 
 function exportPipelineJson(item, configSnapshot) {
@@ -1964,24 +1970,24 @@ async function handleImportJson(event) {
     const rawModel = isApiModel ? parsed.model : (isRawModel ? parsed : null)
     const importedConfig = !rawModel ? parsed?.config : null
     if (!rawModel?.stages?.length && !importedConfig?.stages?.length) {
-      throw new Error('无效的流水线 JSON')
+      throw new Error(t('pipelinePage.invalidJson'))
     }
-    const importName = `${parsed.name || file.name.replace(/\.json$/i, '')}_导入`
-    const importTags = Array.isArray(parsed.tags) ? parsed.tags : ['导入']
+    const importName = t('pipelinePage.importedName', { name: parsed.name || file.name.replace(/\.json$/i, '') })
+    const importTags = Array.isArray(parsed.tags) ? parsed.tags : [t('pipelinePage.importedTag')]
 
     const created = await remote.createRemotePipeline({
       name: importName,
-      description: parsed.description || '从 JSON 导入的流水线',
+      description: parsed.description || t('pipelinePage.importedDescription'),
       groupName: parsed.groupName || '',
       tags: importTags,
       config: importedConfig,
       rawModel
     })
     refreshPipelineSidebar()
-    ElMessage.success(`已成功导入流水线「${created.name}」`)
+    ElMessage.success(t('pipelinePage.importedPipeline', { name: created.name }))
     navigate(created.id, 'editor')
   } catch (err) {
-    ElMessage.error(extractPipelineErrorMessage(err, 'JSON 导入失败'))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.importFailed')))
   } finally {
     event.target.value = ''
   }
@@ -1997,9 +2003,9 @@ async function batchSoftDelete() {
   if (!remoteTargets.length) return
   try {
     await ElMessageBox.confirm(
-      `确认将选中的 ${remoteTargets.length} 条流水线移入回收站？关联的定时任务将同步停止，后续可在回收站中恢复。`,
-      '批量移入回收站',
-      { type: 'warning', confirmButtonText: '确认移入', cancelButtonText: '取消' }
+      t('pipelinePage.confirmBatchMoveTrash', { count: remoteTargets.length }),
+      t('pipelinePage.batchMoveTrash'),
+      { type: 'warning', confirmButtonText: t('pipelinePage.confirmMoveTrash'), cancelButtonText: t('pipelinePage.cancel') }
     )
   } catch {
     return
@@ -2015,7 +2021,7 @@ async function batchSoftDelete() {
       cronCleanup.failed += cleaned.failed
       cronCleanup.lookupFailed ||= cleaned.lookupFailed
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, `删除「${item.name}」失败`))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.deleteNamedPipelineFailed', { name: item.name })))
     }
   }
   if (deletedTotal > 0) {
@@ -2023,18 +2029,23 @@ async function batchSoftDelete() {
     refreshPipelineList()
     ElMessage.success(
       cronCleanup.succeeded > 0
-        ? `已将 ${deletedTotal} 条流水线移入回收站，并停止 ${cronCleanup.succeeded} 条定时任务`
-        : `已将 ${deletedTotal} 条流水线移入回收站`
+        ? t('pipelinePage.batchMovedWithSchedules', { count: deletedTotal, scheduleCount: cronCleanup.succeeded })
+        : t('pipelinePage.batchMovedToTrash', { count: deletedTotal })
     )
-    reportCronCleanupProblems(cronCleanup, '停止')
+    reportCronCleanupProblems(cronCleanup)
   }
 }
 
-function reportCronCleanupProblems({ failed, lookupFailed }, action) {
+function reportCronCleanupProblems({ failed, lookupFailed }, action = 'stop') {
   const problems = []
-  if (lookupFailed) problems.push('部分关联定时任务未能查询')
-  if (failed) problems.push(`${failed} 条关联定时任务未能${action}`)
-  if (problems.length) ElMessage.warning(`${problems.join('，')}，请在定时任务页面检查`)
+  if (lookupFailed) problems.push(t('pipelinePage.cronLookupFailed'))
+  if (failed) {
+    const key = action === 'delete' ? 'pipelinePage.cronDeleteFailed' : 'pipelinePage.cronStopFailed'
+    problems.push(t(key, { count: failed }))
+  }
+  if (problems.length) {
+    ElMessage.warning(t('pipelinePage.cronCleanupWarning', { problems: problems.join(t('common.listSeparator')) }))
+  }
 }
 
 async function restorePipeline(item) {
@@ -2042,14 +2053,14 @@ async function restorePipeline(item) {
     try {
       await remote.restoreRemotePipeline(item.id)
       refreshPipelineList()
-      ElMessage.success(`已恢复流水线「${item.name}」`)
+      ElMessage.success(t('pipelinePage.pipelineRestored', { name: item.name }))
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '恢复流水线失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.pipelineRestoreFailed')))
     }
     return
   }
   item.deletedAt = 0
-  ElMessage.success(`已恢复流水线「${item.name}」`)
+  ElMessage.success(t('pipelinePage.pipelineRestored', { name: item.name }))
 }
 
 async function permanentDeletePipeline(item) {
@@ -2057,11 +2068,11 @@ async function permanentDeletePipeline(item) {
     try {
       const crons = await remote.findPipelineCronJobs(item.id).catch(() => null)
       const cronNotice = crons?.length
-        ? `该流水线还关联 ${crons.length} 条定时任务，彻底删除后将清理这些定时任务。`
-        : crons ? '' : '彻底删除后将尝试清理关联的定时任务。'
+        ? t('pipelinePage.cronCleanupCountAfterDelete', { count: crons.length })
+        : crons ? '' : t('pipelinePage.cronCleanupAfterDelete')
       await ElMessageBox.confirm(
-        `${cronNotice}确认彻底删除流水线「${item.name}」？此操作不可恢复。`,
-        '彻底删除',
+        t('pipelinePage.confirmPipelineDeleteForever', { notice: cronNotice, name: item.name }),
+        t('pipelinePage.deleteForever'),
         { type: 'warning' }
       )
       await remote.deleteRemotePipeline(item.id, { force: true })
@@ -2069,19 +2080,19 @@ async function permanentDeletePipeline(item) {
       refreshPipelineList()
       ElMessage.success(
         cleaned.succeeded > 0
-          ? `已彻底删除流水线及关联的 ${cleaned.succeeded} 条定时任务`
-          : '已彻底删除'
+          ? t('pipelinePage.pipelineDeletedWithSchedules', { count: cleaned.succeeded })
+          : t('pipelinePage.pipelineDeletedForever')
       )
-      reportCronCleanupProblems(cleaned, '删除')
+      reportCronCleanupProblems(cleaned, 'delete')
     } catch (err) {
       if (err !== 'cancel' && err !== 'close') {
-        ElMessage.error(extractPipelineErrorMessage(err, '彻底删除失败'))
+        ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.pipelineDeleteForeverFailed')))
       }
     }
     return
   }
   data.value.pipelines = data.value.pipelines.filter(p => p.id !== item.id)
-  ElMessage.success('已彻底删除')
+  ElMessage.success(t('pipelinePage.pipelineDeletedForever'))
 }
 
 async function handleRowCommand(cmd, item) {
@@ -2094,7 +2105,7 @@ async function handleRowCommand(cmd, item) {
         : current
       exportPipelineJson(target)
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '导出流水线失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.exportFailed')))
     }
   } else if (cmd === 'toggleEnabled' && item.isRemote) {
     try {
@@ -2104,15 +2115,15 @@ async function handleRowCommand(cmd, item) {
         const cleaned = await remote.cleanupPipelineCronJobs(item.id)
         ElMessage.success(
           cleaned.succeeded > 0
-            ? `流水线已停用，并同步停止关联的 ${cleaned.succeeded} 条定时任务`
-            : '流水线已停用'
+            ? t('pipelinePage.pipelineDisabledWithSchedules', { count: cleaned.succeeded })
+            : t('pipelinePage.pipelineDisabled')
         )
-        reportCronCleanupProblems(cleaned, '停止')
+        reportCronCleanupProblems(cleaned)
       } else {
-        ElMessage.success('流水线已启用')
+        ElMessage.success(t('pipelinePage.pipelineEnabled'))
       }
     } catch (err) {
-      ElMessage.error(extractPipelineErrorMessage(err, '更新启停状态失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.toggleEnabledFailed')))
     }
   } else if (cmd === 'delete') {
     if (item.isRemote) {
@@ -2122,17 +2133,17 @@ async function handleRowCommand(cmd, item) {
         refreshPipelineList()
         ElMessage.success(
           cleaned.succeeded > 0
-            ? `已移入回收站，并同步停止关联的 ${cleaned.succeeded} 条定时任务`
-            : '已移入回收站'
+            ? t('pipelinePage.pipelineMovedWithSchedules', { count: cleaned.succeeded })
+            : t('pipelinePage.pipelineMovedToTrash')
         )
-        reportCronCleanupProblems(cleaned, '停止')
+        reportCronCleanupProblems(cleaned)
       } catch (err) {
-        ElMessage.error(extractPipelineErrorMessage(err, '移入回收站失败'))
+        ElMessage.error(extractPipelineErrorMessage(err, t('pipelinePage.moveTrashFailed')))
       }
       return
     }
     item.deletedAt = Date.now()
-    ElMessage.success('已移入回收站')
+    ElMessage.success(t('pipelinePage.pipelineMovedToTrash'))
   } else if (cmd === 'editMeta' || cmd === 'rename') {
     openEditMetaDialog(item)
   }

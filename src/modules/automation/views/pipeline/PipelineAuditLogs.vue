@@ -7,7 +7,7 @@
           size="small"
           clearable
           style="width: 190px"
-          placeholder="搜索流水线名称"
+          :placeholder="t('pipeline.audit.search')"
           @keyup.enter="onSearch"
           @clear="onSearch"
         >
@@ -18,7 +18,7 @@
           size="small"
           clearable
           style="width: 140px"
-          placeholder="全部操作类型"
+          :placeholder="t('pipeline.audit.allActions')"
           @change="onSearch"
         >
           <el-option
@@ -33,22 +33,22 @@
           size="small"
           clearable
           style="width: 140px"
-          placeholder="操作人 / CRON / API"
+          :placeholder="t('pipeline.audit.operatorPlaceholder')"
           @keyup.enter="onSearch"
           @clear="onSearch"
         />
         <el-button type="primary" size="small" :loading="loading" @click="onSearch">
-          查询
+          {{ t('pipeline.audit.searchButton') }}
         </el-button>
-        <el-button size="small" @click="onReset">重置</el-button>
+        <el-button size="small" @click="onReset">{{ t('pipeline.audit.reset') }}</el-button>
       </div>
       <div v-else class="pipeline-audit-logs__title">
-        <strong>操作记录 ({{ total }})</strong>
+        <strong>{{ t('pipeline.audit.title', { total }) }}</strong>
       </div>
 
       <el-button size="small" :loading="loading" @click="loadLogs">
         <i class="fas fa-sync-alt me-1" aria-hidden="true" />
-        刷新
+        {{ t('pipeline.audit.refresh') }}
       </el-button>
     </div>
 
@@ -66,19 +66,19 @@
       :data="records"
       row-key="id"
       size="small"
-      empty-text="暂无操作记录"
+      :empty-text="t('pipeline.audit.empty')"
     >
-      <el-table-column label="操作时间" width="165">
+      <el-table-column :label="t('pipeline.audit.time')" width="165">
         <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作类型" width="115">
+      <el-table-column :label="t('pipeline.audit.action')" width="115">
         <template #default="{ row }">
           <el-tag :type="actionMeta(row.action).type" size="small" effect="plain">
             {{ actionMeta(row.action).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column v-if="!pipelineId" label="流水线" min-width="160" show-overflow-tooltip>
+      <el-table-column v-if="!pipelineId" :label="t('pipeline.audit.pipeline')" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">
           <el-button
             v-if="row.pipelineId"
@@ -94,17 +94,17 @@
           <span v-else>{{ row.pipelineName || '-' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作人" width="120" show-overflow-tooltip>
+      <el-table-column :label="t('pipeline.audit.operator')" width="120" show-overflow-tooltip>
         <template #default="{ row }">
-          <el-tag v-if="row.operator === 'CRON'" size="small" type="info" effect="plain">定时触发</el-tag>
-          <el-tag v-else-if="row.operator === 'API'" size="small" type="info" effect="plain">API 触发</el-tag>
+          <el-tag v-if="row.operator === 'CRON'" size="small" type="info" effect="plain">{{ t('pipeline.audit.cron') }}</el-tag>
+          <el-tag v-else-if="row.operator === 'API'" size="small" type="info" effect="plain">{{ t('pipeline.audit.api') }}</el-tag>
           <span v-else>{{ row.operator || '-' }}</span>
         </template>
       </el-table-column>
-      <el-table-column prop="detail" label="操作详情" min-width="240" show-overflow-tooltip>
+      <el-table-column prop="detail" :label="t('pipeline.audit.details')" min-width="240" show-overflow-tooltip>
         <template #default="{ row }">{{ row.detail || '-' }}</template>
       </el-table-column>
-      <el-table-column label="关联构建" width="110" align="right">
+      <el-table-column :label="t('pipeline.audit.build')" width="110" align="right">
         <template #default="{ row }">
           <el-button
             v-if="row.buildId"
@@ -114,7 +114,7 @@
             :disabled="openingTarget"
             @click="emit('open-target', { pipelineId: row.pipelineId || pipelineId, buildId: row.buildId })"
           >
-            查看构建
+            {{ t('pipeline.audit.viewBuild') }}
           </el-button>
           <span v-else class="pipeline-audit-logs__muted">-</span>
         </template>
@@ -137,7 +137,9 @@
 </template>
 
 <script setup>
-import { reactive, ref, watch } from 'vue'
+import { message, messageRef } from '@/core/i18n/feedback'
+import { currentLocale, t } from '@/core/i18n'
+import { computed, reactive, ref, watch } from 'vue'
 import {
   extractPipelineErrorMessage,
   fetchAllPipelineLogs,
@@ -146,25 +148,25 @@ import {
 } from '@/modules/automation/api/pipeline'
 
 const ACTION_META = {
-  CREATE: { label: '新增', type: 'success' },
-  UPDATE: { label: '修改', type: 'primary' },
-  DELETE: { label: '移入回收站', type: 'warning' },
-  PURGE: { label: '永久删除', type: 'danger' },
-  RESTORE: { label: '恢复', type: 'success' },
-  ENABLE: { label: '启用', type: 'success' },
-  DISABLE: { label: '停用', type: 'info' },
-  ROLLBACK: { label: '回滚', type: 'warning' },
-  MOVE_GROUP: { label: '改分组', type: 'info' },
-  START: { label: '执行', type: 'primary' },
-  CANCEL: { label: '取消', type: 'warning' },
-  RETRY: { label: '重试', type: 'primary' },
-  REVIEW: { label: '审核', type: 'warning' }
+  CREATE: { get label() { return t('pipeline.audit.create') }, type: 'success' },
+  UPDATE: { get label() { return t('pipeline.audit.update') }, type: 'primary' },
+  DELETE: { get label() { return t('pipeline.audit.trash') }, type: 'warning' },
+  PURGE: { get label() { return t('pipeline.audit.purge') }, type: 'danger' },
+  RESTORE: { get label() { return t('pipeline.audit.restore') }, type: 'success' },
+  ENABLE: { get label() { return t('pipeline.audit.enable') }, type: 'success' },
+  DISABLE: { get label() { return t('pipeline.audit.disable') }, type: 'info' },
+  ROLLBACK: { get label() { return t('pipeline.audit.rollback') }, type: 'warning' },
+  MOVE_GROUP: { get label() { return t('pipeline.audit.moveGroup') }, type: 'info' },
+  START: { get label() { return t('pipeline.audit.start') }, type: 'primary' },
+  CANCEL: { get label() { return t('pipeline.audit.cancel') }, type: 'warning' },
+  RETRY: { get label() { return t('pipeline.audit.retry') }, type: 'primary' },
+  REVIEW: { get label() { return t('pipeline.audit.review') }, type: 'warning' }
 }
 
-const ACTION_OPTIONS = Object.entries(ACTION_META).map(([value, meta]) => ({
+const ACTION_OPTIONS = computed(() => Object.entries(ACTION_META).map(([value, meta]) => ({
   value,
   label: meta.label
-}))
+})))
 
 const props = defineProps({
   pipelineId: {
@@ -180,7 +182,7 @@ const props = defineProps({
 const emit = defineEmits(['open-target'])
 
 const loading = ref(false)
-const loadError = ref('')
+const loadError = messageRef()
 const records = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -203,6 +205,9 @@ function formatDateTime(value) {
   if (!value) return '-'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return String(value)
+  if (currentLocale.value === 'en-US') {
+    return date.toLocaleString(currentLocale.value, { dateStyle: 'short', timeStyle: 'medium' })
+  }
   const pad = n => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
@@ -227,7 +232,7 @@ async function loadLogs() {
     total.value = Number.isInteger(body.total) ? body.total : records.value.length
   } catch (err) {
     if (seq !== requestSeq) return
-    loadError.value = extractPipelineErrorMessage(err, '加载操作记录失败')
+    loadError.value = extractPipelineErrorMessage(err, '') || message('pipeline.audit.loadFailed')
     records.value = []
   } finally {
     if (seq === requestSeq) loading.value = false

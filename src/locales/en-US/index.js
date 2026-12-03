@@ -17,6 +17,11 @@ import admin from './admin.json'
 import asset from './asset.json'
 
 import automation from './automation.json'
+import pipeline from './pipeline.json'
+import pipelinePage from './pipelinePage.json'
+import pipelineRun from './pipelineRun.json'
+import pipelineModelLog from './pipelineModelLog.json'
+import pipelineEditor from './pipelineEditor.json'
 
 import yumRepo from './yumRepo.json'
 
@@ -38,6 +43,11 @@ export default {
   admin,
   asset,
   automation,
+  pipeline,
+  pipelinePage,
+  pipelineRun,
+  pipelineModelLog,
+  pipelineEditor,
   yumRepo,
   patches,
   inspection,

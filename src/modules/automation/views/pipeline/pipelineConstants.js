@@ -1,3 +1,5 @@
+import { t } from '@/core/i18n'
+
 /**
  * 蓝盾 (BK-CI DevOps 3.0) 对齐的流水线核心常量、全量状态机、插件商店目录与变量规范
  */
@@ -24,7 +26,7 @@ export const BK_COLORS = {
 export const BK_STATUS_META = {
   queued: {
     code: 'QUEUE',
-    label: '排队中',
+    get label() { return t('pipeline.status.queued') },
     icon: 'fa-clock',
     color: 'var(--el-color-warning, #e6a23c)',
     bg: 'var(--el-color-warning-light-9, #fdf6ec)',
@@ -33,7 +35,7 @@ export const BK_STATUS_META = {
   },
   QUEUE: {
     code: 'QUEUE',
-    label: '排队中',
+    get label() { return t('pipeline.status.queued') },
     icon: 'fa-clock',
     color: 'var(--el-color-warning, #e6a23c)',
     bg: 'var(--el-color-warning-light-9, #fdf6ec)',
@@ -42,7 +44,7 @@ export const BK_STATUS_META = {
   },
   preparing: {
     code: 'PREPARE_ENV',
-    label: '准备环境中',
+    get label() { return t('pipeline.status.preparing') },
     icon: 'fa-spinner fa-spin',
     color: 'var(--el-color-primary, #409eff)',
     bg: 'var(--el-color-primary-light-9, #ecf5ff)',
@@ -51,7 +53,7 @@ export const BK_STATUS_META = {
   },
   PREPARE_ENV: {
     code: 'PREPARE_ENV',
-    label: '准备环境中',
+    get label() { return t('pipeline.status.preparing') },
     icon: 'fa-spinner fa-spin',
     color: 'var(--el-color-primary, #409eff)',
     bg: 'var(--el-color-primary-light-9, #ecf5ff)',
@@ -60,7 +62,7 @@ export const BK_STATUS_META = {
   },
   dependent_waiting: {
     code: 'DEPENDENT_WAITING',
-    label: '依赖等待',
+    get label() { return t('pipeline.status.dependency') },
     icon: 'fa-hourglass-half',
     color: 'var(--el-color-warning, #e6a23c)',
     bg: 'var(--el-color-warning-light-9, #fdf6ec)',
@@ -69,7 +71,7 @@ export const BK_STATUS_META = {
   },
   DEPENDENT_WAITING: {
     code: 'DEPENDENT_WAITING',
-    label: '依赖等待',
+    get label() { return t('pipeline.status.dependency') },
     icon: 'fa-hourglass-half',
     color: 'var(--el-color-warning, #e6a23c)',
     bg: 'var(--el-color-warning-light-9, #fdf6ec)',
@@ -78,7 +80,7 @@ export const BK_STATUS_META = {
   },
   running: {
     code: 'RUNNING',
-    label: '运行中',
+    get label() { return t('pipeline.status.running') },
     icon: 'fa-spinner fa-spin',
     color: 'var(--el-color-primary, #409eff)',
     bg: 'var(--el-color-primary-light-9, #ecf5ff)',
@@ -87,7 +89,7 @@ export const BK_STATUS_META = {
   },
   RUNNING: {
     code: 'RUNNING',
-    label: '运行中',
+    get label() { return t('pipeline.status.running') },
     icon: 'fa-spinner fa-spin',
     color: 'var(--el-color-primary, #409eff)',
     bg: 'var(--el-color-primary-light-9, #ecf5ff)',
@@ -96,7 +98,7 @@ export const BK_STATUS_META = {
   },
   approval: {
     code: 'REVIEWING',
-    label: '待审核',
+    get label() { return t('pipeline.status.approval') },
     icon: 'fa-user-check',
     color: 'var(--el-color-warning, #e6a23c)',
     bg: 'var(--el-color-warning-light-9, #fdf6ec)',
@@ -105,7 +107,7 @@ export const BK_STATUS_META = {
   },
   waiting: {
     code: 'REVIEWING',
-    label: '待审核',
+    get label() { return t('pipeline.status.approval') },
     icon: 'fa-user-check',
     color: 'var(--el-color-warning, #e6a23c)',
     bg: 'var(--el-color-warning-light-9, #fdf6ec)',
@@ -114,7 +116,7 @@ export const BK_STATUS_META = {
   },
   REVIEWING: {
     code: 'REVIEWING',
-    label: '待审核',
+    get label() { return t('pipeline.status.approval') },
     icon: 'fa-user-check',
     color: 'var(--el-color-warning, #e6a23c)',
     bg: 'var(--el-color-warning-light-9, #fdf6ec)',
@@ -123,7 +125,7 @@ export const BK_STATUS_META = {
   },
   paused: {
     code: 'PAUSE',
-    label: '暂停执行',
+    get label() { return t('pipeline.status.paused') },
     icon: 'fa-pause-circle',
     color: 'var(--el-color-warning, #e6a23c)',
     bg: 'var(--el-color-warning-light-9, #fdf6ec)',
@@ -132,7 +134,7 @@ export const BK_STATUS_META = {
   },
   PAUSE: {
     code: 'PAUSE',
-    label: '暂停执行',
+    get label() { return t('pipeline.status.paused') },
     icon: 'fa-pause-circle',
     color: 'var(--el-color-warning, #e6a23c)',
     bg: 'var(--el-color-warning-light-9, #fdf6ec)',
@@ -141,7 +143,7 @@ export const BK_STATUS_META = {
   },
   stage_success: {
     code: 'STAGE_SUCCESS',
-    label: '阶段性完成',
+    get label() { return t('pipeline.status.stageSuccess') },
     icon: 'fa-check-circle',
     color: 'var(--el-color-success, #67c23a)',
     bg: 'var(--el-color-success-light-9, #f0f9eb)',
@@ -150,7 +152,7 @@ export const BK_STATUS_META = {
   },
   STAGE_SUCCESS: {
     code: 'STAGE_SUCCESS',
-    label: '阶段性完成',
+    get label() { return t('pipeline.status.stageSuccess') },
     icon: 'fa-check-circle',
     color: 'var(--el-color-success, #67c23a)',
     bg: 'var(--el-color-success-light-9, #f0f9eb)',
@@ -159,7 +161,7 @@ export const BK_STATUS_META = {
   },
   success: {
     code: 'SUCCEED',
-    label: '执行成功',
+    get label() { return t('pipeline.status.success') },
     icon: 'fa-check-circle',
     color: 'var(--el-color-success, #67c23a)',
     bg: 'var(--el-color-success-light-9, #f0f9eb)',
@@ -168,7 +170,7 @@ export const BK_STATUS_META = {
   },
   SUCCEED: {
     code: 'SUCCEED',
-    label: '执行成功',
+    get label() { return t('pipeline.status.success') },
     icon: 'fa-check-circle',
     color: 'var(--el-color-success, #67c23a)',
     bg: 'var(--el-color-success-light-9, #f0f9eb)',
@@ -177,7 +179,7 @@ export const BK_STATUS_META = {
   },
   failed: {
     code: 'FAILED',
-    label: '执行失败',
+    get label() { return t('pipeline.status.failed') },
     icon: 'fa-times-circle',
     color: 'var(--el-color-danger, #f56c6c)',
     bg: 'var(--el-color-danger-light-9, #fef0f0)',
@@ -186,7 +188,7 @@ export const BK_STATUS_META = {
   },
   FAILED: {
     code: 'FAILED',
-    label: '执行失败',
+    get label() { return t('pipeline.status.failed') },
     icon: 'fa-times-circle',
     color: 'var(--el-color-danger, #f56c6c)',
     bg: 'var(--el-color-danger-light-9, #fef0f0)',
@@ -195,7 +197,7 @@ export const BK_STATUS_META = {
   },
   review_abort: {
     code: 'REVIEW_ABORT',
-    label: '审核驳回',
+    get label() { return t('pipeline.status.reviewAbort') },
     icon: 'fa-ban',
     color: 'var(--el-color-danger, #f56c6c)',
     bg: 'var(--el-color-danger-light-9, #fef0f0)',
@@ -204,7 +206,7 @@ export const BK_STATUS_META = {
   },
   REVIEW_ABORT: {
     code: 'REVIEW_ABORT',
-    label: '审核驳回',
+    get label() { return t('pipeline.status.reviewAbort') },
     icon: 'fa-ban',
     color: 'var(--el-color-danger, #f56c6c)',
     bg: 'var(--el-color-danger-light-9, #fef0f0)',
@@ -213,7 +215,7 @@ export const BK_STATUS_META = {
   },
   canceled: {
     code: 'CANCELED',
-    label: '已取消',
+    get label() { return t('pipeline.status.canceled') },
     icon: 'fa-ban',
     color: 'var(--el-text-color-secondary, #909399)',
     bg: 'var(--el-fill-color-light, #f5f7fa)',
@@ -222,7 +224,7 @@ export const BK_STATUS_META = {
   },
   CANCELED: {
     code: 'CANCELED',
-    label: '已取消',
+    get label() { return t('pipeline.status.canceled') },
     icon: 'fa-ban',
     color: 'var(--el-text-color-secondary, #909399)',
     bg: 'var(--el-fill-color-light, #f5f7fa)',
@@ -231,7 +233,7 @@ export const BK_STATUS_META = {
   },
   terminated: {
     code: 'TERMINATE',
-    label: '已终止',
+    get label() { return t('pipeline.status.terminated') },
     icon: 'fa-stop-circle',
     color: 'var(--el-color-danger, #f56c6c)',
     bg: 'var(--el-color-danger-light-9, #fef0f0)',
@@ -240,7 +242,7 @@ export const BK_STATUS_META = {
   },
   timeout: {
     code: 'EXEC_TIMEOUT',
-    label: '执行超时',
+    get label() { return t('pipeline.status.timeout') },
     icon: 'fa-clock',
     color: 'var(--el-color-danger, #f56c6c)',
     bg: 'var(--el-color-danger-light-9, #fef0f0)',
@@ -249,7 +251,7 @@ export const BK_STATUS_META = {
   },
   skipped: {
     code: 'SKIP',
-    label: '已跳过',
+    get label() { return t('pipeline.status.skipped') },
     icon: 'fa-forward',
     color: 'var(--el-text-color-placeholder, #a8abb2)',
     bg: 'var(--el-fill-color-light, #f5f7fa)',
@@ -258,7 +260,7 @@ export const BK_STATUS_META = {
   },
   SKIP: {
     code: 'SKIP',
-    label: '已跳过',
+    get label() { return t('pipeline.status.skipped') },
     icon: 'fa-forward',
     color: 'var(--el-text-color-placeholder, #a8abb2)',
     bg: 'var(--el-fill-color-light, #f5f7fa)',
@@ -267,7 +269,7 @@ export const BK_STATUS_META = {
   },
   pending: {
     code: 'UNEXEC',
-    label: '未执行',
+    get label() { return t('pipeline.status.pending') },
     icon: 'fa-circle',
     color: 'var(--el-text-color-placeholder, #a8abb2)',
     bg: 'var(--el-fill-color-lighter, #fafafa)',
@@ -276,7 +278,7 @@ export const BK_STATUS_META = {
   },
   idle: {
     code: 'UNEXEC',
-    label: '待执行',
+    get label() { return t('pipeline.status.idle') },
     icon: 'fa-circle',
     color: 'var(--el-text-color-placeholder, #a8abb2)',
     bg: 'var(--el-fill-color-lighter, #fafafa)',
@@ -286,9 +288,9 @@ export const BK_STATUS_META = {
 }
 
 export const PIPELINE_SCENES = {
-  general: { label: '通用运维', icon: 'fa-stream', tagType: 'info' },
-  'patch-install': { label: 'Linux 补丁安装', icon: 'fa-shield-alt', tagType: 'primary' },
-  'patch-rollback': { label: 'Linux 补丁回滚', icon: 'fa-undo', tagType: 'warning' }
+  general: { get label() { return t('pipeline.scene.general') }, icon: 'fa-stream', tagType: 'info' },
+  'patch-install': { get label() { return t('pipeline.scene.patchInstall') }, icon: 'fa-shield-alt', tagType: 'primary' },
+  'patch-rollback': { get label() { return t('pipeline.scene.patchRollback') }, icon: 'fa-undo', tagType: 'warning' }
 }
 
 /**
@@ -296,28 +298,28 @@ export const PIPELINE_SCENES = {
  */
 export const JOB_ENVIRONMENTS = {
   'acm-linux': {
-    label: 'Linux 目标主机环境',
-    shortLabel: 'Linux 主机',
+    get label() { return t('pipeline.environment.linuxTarget') },
+    get shortLabel() { return t('pipeline.environment.linux') },
     icon: 'fab fa-linux',
-    description: '基于 CMDB / 补丁向导选定的目标 Linux 节点执行'
+    get description() { return t('pipeline.environment.linuxDescription') }
   },
   'cluster-pool': {
-    label: '私有：执行节点集群',
-    shortLabel: '节点集群',
+    get label() { return t('pipeline.environment.privateCluster') },
+    get shortLabel() { return t('pipeline.environment.cluster') },
     icon: 'fas fa-server',
-    description: '从自动化调度节点池分配机器，支持多 Job 资源锁定共享 WORKSPACE'
+    get description() { return t('pipeline.environment.clusterDescription') }
   },
   'docker-runner': {
-    label: 'Docker 公共构建机',
+    get label() { return t('pipeline.environment.publicDocker') },
     shortLabel: 'Docker',
     icon: 'fab fa-docker',
-    description: '在容器沙箱中运行脚本或探活，构建后保留 WORKSPACE 缓存'
+    get description() { return t('pipeline.environment.dockerDescription') }
   },
   agentless: {
-    label: '无编译环境',
-    shortLabel: '无编译环境',
+    get label() { return t('pipeline.environment.agentless') },
+    get shortLabel() { return t('pipeline.environment.agentless') },
     icon: 'fas fa-cloud',
-    description: '无需构建机，由平台直接调度 API、审批或通知动作'
+    get description() { return t('pipeline.environment.agentlessDescription') }
   }
 }
 
@@ -334,90 +336,90 @@ export const DOCKER_IMAGES = [
 export const TASK_RUN_CONDITIONS = [
   {
     value: 'PRE_TASK_SUCCESS',
-    label: '所有前置插件运行成功时运行'
+    get label() { return t('pipeline.condition.previousSuccess') }
   },
   {
     value: 'PRE_TASK_FAILED_EVEN',
-    label: '即使前面有插件运行失败也运行，除非被取消才不运行'
+    get label() { return t('pipeline.condition.alwaysUnlessCanceled') }
   },
   {
     value: 'PRE_TASK_FAILED_ONLY',
-    label: '只有前面有插件运行失败时才运行'
+    get label() { return t('pipeline.condition.previousFailure') }
   },
   {
     value: 'CUSTOM_VARIABLE_MATCH',
-    label: '自定义变量全部满足时才运行'
+    get label() { return t('pipeline.condition.taskMatch') }
   },
   {
     value: 'CUSTOM_VARIABLE_MATCH_NOT_RUN',
-    label: '自定义变量全部不满足时运行'
+    get label() { return t('pipeline.condition.taskNotMatch') }
   }
 ]
 
 export const STAGE_JOB_RUN_CONDITIONS = [
-  { value: 'AFTER_DO', label: '前置阶段/Stage开始运行时' },
-  { value: 'CUSTOM_VARIABLE_MATCH', label: '自定义变量全部满足时运行' },
-  { value: 'CUSTOM_VARIABLE_MATCH_NOT_RUN', label: '自定义变量全部不满足时运行' }
+  { value: 'AFTER_DO', get label() { return t('pipeline.condition.afterDo') } },
+  { value: 'CUSTOM_VARIABLE_MATCH', get label() { return t('pipeline.condition.match') } },
+  { value: 'CUSTOM_VARIABLE_MATCH_NOT_RUN', get label() { return t('pipeline.condition.taskNotMatch') } }
 ]
 
 /**
  * 统一插件商店目录
  */
 export const ATOM_CATEGORIES = [
-  { key: 'all', label: '全部插件', icon: 'fa-th-large' },
-  { key: 'automation', label: '内置插件', icon: 'fa-cogs' }
+  { key: 'all', get label() { return t('pipeline.atom.all') }, icon: 'fa-th-large' },
+  { key: 'automation', get label() { return t('pipeline.atom.builtIn') }, icon: 'fa-cogs' }
 ]
 
 export const ATOM_CATALOG = [
   {
     atomCode: 'jao-job',
     category: 'automation',
-    name: 'JAO 运维工具作业',
+    get name() { return t('pipeline.atom.jao') },
     legacyType: 'command',
     version: '1.latest',
     versions: ['1.latest', '1.2.0', '1.0.0'],
     icon: 'fa-toolbox',
     color: '#409eff',
-    summary: '调用平台已注册的 JAO 运维工具（脚本/命令/流程模板）并传递动态参数',
+    get summary() { return t('pipeline.atom.jaoSummary') },
     defaultTarget: '',
     defaultParams: { toolId: '', toolName: '', hostsParam: '', jobParams: {}, args: '' }
   },
   {
     atomCode: 'gfs-script',
     category: 'automation',
-    name: 'GFS 脚本库执行',
+    get name() { return t('pipeline.atom.gfs') },
     legacyType: 'script',
     version: '1.latest',
     versions: ['1.latest', '1.1.0'],
     icon: 'fa-file-code',
     color: '#14b8a6',
-    summary: '从 GFS 脚本库拉取已审核版本脚本，在目标节点上按指定解释器执行',
+    get summary() { return t('pipeline.atom.gfsSummary') },
     defaultTarget: '',
     defaultParams: { repoType: 'git', scriptPath: '', location: '', scriptType: 'adhoc', argline: '', args: '' }
   },
   {
     atomCode: 'wait-window',
     category: 'automation',
-    name: '纯等待步骤',
+    get name() { return t('pipeline.atom.wait') },
     legacyType: 'command',
     version: '1.latest',
     versions: ['1.latest'],
     icon: 'fa-hourglass-half',
     color: '#64748b',
     summary: '',
-    defaultTarget: '等待执行',
+    get defaultTarget() { return t('pipeline.defaults.waitingToRun') },
     defaultParams: {}
   },
   {
     atomCode: 'cmd-exec',
     category: 'automation',
-    name: '临时命令',
+    get name() { return t('pipeline.atom.command') },
     legacyType: 'command',
     version: '1.latest',
     versions: ['1.latest'],
     icon: 'fa-terminal',
     color: '#475569',
-    summary: '同控制台「执行命令」，在目标主机直接执行临时命令，支持 shell / powershell / cmd / python 与 ::set-output',
+    get summary() { return t('pipeline.atom.commandSummary') },
     defaultTarget: '',
     defaultParams: {
       commandType: 'shell',
@@ -427,33 +429,33 @@ export const ATOM_CATALOG = [
   {
     atomCode: 'cac-audit',
     category: 'automation',
-    name: 'CAC 基线合规巡检',
+    get name() { return t('pipeline.atom.cac') },
     legacyType: 'script',
     version: '1.latest',
     versions: ['1.latest', '1.0.0'],
     icon: 'fa-shield-alt',
     color: '#7c3aed',
-    summary: '运行 CAC 合规检查模板，校验操作系统安全基线与配置漂移',
+    get summary() { return t('pipeline.atom.cacSummary') },
     defaultTarget: 'Linux 等保安全基线检查',
     defaultParams: { templateId: '', templateName: 'Linux 等保安全基线检查', minScore: 85 }
   },
   {
     atomCode: 'rest-webhook',
     category: 'automation',
-    name: 'HTTP / REST 接口调用',
+    get name() { return t('pipeline.atom.rest') },
     legacyType: 'rest',
     version: '1.latest',
     versions: ['1.latest', '1.0.0'],
     icon: 'fa-plug',
     color: '#0ea5e9',
-    summary: '调用外部负载均衡、CMDB 或通知 Webhook REST API 并校验响应状态',
+    get summary() { return t('pipeline.atom.restSummary') },
     defaultTarget: 'https://ops-gateway.internal/api/health',
     defaultParams: { method: 'POST', url: 'https://ops-gateway.internal/api/drain', headers: '{"Content-Type":"application/json"}', body: '{"hosts":"${{ patch.hosts }}"}', expectStatus: '200,204' }
   },
   {
     atomCode: 'patch-upgrade-bundle',
     category: 'patch',
-    name: '升级软件包',
+    get name() { return t('pipeline.atom.upgrade') },
     isBundle: true,
     bundlePreview: 'yum update + reboot',
     legacyType: 'command',
@@ -476,7 +478,7 @@ export const ATOM_CATALOG = [
   {
     atomCode: 'patch-precheck',
     category: 'patch',
-    name: '补丁环境预检与前置脚本',
+    get name() { return t('pipeline.atom.precheck') },
     legacyType: 'command',
     version: '1.latest',
     versions: ['1.latest', '1.0.0'],
@@ -489,7 +491,7 @@ export const ATOM_CATALOG = [
   {
     atomCode: 'patch-install',
     category: 'patch',
-    name: 'Linux 补丁安装 (yum update)',
+    get name() { return t('pipeline.atom.install') },
     legacyType: 'command',
     version: '1.latest',
     versions: ['1.latest', '1.0.0'],
@@ -502,7 +504,7 @@ export const ATOM_CATALOG = [
   {
     atomCode: 'patch-rollback',
     category: 'patch',
-    name: 'Linux 补丁回滚 (history undo)',
+    get name() { return t('pipeline.atom.rollback') },
     legacyType: 'command',
     version: '1.latest',
     versions: ['1.latest', '1.0.0'],
@@ -515,7 +517,7 @@ export const ATOM_CATALOG = [
   {
     atomCode: 'system-reboot',
     category: 'patch',
-    name: '主机重启 (reboot)',
+    get name() { return t('pipeline.atom.reboot') },
     legacyType: 'command',
     version: '1.latest',
     versions: ['1.latest', '1.0.0'],
@@ -528,52 +530,52 @@ export const ATOM_CATALOG = [
   {
     atomCode: 'service-probe',
     category: 'patch',
-    name: '业务健康探活 (HTTP/TCP/Host)',
+    get name() { return t('pipeline.atom.probe') },
     legacyType: 'rest',
     version: '1.latest',
     versions: ['1.latest', '1.0.0'],
     icon: 'fa-heartbeat',
     color: '#67c23a',
-    summary: '支持 HTTP/HTTPS 接口拨测、TCP 端口监听检测、主机 ICMP/SSH 连通性探活',
+    get summary() { return t('pipeline.atom.probeSummary') },
     defaultTarget: 'https://app.example.internal/health',
     defaultParams: { probeType: 'http', target: 'https://app.example.internal/health', port: 443, timeout: 10, retries: 2 }
   },
   {
     atomCode: 'patch-validate',
     category: 'patch',
-    name: '补丁后置校验脚本',
+    get name() { return t('pipeline.atom.validate') },
     legacyType: 'script',
     version: '1.latest',
     versions: ['1.latest', '1.0.0'],
     icon: 'fa-check-double',
     color: '#409eff',
-    summary: '核验升级/回滚后 rpm -q 目标软件包版本，并执行向导配置的校验脚本',
+    get summary() { return t('pipeline.atom.validateSummary') },
     defaultTarget: '核验软件包版本并执行向导校验脚本',
     defaultParams: { scriptSource: 'wizard', verifyRpmVersion: true }
   },
   {
     atomCode: 'manual-review',
     category: 'governance',
-    name: '步骤人工确认卡点',
+    get name() { return t('pipeline.atom.review') },
     legacyType: 'command',
     version: '1.latest',
     versions: ['1.latest'],
     icon: 'fa-user-check',
     color: '#e6a23c',
-    summary: '在 Job 内部暂停并等待指定审批人人工确认或调整变量后再继续',
+    get summary() { return t('pipeline.atom.reviewSummary') },
     defaultTarget: '变更上线前人工复核确认',
     defaultParams: { reviewers: ['admin'], description: '请确认灰度节点指标正常后再放行后续节点', timeoutHours: 24 }
   },
   {
     atomCode: 'artifact-report',
     category: 'governance',
-    name: '变更报告与制品归档',
+    get name() { return t('pipeline.atom.report') },
     legacyType: 'artifact',
     version: '1.latest',
     versions: ['1.latest', '1.0.0'],
     icon: 'fa-archive',
     color: '#6366f1',
-    summary: '汇总执行日志、补丁清单与合规结果，产出结构化报告归档至构建产出物',
+    get summary() { return t('pipeline.atom.reportSummary') },
     defaultTarget: 'patch-compliance-report.md',
     defaultParams: { reportName: 'patch-compliance-report.md', format: 'markdown', includeHostDetail: true }
   }
@@ -599,19 +601,19 @@ export const MARKET_ATOM_CATALOG = ATOM_CATALOG.filter(atom =>
  * 后端内置流水线变量（对应接口文档第 2 节）
  */
 export const PREDEFINED_VARIABLES = [
-  { key: 'PIPELINE_ID', label: '流水线 ID', example: '${PIPELINE_ID}' },
-  { key: 'PIPELINE_NAME', label: '流水线名称', example: '${PIPELINE_NAME}' },
-  { key: 'BUILD_ID', label: '构建 ID', example: '${BUILD_ID}' },
-  { key: 'BUILD_NO', label: '构建序号', example: '${BUILD_NO}' },
-  { key: 'TRIGGER_USER', label: '触发人账号', example: '${TRIGGER_USER}' },
-  { key: 'TRIGGER_TYPE', label: '触发来源 (MANUAL / CRON / API)', example: '${TRIGGER_TYPE}' }
+  { key: 'PIPELINE_ID', get label() { return t('pipeline.variable.pipelineId') }, example: '${PIPELINE_ID}' },
+  { key: 'PIPELINE_NAME', get label() { return t('pipeline.variable.pipelineName') }, example: '${PIPELINE_NAME}' },
+  { key: 'BUILD_ID', get label() { return t('pipeline.variable.buildId') }, example: '${BUILD_ID}' },
+  { key: 'BUILD_NO', get label() { return t('pipeline.variable.buildNumber') }, example: '${BUILD_NO}' },
+  { key: 'TRIGGER_USER', get label() { return t('pipeline.variable.triggerUser') }, example: '${TRIGGER_USER}' },
+  { key: 'TRIGGER_TYPE', get label() { return t('pipeline.variable.triggerType') }, example: '${TRIGGER_TYPE}' }
 ]
 
 export const VARIABLE_TYPES = [
-  { value: 'string', label: '单行文本 (string)' },
-  { value: 'text', label: '多行文本 (text)' },
-  { value: 'select', label: '下拉选择 (select)' },
-  { value: 'boolean', label: '布尔开关 (boolean)' },
-  { value: 'hosts', label: '目标主机 (hosts)' },
-  { value: 'file', label: '文件上传 (file)' }
+  { value: 'string', get label() { return t('pipeline.variable.string') } },
+  { value: 'text', get label() { return t('pipeline.variable.text') } },
+  { value: 'select', get label() { return t('pipeline.variable.select') } },
+  { value: 'boolean', get label() { return t('pipeline.variable.boolean') } },
+  { value: 'hosts', get label() { return t('pipeline.variable.hosts') } },
+  { value: 'file', get label() { return t('pipeline.variable.file') } }
 ]

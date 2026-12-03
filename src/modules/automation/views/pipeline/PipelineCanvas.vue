@@ -11,10 +11,10 @@
           <div class="bk-stage-card is-trigger">
             <header class="bk-stage-head">
               <div class="bk-stage-title-wrap">
-                <span class="bk-stage-badge">Stage-1</span>
-                <strong class="bk-stage-title">触发与入参</strong>
+                <span class="bk-stage-badge">{{ t('pipelineRun.canvas.triggerStage') }}</span>
+                <strong class="bk-stage-title">{{ t('pipelineRun.canvas.triggersAndInputs') }}</strong>
               </div>
-              <span class="bk-stage-meta-tag">{{ enabledTriggers.length }} 项启用</span>
+              <span class="bk-stage-meta-tag">{{ t('pipelineRun.canvas.enabledCount', { count: enabledTriggers.length }) }}</span>
             </header>
 
             <div class="bk-stage-jobs">
@@ -26,8 +26,8 @@
                   @click="emit('select-trigger')"
                 >
                   <span class="bk-job-num">1-1</span>
-                  <span class="bk-job-name">Trigger</span>
-                  <span class="bk-job-env-icon" title="触发器与全局入参">
+                  <span class="bk-job-name">{{ t('pipelineRun.canvas.trigger') }}</span>
+                  <span class="bk-job-env-icon" :title="t('pipelineRun.canvas.triggersAndGlobalInputs')">
                     <i class="fas fa-bolt" aria-hidden="true" />
                   </span>
                 </button>
@@ -50,7 +50,7 @@
                       <small>{{ item.summary }}</small>
                     </span>
                     <el-tag size="small" :type="item.enabled ? 'success' : 'info'" effect="plain">
-                      {{ item.enabled ? '已启用' : '未启用' }}
+                      {{ t(item.enabled ? 'pipelineRun.canvas.enabled' : 'pipelineRun.canvas.disabled') }}
                     </el-tag>
                   </button>
 
@@ -64,8 +64,8 @@
                       <i class="fas fa-sliders-h" aria-hidden="true" />
                     </span>
                     <span class="bk-task-body">
-                      <strong>触发器与全局变量</strong>
-                      <small>{{ enabledTriggers.length }} 触发方式 · {{ variableCount }} 个变量</small>
+                      <strong>{{ t('pipelineRun.canvas.triggersAndVariables') }}</strong>
+                      <small>{{ t('pipelineRun.canvas.triggerVariableCount', { triggers: enabledTriggers.length, variables: variableCount }) }}</small>
                     </span>
                   </button>
                 </div>
@@ -78,7 +78,7 @@
             <button
               type="button"
               class="bk-conn-plus"
-              title="在此插入新阶段"
+              :title="t('pipelineRun.canvas.insertStage')"
               @click="emit('insert-stage', 0)"
             >
               <i class="fas fa-plus" aria-hidden="true" />
@@ -130,7 +130,7 @@
                   <span
                     v-if="mode === 'edit' && !stage.isFinally"
                     class="bk-drag-handle"
-                    title="拖拽调整阶段顺序"
+                    :title="t('pipelineRun.canvas.reorderStage')"
                   >
                     <i class="fas fa-grip-vertical" aria-hidden="true" />
                   </span>
@@ -145,10 +145,10 @@
                   >
                     <i class="fas fa-bolt" aria-hidden="true" />
                   </button>
-                  <span v-if="stage.isFinally" class="bk-stage-final-tag">Final</span>
-                  <span v-else-if="stageRunsAfterFailure(stage)" class="bk-stage-final-tag">总是执行</span>
+                  <span v-if="stage.isFinally" class="bk-stage-final-tag">{{ t('pipelineRun.canvas.finalStage') }}</span>
+                  <span v-else-if="stageRunsAfterFailure(stage)" class="bk-stage-final-tag">{{ t('pipelineRun.canvas.alwaysRun') }}</span>
                   <strong class="bk-stage-title" :title="stage.name">
-                    {{ stage.name || `stage-${sIndex + 2}` }}
+                    {{ stage.name || t('pipelineRun.canvas.unnamedStageNumber', { number: sIndex + 2 }) }}
                   </strong>
                   <el-tag
                     v-if="previewDecision(stage)"
@@ -159,7 +159,7 @@
                   >
                     {{ previewDecision(stage).label }}
                   </el-tag>
-                  <span v-if="stage.fastKill" class="bk-stage-mini-badge" title="Fast-Kill 已开启">
+                  <span v-if="stage.fastKill" class="bk-stage-mini-badge" :title="t('pipelineRun.canvas.fastKillEnabled')">
                     FastKill
                   </span>
                 </div>
@@ -171,7 +171,7 @@
                       type="button"
                       draggable="false"
                       class="bk-icon-btn"
-                      title="左移阶段"
+                      :title="t('pipelineRun.canvas.moveStageLeft')"
                       @click.stop="emit('move-stage', { index: sIndex, direction: -1 })"
                     >
                       <i class="fas fa-chevron-left" aria-hidden="true" />
@@ -181,7 +181,7 @@
                       type="button"
                       draggable="false"
                       class="bk-icon-btn"
-                      title="右移阶段"
+                      :title="t('pipelineRun.canvas.moveStageRight')"
                       @click.stop="emit('move-stage', { index: sIndex, direction: 1 })"
                     >
                       <i class="fas fa-chevron-right" aria-hidden="true" />
@@ -190,7 +190,7 @@
                       type="button"
                       draggable="false"
                       class="bk-icon-btn"
-                      title="保存为可复用组件"
+                      :title="t('pipelineRun.canvas.saveReusable')"
                       @click.stop="emit('save-as-plugin', { kind: 'stage', stage })"
                     >
                       <i class="far fa-bookmark" aria-hidden="true" />
@@ -199,7 +199,7 @@
                       type="button"
                       draggable="false"
                       class="bk-icon-btn"
-                      title="复制阶段"
+                      :title="t('pipelineRun.canvas.copyStage')"
                       @click.stop="emit('copy-stage', stage.id)"
                     >
                       <i class="far fa-copy" aria-hidden="true" />
@@ -209,7 +209,7 @@
                       type="button"
                       draggable="false"
                       class="bk-icon-btn is-danger"
-                      title="删除阶段"
+                      :title="t('pipelineRun.canvas.removeStage')"
                       @click.stop="emit('remove-stage', stage.id)"
                     >
                       <i class="far fa-trash-alt" aria-hidden="true" />
@@ -233,7 +233,7 @@
                       size="small"
                       @click.stop="emit('approve-stage', stage)"
                     >
-                      去审批
+                      {{ t('pipelineRun.canvas.goToApproval') }}
                     </el-button>
                   </template>
                 </div>
@@ -306,7 +306,7 @@
                     <span
                       v-if="mode === 'edit'"
                       class="bk-drag-handle"
-                      title="拖拽调整作业顺序"
+                      :title="t('pipelineRun.canvas.reorderJob')"
                     >
                       <i class="fas fa-grip-vertical" aria-hidden="true" />
                     </span>
@@ -314,7 +314,7 @@
                       <i
                         v-if="job.matrix?.enabled"
                         class="fas fa-th bk-job-matrix-corner"
-                        title="已开启 Matrix 构建矩阵"
+                        :title="t('pipelineRun.canvas.matrixEnabled')"
                         aria-hidden="true"
                       />
                       {{ (mode === 'run' || !showTriggerStage ? sIndex + 1 : sIndex + 2) }}-{{ jIndex + 1 }}
@@ -324,7 +324,7 @@
                       <i :class="['fas', statusIcon(getJobState(job))]" aria-hidden="true" />
                     </span>
 
-                    <span class="bk-job-name" :title="job.name">{{ job.name || '未命名作业' }}</span>
+                    <span class="bk-job-name" :title="job.name">{{ job.name || t('pipelineRun.canvas.unnamedJob') }}</span>
 
                     <span class="bk-job-badges">
                       <el-tag
@@ -342,7 +342,7 @@
                         :model-value="isJobAllChecked(stage, job)"
                         :indeterminate="isJobIndeterminate(stage, job)"
                         size="small"
-                        title="勾选/取消跳过整个作业"
+                        :title="t('pipelineRun.canvas.toggleJobSkipped')"
                         @click.stop
                         @change="val => toggleJobChecked(stage, job, val)"
                       />
@@ -351,7 +351,7 @@
                         type="button"
                         draggable="false"
                         class="bk-icon-btn"
-                        title="保存此分支作业为可复用组件"
+                        :title="t('pipelineRun.canvas.saveJobReusable')"
                         @click.stop="emit('save-as-plugin', { kind: 'job', job })"
                       >
                         <i class="far fa-bookmark" aria-hidden="true" />
@@ -359,7 +359,7 @@
                       <i
                         v-if="job.mutex?.enabled"
                         class="fas fa-lock"
-                        :title="`互斥组: ${job.mutex.name || '未命名'}`"
+                        :title="t('pipelineRun.canvas.mutexGroup', { name: job.mutex.name || t('pipelineRun.canvas.unnamed') })"
                         aria-hidden="true"
                       />
                       <span v-if="mode === 'run' && getJobDuration(job)" class="bk-job-duration">
@@ -378,7 +378,7 @@
                   <div
                     v-if="mode === 'edit' && getJobValidationIssues(job).length"
                     class="bk-node-issue-bar"
-                    :title="getJobValidationIssues(job).join('；')"
+                    :title="getJobValidationIssues(job).join(t('pipelineRun.canvas.issueSeparator'))"
                     @click.stop="emit('select-job', { stageId: stage.id, jobId: job.id })"
                   >
                     <i class="fas fa-exclamation-circle" aria-hidden="true" />
@@ -410,7 +410,7 @@
                       @dragover="onTaskDragOver($event, stage, job, task)"
                       @drop="onTaskDrop($event, stage, job, task)"
                     >
-                        <span v-if="focusedTaskId === task.id" class="bk-error-pointer" title="当前错误焦点">
+                        <span v-if="focusedTaskId === task.id" class="bk-error-pointer" :title="t('pipelineRun.canvas.currentError')">
                           <i class="fas fa-arrow-right" aria-hidden="true" />
                         </span>
                         <div
@@ -438,7 +438,7 @@
                           <span
                             v-if="mode === 'edit'"
                             class="bk-drag-handle bk-drag-handle--task"
-                            title="拖拽调整步骤顺序"
+                            :title="t('pipelineRun.canvas.reorderStep')"
                           >
                             <i class="fas fa-grip-vertical" aria-hidden="true" />
                           </span>
@@ -456,11 +456,11 @@
 
                           <span class="bk-task-body">
                             <strong>
-                              {{ task.name || '未命名步骤' }}
+                              {{ task.name || t('pipelineRun.canvas.unnamedStep') }}
                               <i
                                 v-if="task.fixed"
                                 class="fas fa-lock bk-fixed-lock"
-                                title="核心必需步骤"
+                                :title="t('pipelineRun.canvas.requiredStep')"
                                 aria-hidden="true"
                               />
                             </strong>
@@ -469,7 +469,7 @@
                               class="bk-task-script-path"
                               :title="getGfsScriptPath(task)"
                             >
-                              脚本：{{ getGfsScriptPath(task) }}
+                              {{ t('pipelineRun.canvas.scriptPath', { path: getGfsScriptPath(task) }) }}
                             </small>
                             <span v-if="taskControlFlags(task).length && mode === 'edit'" class="bk-task-flags">
                               <span v-for="flag in taskControlFlags(task)" :key="flag" class="bk-flag-pill">
@@ -490,7 +490,7 @@
                             <span
                               v-if="mode === 'edit' && getTaskValidationIssues(task).length"
                               class="bk-task-issue-tip"
-                              :title="getTaskValidationIssues(task).join('；')"
+                              :title="getTaskValidationIssues(task).join(t('pipelineRun.canvas.issueSeparator'))"
                             >
                               <i class="fas fa-exclamation-circle" aria-hidden="true" />
                               {{ getTaskValidationIssues(task)[0] }}
@@ -508,7 +508,7 @@
                               size="small"
                               @click.stop="emit('select-task', { stageId: stage.id, jobId: job.id, taskId: task.id })"
                             >
-                              日志
+                              {{ t('pipelineRun.canvas.logs') }}
                             </el-button>
                           </span>
 
@@ -534,7 +534,7 @@
                             type="button"
                             draggable="false"
                             class="bk-task-save-btn"
-                            title="保存为可复用组件"
+                            :title="t('pipelineRun.canvas.saveReusable')"
                             @click.stop="emit('save-as-plugin', { kind: 'task', task })"
                           >
                             <i class="far fa-bookmark" aria-hidden="true" />
@@ -554,12 +554,12 @@
                           :class="expandedPosts[job.id] ? 'fa-chevron-up' : 'fa-chevron-down'"
                           aria-hidden="true"
                         />
-                        <span>POST 后置动作 ({{ postActions(job).length }})</span>
+                        <span>{{ t('pipelineRun.canvas.postCount', { count: postActions(job).length }) }}</span>
                       </button>
                       <div v-if="expandedPosts[job.id]" class="bk-post-list">
                         <div v-for="item in postActions(job)" :key="item.id" class="bk-post-item">
                           <i class="fas fa-broom" aria-hidden="true" />
-                          <span>POST: {{ item.label }}</span>
+                          <span>{{ t('pipelineRun.canvas.postAction', { action: item.label }) }}</span>
                         </div>
                       </div>
                     </div>
@@ -569,7 +569,7 @@
                       <button
                         type="button"
                         class="bk-add-task-btn"
-                        title="在当前作业添加步骤插件"
+                        :title="t('pipelineRun.canvas.addStep')"
                         @click.stop="emit('add-task', { stageId: stage.id, jobId: job.id })"
                       >
                         <i class="fas fa-plus" aria-hidden="true" />
@@ -590,7 +590,7 @@
                   @drop="onNewJobDrop($event, stage)"
                 >
                   <i class="fas fa-plus" aria-hidden="true" />
-                  {{ dropTarget.kind === 'new-job' && dropTarget.stageId === stage.id ? '松开新建并行作业' : '添加并行作业 (Job)' }}
+                  {{ t(dropTarget.kind === 'new-job' && dropTarget.stageId === stage.id ? 'pipelineRun.canvas.createParallelJob' : 'pipelineRun.canvas.addParallelJob') }}
                 </button>
               </TransitionGroup>
             </div>
@@ -608,7 +608,7 @@
               <button
                 type="button"
                 class="bk-conn-plus"
-                title="点击或拖入插件卡片在此插入新阶段"
+                :title="t('pipelineRun.canvas.insertStageByDrop')"
                 @click="emit('insert-stage', sIndex + 1)"
               >
                 <i class="fas fa-plus" aria-hidden="true" />
@@ -640,8 +640,8 @@
               @drop="onNewStageDrop($event)"
             >
               <span class="bk-add-stage-circle"><i class="fas fa-plus" aria-hidden="true" /></span>
-              <strong>{{ dropTarget.kind === 'new-stage' ? '松开创建阶段' : '添加 Stage' }}</strong>
-              <small>{{ draggingAtom ? '拖放插件到此新建阶段' : '串行执行阶段' }}</small>
+              <strong>{{ t(dropTarget.kind === 'new-stage' ? 'pipelineRun.canvas.createStage' : 'pipelineRun.canvas.addStage') }}</strong>
+              <small>{{ t(draggingAtom ? 'pipelineRun.canvas.newStageByDrop' : 'pipelineRun.canvas.sequentialStage') }}</small>
             </div>
             <button
               v-if="!distinctFinalStage || !hasFinallyStage"
@@ -650,8 +650,8 @@
               @click="emit('add-stage', true)"
             >
               <span class="bk-add-stage-circle"><i class="fas fa-flag-checkered" aria-hidden="true" /></span>
-              <strong>{{ distinctFinalStage ? '添加 Final 阶段' : '添加总是执行阶段' }}</strong>
-              <small>{{ distinctFinalStage ? '无论前置成败均收尾执行' : '无论前置成败均执行' }}</small>
+              <strong>{{ t(distinctFinalStage ? 'pipelineRun.canvas.addFinalStage' : 'pipelineRun.canvas.addAlwaysRunStage') }}</strong>
+              <small>{{ t(distinctFinalStage ? 'pipelineRun.canvas.finalStageDescription' : 'pipelineRun.canvas.alwaysRunDescription') }}</small>
             </button>
           </div>
         </div>
@@ -662,6 +662,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { t } from '@/core/i18n'
 import { ATOM_MAP, JOB_ENVIRONMENTS } from './pipelineConstants.js'
 import { isPipelineNodeSkipped, pipelineNodePath, setPipelineSkipPath } from './pipelineApiAdapter.js'
 import { formatJobHostsSummary, resolveConfigHosts } from './usePipelineHostLabels.js'
@@ -722,11 +723,11 @@ const emit = defineEmits([
   'update:skippedTaskPaths'
 ])
 
-const PREVIEW_DECISIONS = {
-  RUN: { label: '执行', tone: 'success' },
-  SKIP: { label: '跳过', tone: 'info' },
-  CONDITIONAL: { label: '条件待定', tone: 'warning' }
-}
+const decisionLabels = computed(() => ({
+  RUN: { label: t('pipelineRun.canvas.run'), tone: 'success' },
+  SKIP: { label: t('pipelineRun.canvas.skip'), tone: 'info' },
+  CONDITIONAL: { label: t('pipelineRun.canvas.conditional'), tone: 'warning' }
+}))
 const nowTick = ref(Date.now())
 let waitCountdownTimer = null
 
@@ -1162,14 +1163,14 @@ const triggerCards = computed(() => {
       let summary = TRIGGERS[key].label
       if (key === 'cron') {
         summary = cfg.ruleType === 'basic'
-          ? `每周 ${cfg.weekDays?.join(',') || '*'} ${cfg.time || '02:00'}`
+          ? t('pipelineRun.canvas.weekly', { days: cfg.weekDays?.join(',') || '*', time: cfg.time || '02:00' })
           : cfg.expression || '0 2 * * *'
       } else if (key === 'webhook') {
         summary = `${cfg.eventType || 'PUSH'} · ${cfg.branch || 'main'}`
       } else if (key === 'manual') {
-        summary = '支持手工预览参数执行'
+        summary = t('pipelineRun.canvas.manualSummary')
       } else if (key === 'patchWizard') {
-        summary = '关联 Linux 补丁安装/回滚向导'
+        summary = t('pipelineRun.canvas.patchWizardSummary')
       }
       return {
         key,
@@ -1228,9 +1229,9 @@ function checkInClasses(stage, sIndex) {
 function checkInTitle(stage, sIndex) {
   const manual = stage.checkIn?.mode === 'manual' || stage.approval
   if (props.mode === 'run' && getStageState(sIndex) === 'approval') {
-    return props.reviewableStageId === stage.id ? '点击审批本阶段' : '等待人工审核'
+    return t(props.reviewableStageId === stage.id ? 'pipelineRun.canvas.approveStage' : 'pipelineRun.canvas.waitingForApproval')
   }
-  return manual ? 'Stage 准入：人工审核（点击配置）' : 'Stage 准入：自动（点击配置）'
+  return t(manual ? 'pipelineRun.canvas.manualApprovalSetup' : 'pipelineRun.canvas.automaticApprovalSetup')
 }
 
 function handleCheckInClick(stage, sIndex) {
@@ -1248,7 +1249,7 @@ function reviewerSummary(stage) {
 }
 
 function envLabel(job) {
-  return JOB_ENVIRONMENTS[job.envType]?.shortLabel || 'Linux 主机'
+  return JOB_ENVIRONMENTS[job.envType]?.shortLabel || t('pipelineRun.canvas.linuxHosts')
 }
 
 function envIcon(job) {
@@ -1314,42 +1315,44 @@ function stageReviewLabel(stage, sIndex) {
   const operator = rev?.operator ? String(rev.operator) : ''
   const comment = rev?.comment ? String(rev.comment).trim() : ''
   if (outcome === 'waiting') {
-    return `等待人工审核 (${reviewerSummary(stage)})`
+    return t('pipelineRun.canvas.waitingReviewers', { reviewers: reviewerSummary(stage) })
   }
   if (outcome === 'rejected') {
     const who = operator ? ` (${operator})` : ''
-    return comment ? `审核已驳回${who}：${comment}` : `审核已驳回${who}`
+    return comment
+      ? t('pipelineRun.canvas.reviewRejectedWithComment', { reviewer: who, comment })
+      : t('pipelineRun.canvas.reviewRejected', { reviewer: who })
   }
   if (outcome === 'timeout-rejected') {
-    return '审核超时已自动驳回'
+    return t('pipelineRun.canvas.timeoutRejected')
   }
   if (outcome === 'timeout-approved') {
-    return '审核超时已自动通过'
+    return t('pipelineRun.canvas.timeoutApproved')
   }
   if (outcome === 'approved') {
-    return operator ? `已审核通过 (${operator})` : '已审核通过'
+    return operator ? t('pipelineRun.canvas.reviewApprovedBy', { reviewer: operator }) : t('pipelineRun.canvas.reviewApproved')
   }
-  return `准入人工审核 · ${(stage.checkIn?.steps || []).length || 1} 级`
+  return t('pipelineRun.canvas.reviewLevels', { count: stage.checkIn?.steps?.length || 1 })
 }
 
 function stageReviewTooltip(stage, sIndex) {
   const rev = getStageReviewState(stage, sIndex)
   if (!rev?.action) return stageReviewLabel(stage, sIndex)
   const parts = [stageReviewLabel(stage, sIndex)]
-  if (rev.operator && !parts[0].includes(rev.operator)) parts.push(`操作人：${rev.operator}`)
-  if (rev.comment && !parts[0].includes(rev.comment)) parts.push(`意见：${rev.comment}`)
+  if (rev.operator && !parts[0].includes(rev.operator)) parts.push(t('pipelineRun.canvas.reviewer', { name: rev.operator }))
+  if (rev.comment && !parts[0].includes(rev.comment)) parts.push(t('pipelineRun.canvas.comment', { comment: rev.comment }))
   return parts.join(' | ')
 }
 
 function taskControlFlags(task) {
   const flags = []
-  if (task.flowControl?.enabled === false) flags.push('已禁用')
-  if (Number(task.flowControl?.waitBeforeSec || 0) > 0) flags.push(`等待 ${task.flowControl.waitBeforeSec}s`)
-  if (task.flowControl?.continueOnError) flags.push('失败继续')
-  if (task.flowControl?.retryOnFail) flags.push(`重试×${task.flowControl.retryCount || 1}`)
-  if (task.params?.inputParam) flags.push('引用入参')
+  if (task.flowControl?.enabled === false) flags.push(t('pipelineRun.canvas.stepDisabled'))
+  if (Number(task.flowControl?.waitBeforeSec || 0) > 0) flags.push(t('pipelineRun.canvas.waitSeconds', { seconds: task.flowControl.waitBeforeSec }))
+  if (task.flowControl?.continueOnError) flags.push(t('pipelineRun.canvas.continueOnError'))
+  if (task.flowControl?.retryOnFail) flags.push(t('pipelineRun.canvas.retryCount', { count: task.flowControl.retryCount || 1 }))
+  if (task.params?.inputParam) flags.push(t('pipelineRun.canvas.referencesInput'))
   if (task.flowControl?.runCondition && task.flowControl.runCondition !== 'PRE_TASK_SUCCESS') {
-    flags.push('条件执行')
+    flags.push(t('pipelineRun.canvas.conditionalExecution'))
   }
   return flags
 }
@@ -1365,15 +1368,15 @@ function taskRunFlags(task) {
   if (waitUntil > nowTick.value && isActive) {
     const remainSec = Math.max(1, Math.ceil((waitUntil - nowTick.value) / 1000))
     flags.push({
-      label: `等待中 ${remainSec}s`,
+      label: t('pipelineRun.canvas.waitingSeconds', { seconds: remainSec }),
       tone: 'warning',
-      title: `正在等待执行，剩余约 ${remainSec} 秒`
+      title: t('pipelineRun.canvas.waitingSecondsHint', { seconds: remainSec })
     })
   } else if (waitSec > 0) {
     flags.push({
-      label: `等待 ${waitSec}s`,
+      label: t('pipelineRun.canvas.waitSeconds', { seconds: waitSec }),
       tone: 'info',
-      title: task.atomCode === 'wait-window' ? `纯等待 ${waitSec} 秒` : `执行前等待 ${waitSec} 秒`
+      title: task.atomCode === 'wait-window' ? t('pipelineRun.canvas.waitOnly', { seconds: waitSec }) : t('pipelineRun.canvas.waitBeforeRun', { seconds: waitSec })
     })
   }
 
@@ -1383,29 +1386,29 @@ function taskRunFlags(task) {
   if (retried > 0) {
     if (isActive) {
       flags.push({
-        label: maxRetries > 0 ? `重试中 ${retried}/${maxRetries}` : `重试第 ${retried} 次`,
+        label: maxRetries > 0 ? t('pipelineRun.canvas.retryInProgressWithLimit', { count: retried, limit: maxRetries }) : t('pipelineRun.canvas.retryInProgress', { count: retried }),
         tone: 'warning',
-        title: `当前为第 ${attempt} 次执行（第 ${retried} 次失败重试）`
+        title: t('pipelineRun.canvas.retryInProgressHint', { attempt, count: retried })
       })
     } else {
       flags.push({
-        label: `已重试 ${retried} 次`,
+        label: t('pipelineRun.canvas.retried', { count: retried }),
         tone: st === 'failed' ? 'danger' : 'warning',
         title: maxRetries > 0
-          ? `共执行 ${attempt} 次，已重试 ${retried}/${maxRetries} 次`
-          : `共执行 ${attempt} 次，含 ${retried} 次失败重试`
+          ? t('pipelineRun.canvas.retriedHintWithLimit', { attempt, count: retried, limit: maxRetries })
+          : t('pipelineRun.canvas.retriedHint', { attempt, count: retried })
       })
     }
   } else if (maxRetries > 0) {
     flags.push({
-      label: `重试×${maxRetries}`,
+      label: t('pipelineRun.canvas.retryCount', { count: maxRetries }),
       tone: 'info',
-      title: `配置失败最多重试 ${maxRetries} 次`
+      title: t('pipelineRun.canvas.retryLimitHint', { count: maxRetries })
     })
   }
 
   if (task.flowControl?.continueOnError) {
-    flags.push({ label: '失败继续', tone: 'info', title: '失败后继续执行后续步骤' })
+    flags.push({ label: t('pipelineRun.canvas.continueOnError'), tone: 'info', title: t('pipelineRun.canvas.continueOnErrorHint') })
   }
 
   return flags
@@ -1438,7 +1441,9 @@ function togglePost(jobId) {
 }
 
 function previewDecision(...nodes) {
-  return props.mode === 'preview' ? PREVIEW_DECISIONS[props.previewDecisions[pipelineNodePath(...nodes)]] : null
+  return props.mode === 'preview'
+    ? decisionLabels.value[props.previewDecisions[pipelineNodePath(...nodes)]]
+    : null
 }
 
 function previewReason(...nodes) {

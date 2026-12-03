@@ -1,9 +1,16 @@
 import { reactive } from 'vue'
+import { t } from '@/core/i18n'
 import { useApi } from '@/core/api'
 import { getAcmCiTypesAuto, queryAcmInstances } from '@/modules/automation/api/jao'
 import { PLACEHOLDER_JOB_ENVIRONMENTS } from './pipelineModel.js'
 
 const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/
+const ENVIRONMENT_LABELS = new Map([
+  ['未指定主机', 'pipelineRun.hosts.unspecified'],
+  ['生产主机组', 'pipelineRun.hosts.production'],
+  ['默认主机组', 'pipelineRun.hosts.defaultGroup'],
+  ['无编译环境', 'pipelineRun.hosts.agentless']
+])
 
 /**
  * 全局响应式主机 ID -> 展示信息缓存
@@ -70,7 +77,11 @@ export function registerHostEntries(entries = []) {
   }
 }
 
-export function getHostDisplayLabel(entry) {
+function getUnavailableHostLabel(host, localized) {
+  return localized ? t('pipelineRun.hosts.unavailable', { host }) : `${host} (已失效)`
+}
+
+export function getHostDisplayLabel(entry, { localized = true } = {}) {
   if (!entry) return ''
   if (typeof entry === 'object') {
     const key = String(entry.key || entry.id || entry.hostId || '').trim()
@@ -79,7 +90,7 @@ export function getHostDisplayLabel(entry) {
     if (key) {
       const cached = hostLabelMap[key]
       if (cached?.ip) return cached.ip
-      if (cached?.missing) return `${key} (已失效)`
+      if (cached?.missing) return getUnavailableHostLabel(key, localized)
       return key
     }
     return val
@@ -88,7 +99,7 @@ export function getHostDisplayLabel(entry) {
   if (!str || str.startsWith('${')) return str
   const cached = hostLabelMap[str]
   if (cached?.ip) return cached.ip
-  if (cached?.missing) return `${str} (已失效)`
+  if (cached?.missing) return getUnavailableHostLabel(str, localized)
   return str
 }
 
@@ -99,24 +110,29 @@ export function getHostAssetType(entry) {
   return hostLabelMap[key]?.assetType || ''
 }
 
-export function formatJobHostsSummary(job) {
-  if (!job) return '未指定主机'
+export function getHostEnvironmentLabel(environment) {
+  const key = ENVIRONMENT_LABELS.get(environment)
+  return key ? t(key) : environment
+}
+
+export function formatJobHostsSummary(job, { localized = true } = {}) {
+  const unspecified = localized ? t('pipelineRun.hosts.unspecified') : '未指定主机'
+  if (!job) return unspecified
   const hosts = Array.isArray(job.hosts) ? job.hosts : []
-  if (hosts.length) {
-    const labels = hosts.map(getHostDisplayLabel).filter(Boolean)
-    if (!labels.length) return '未指定主机'
-    return labels.length <= 2
-      ? labels.join(', ')
-      : `${labels.slice(0, 2).join(', ')} 等 ${labels.length} 台`
+  const environment = String(job.environment || '').trim()
+  if (!hosts.length && (!environment || PLACEHOLDER_JOB_ENVIRONMENTS.has(environment))) {
+    return (localized ? getHostEnvironmentLabel(environment) : environment) || unspecified
   }
-  const env = String(job.environment || '').trim()
-  if (!env || PLACEHOLDER_JOB_ENVIRONMENTS.has(env)) return env || '未指定主机'
-  const parts = env.split(/[,，]/).map(s => s.trim()).filter(Boolean)
-  if (!parts.length) return '未指定主机'
-  const labels = parts.map(getHostDisplayLabel).filter(Boolean)
-  return labels.length <= 2
-    ? labels.join(', ')
-    : `${labels.slice(0, 2).join(', ')} 等 ${labels.length} 台`
+  const entries = hosts.length
+    ? hosts
+    : environment.split(/[,，]/).map(value => value.trim()).filter(Boolean)
+  const labels = entries.map(entry => getHostDisplayLabel(entry, { localized })).filter(Boolean)
+  if (!labels.length) return unspecified
+  if (labels.length <= 2) return labels.join(', ')
+  const joined = labels.slice(0, 2).join(', ')
+  return localized
+    ? t('pipelineRun.hosts.summary', { hosts: joined, count: labels.length })
+    : `${joined} 等 ${labels.length} 台`
 }
 
 export function collectHostIdsFromConfig(config) {

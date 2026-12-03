@@ -1,3 +1,4 @@
+import { currentLocale, t } from '@/core/i18n'
 import {
   ATOM_MAP,
   BK_STATUS_META,
@@ -7,23 +8,23 @@ import {
 } from './pipelineConstants.js'
 
 export const STATUSES = {
-  queued: '排队中',
-  preparing: '准备环境中',
-  dependent_waiting: '依赖等待',
-  pending: '未执行',
-  idle: '待执行',
-  running: '运行中',
-  approval: '待审核',
-  waiting: '待审核',
-  paused: '暂停执行',
-  stage_success: '阶段性完成',
-  success: '成功',
-  failed: '失败',
-  review_abort: '审核驳回',
-  canceled: '已取消',
-  terminated: '已终止',
-  timeout: '执行超时',
-  skipped: '已跳过'
+  get queued() { return t('pipeline.status.queued') },
+  get preparing() { return t('pipeline.status.preparing') },
+  get dependent_waiting() { return t('pipeline.status.dependency') },
+  get pending() { return t('pipeline.status.pending') },
+  get idle() { return t('pipeline.status.idle') },
+  get running() { return t('pipeline.status.running') },
+  get approval() { return t('pipeline.status.approval') },
+  get waiting() { return t('pipeline.status.approval') },
+  get paused() { return t('pipeline.status.paused') },
+  get stage_success() { return t('pipeline.status.stageSuccess') },
+  get success() { return t('pipeline.status.successShort') },
+  get failed() { return t('pipeline.status.failedShort') },
+  get review_abort() { return t('pipeline.status.reviewAbort') },
+  get canceled() { return t('pipeline.status.canceled') },
+  get terminated() { return t('pipeline.status.terminated') },
+  get timeout() { return t('pipeline.status.timeout') },
+  get skipped() { return t('pipeline.status.skipped') }
 }
 
 export const statusMeta = status => BK_STATUS_META[status] || BK_STATUS_META.pending
@@ -33,18 +34,18 @@ export const stepCount = stage =>
   (stage?.jobs || []).reduce((count, job) => count + (job.tasks?.length || 0), 0)
 
 export const TRIGGERS = {
-  manual: { label: '手动触发', icon: 'fa-hand-pointer', startType: 'MANUAL' },
-  cron: { label: '定时触发', icon: 'fa-clock', startType: 'TIME_TRIGGER' },
-  webhook: { label: 'GitLab Webhook', icon: 'fa-code-branch', startType: 'WEB_HOOK' },
-  remote: { label: '远程触发', icon: 'fa-link', startType: 'REMOTE' },
-  patchWizard: { label: '补丁向导触发', icon: 'fa-shield-alt', startType: 'PATCH_WIZARD' }
+  manual: { get label() { return t('pipeline.trigger.manual') }, icon: 'fa-hand-pointer', startType: 'MANUAL' },
+  cron: { get label() { return t('pipeline.trigger.cron') }, icon: 'fa-clock', startType: 'TIME_TRIGGER' },
+  webhook: { get label() { return t('pipeline.trigger.webhook') }, icon: 'fa-code-branch', startType: 'WEB_HOOK' },
+  remote: { get label() { return t('pipeline.trigger.remote') }, icon: 'fa-link', startType: 'REMOTE' },
+  patchWizard: { get label() { return t('pipeline.trigger.patchWizard') }, icon: 'fa-shield-alt', startType: 'PATCH_WIZARD' }
 }
 
 export const TOOLS = {
-  script: { label: '脚本工具', icon: 'fa-file-code', target: '/ops/check-host.sh' },
-  command: { label: '命令工具', icon: 'fa-terminal', target: '主机状态检查' },
-  rest: { label: 'REST 工具', icon: 'fa-plug', target: '服务健康检查接口' },
-  artifact: { label: '归档报告', icon: 'fa-archive', target: 'execution-report.txt' }
+  script: { get label() { return t('pipeline.tool.script') }, icon: 'fa-file-code', target: '/ops/check-host.sh' },
+  command: { get label() { return t('pipeline.tool.command') }, icon: 'fa-terminal', target: '主机状态检查' },
+  rest: { get label() { return t('pipeline.tool.rest') }, icon: 'fa-plug', target: '服务健康检查接口' },
+  artifact: { get label() { return t('pipeline.tool.artifact') }, icon: 'fa-archive', target: 'execution-report.txt' }
 }
 
 export const ACTIVE_STATUSES = ['queued', 'preparing', 'dependent_waiting', 'running', 'approval', 'waiting']
@@ -63,7 +64,7 @@ export const latestVersion = pipeline =>
 
 export const formatTime = value =>
   value
-    ? new Date(value).toLocaleString('zh-CN', {
+    ? new Date(value).toLocaleString(currentLocale.value, {
         timeZone: 'Asia/Shanghai',
         month: '2-digit',
         day: '2-digit',
@@ -74,7 +75,7 @@ export const formatTime = value =>
 
 export const formatFullTime = value =>
   value
-    ? new Date(value).toLocaleString('zh-CN', {
+    ? new Date(value).toLocaleString(currentLocale.value, {
         timeZone: 'Asia/Shanghai',
         year: 'numeric',
         month: '2-digit',
@@ -88,7 +89,9 @@ export const formatFullTime = value =>
 
 export const formatDuration = milliseconds => {
   const seconds = Math.max(0, Math.floor((milliseconds || 0) / 1000))
-  return seconds > 59 ? `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒` : `${seconds} 秒`
+  return seconds > 59
+    ? t('pipeline.time.minutesSeconds', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 })
+    : t('pipeline.time.seconds', { seconds })
 }
 
 export const formatClockDuration = milliseconds => {
@@ -246,8 +249,8 @@ export const PLACEHOLDER_JOB_ENVIRONMENTS = new Set([
 export const BACKEND_SUPPORTED_ATOMS = new Set(['jao-job', 'gfs-script', 'cmd-exec', 'wait-window'])
 
 export function makeJob(
-  name = '执行作业',
-  tasks = [makeTask('wait-window', '等待步骤', '', { flowControl: { waitBeforeSec: 5 } })],
+  name = t('pipeline.defaults.job'),
+  tasks = [makeTask('wait-window', t('pipeline.defaults.wait'), '', { flowControl: { waitBeforeSec: 5 } })],
   environment = '未指定主机',
   extra = {}
 ) {
@@ -298,7 +301,7 @@ export function normalizeJob(raw = {}) {
     ...raw,
     id: raw.id || makeId('job'),
     jobId: raw.jobId || `job_${String(raw.id || makeId()).slice(-4)}`,
-    name: raw.name || '未命名作业',
+    name: raw.name || t('pipeline.defaults.untitledJob'),
     envType: JOB_ENVIRONMENTS[envType] ? envType : 'acm-linux',
     environment: raw.environment || '未指定主机',
     dockerImage: raw.dockerImage || 'bkci/ci:rhel8-ops',
@@ -337,11 +340,11 @@ export function makeCheckIn(approval = false, extra = {}) {
     steps: [
       {
         id: makeId('rev'),
-        name: '变更负责人审批',
+        name: t('pipeline.defaults.approveChange'),
         reviewers: ['admin', 'ops-lead']
       }
     ],
-    description: '请核对目标主机范围、补丁包清单与业务探活预案后决定是否放行。',
+    description: t('pipeline.defaults.approvalDescription'),
     timeoutHours: 24,
     timeoutMinutes: 60,
     timeoutAction: 'REJECT', // 'REJECT' | 'APPROVE'
@@ -363,7 +366,7 @@ export function stageRunsAfterFailure(stage) {
     ['ALWAYS', 'always', 'AFTER_FAILED_DO'].includes(stage?.flowControl?.runCondition))
 }
 
-export function makeStage(name = '新阶段', jobs = [makeJob()], approval = false, extra = {}) {
+export function makeStage(name = t('pipeline.defaults.newStage'), jobs = [makeJob()], approval = false, extra = {}) {
   const checkIn = extra.checkIn
     ? { ...makeCheckIn(approval), ...extra.checkIn }
     : makeCheckIn(Boolean(approval))
@@ -408,7 +411,7 @@ export function normalizeStage(raw = {}) {
   return {
     ...raw,
     id: raw.id || makeId('stage'),
-    name: raw.name || '未命名阶段',
+    name: raw.name || t('pipeline.defaults.untitledStage'),
     tags: Array.isArray(raw.tags) ? raw.tags : [],
     fastKill: Boolean(raw.fastKill),
     isFinally: Boolean(raw.isFinally),
@@ -480,7 +483,7 @@ export function makeDefaultNotices(overrides = {}) {
   }
 }
 
-export function makeConfig(stages = [makeStage('执行运维作业')], extra = {}) {
+export function makeConfig(stages = [makeStage(t('pipeline.defaults.opsJob'))], extra = {}) {
   return {
     stages: stages.map(normalizeStage),
     triggers: makeDefaultTriggers(extra.triggers),
@@ -501,7 +504,7 @@ export function normalizeConfig(raw = {}) {
   })
   base.stages = Array.isArray(raw.stages)
     ? raw.stages.map(normalizeStage)
-    : [makeStage('执行运维作业')]
+    : [makeStage(t('pipeline.defaults.opsJob'))]
   return base
 }
 
@@ -548,13 +551,13 @@ export function jobRequiresHosts(job) {
   const tasks = Array.isArray(job?.tasks) ? job.tasks : []
   const enabledTasks = tasks.filter(t => t && t.flowControl?.enabled !== false)
   if (enabledTasks.some(t => t.atomCode === 'gfs-script')) {
-    return { required: true, reason: '包含 GFS 脚本步骤，需选择目标主机' }
+    return { required: true, reason: t('pipeline.validation.hostsForScript') }
   }
   if (enabledTasks.some(t => t.atomCode === 'cmd-exec')) {
-    return { required: true, reason: '包含临时命令步骤，需选择目标主机' }
+    return { required: true, reason: t('pipeline.validation.hostsForCommand') }
   }
   if (enabledTasks.some(t => t.atomCode === 'jao-job' && String(t.params?.hostsParam || '').trim())) {
-    return { required: true, reason: '包含需透传主机的 JAO 作业，需选择目标主机' }
+    return { required: true, reason: t('pipeline.validation.hostsForJao') }
   }
   return { required: false, reason: '' }
 }
@@ -568,10 +571,10 @@ export function getGfsScriptFileName(path) {
 }
 
 export function getTaskValidationIssues(task) {
-  if (!task) return ['步骤配置无效']
+  if (!task) return [t('pipeline.validation.invalidStep')]
   const issues = []
   if (!String(task.name || '').trim()) {
-    issues.push('未填写步骤名称')
+    issues.push(t('pipeline.validation.stepName'))
   }
   if (task.flowControl?.enabled === false) {
     return issues
@@ -579,37 +582,37 @@ export function getTaskValidationIssues(task) {
   const atomCode = task.atomCode || ''
   if (atomCode === 'jao-job') {
     const jobId = String(task.params?.toolId || task.toolId || '').trim()
-    if (!jobId) issues.push('未选择 JAO 运维工具')
+    if (!jobId) issues.push(t('pipeline.validation.selectJao'))
   } else if (atomCode === 'gfs-script') {
-    if (!getGfsScriptPath(task)) issues.push('未选择 GFS 脚本路径')
+    if (!getGfsScriptPath(task)) issues.push(t('pipeline.validation.selectScript'))
   } else if (atomCode === 'cmd-exec') {
     const command = String(task.params?.command ?? task.params?.script ?? '').trim()
-    if (!command) issues.push('未填写临时命令内容')
+    if (!command) issues.push(t('pipeline.validation.enterCommand'))
   } else if (atomCode === 'wait-window') {
     const delay = Number(task.flowControl?.waitBeforeSec ?? task.params?.delaySeconds ?? 0)
     if (!Number.isFinite(delay) || delay < 0 || delay > 86400) {
-      issues.push('等待时长须为 0~86400 秒')
+      issues.push(t('pipeline.validation.waitSeconds'))
     }
   } else if (!BACKEND_SUPPORTED_ATOMS.has(atomCode)) {
-    issues.push('非后端受支持插件，请重选为 JAO 作业 / GFS 脚本 / 临时命令 / 纯等待')
+    issues.push(t('pipeline.validation.unsupportedPlugin'))
   }
   if (task.flowControl?.retryOnFail) {
     const cnt = Number(task.flowControl.retryCount)
     if (!Number.isInteger(cnt) || cnt < 1 || cnt > 5) {
-      issues.push('重试次数须为 1~5 的整数')
+      issues.push(t('pipeline.validation.retryCount'))
     }
   }
   return issues
 }
 
 export function getJobValidationIssues(job) {
-  if (!job) return ['作业配置无效']
+  if (!job) return [t('pipeline.validation.invalidJob')]
   const issues = []
   if (!String(job.name || '').trim()) {
-    issues.push('未填写作业名称')
+    issues.push(t('pipeline.validation.jobName'))
   }
   if (!Array.isArray(job.tasks) || !job.tasks.length) {
-    issues.push('至少需要一个步骤')
+    issues.push(t('pipeline.validation.oneStep'))
   }
   if (job.flowControl?.enabled !== false) {
     const hostReq = jobRequiresHosts(job)
@@ -618,43 +621,43 @@ export function getJobValidationIssues(job) {
     }
   }
   if (job.mutex?.enabled && !String(job.mutex?.name || '').trim()) {
-    issues.push('开启互斥组时须填写互斥组名称')
+    issues.push(t('pipeline.validation.mutexName'))
   }
   return issues
 }
 
 export function validateConfig(config) {
-  if (!config?.stages?.length) return '请至少保留一个阶段。'
+  if (!config?.stages?.length) return t('pipeline.validation.oneStage')
   let finallyCount = 0
   for (const stage of config.stages) {
     if (stage.isFinally) finallyCount += 1
-    if (!stage.name?.trim() || !stage.jobs?.length) return '每个阶段需要名称和至少一个作业。'
+    if (!stage.name?.trim() || !stage.jobs?.length) return t('pipeline.validation.stageRequirements')
     if ((stage.checkIn?.mode === 'manual' || stage.approval) && !getStageReviewerNames(stage).length) {
-      return `阶段「${stage.name}」开启了人工审核，请至少指定一位审核人。`
+      return t('pipeline.validation.stageReviewer', { stage: stage.name })
     }
     for (const job of stage.jobs) {
       const jobIssues = getJobValidationIssues(job)
       if (jobIssues.length) {
-        return `阶段「${stage.name}」→ 作业「${job.name || '未命名作业'}」：${jobIssues[0]}。`
+        return t('pipeline.validation.jobIssue', { stage: stage.name, job: job.name || t('pipeline.defaults.untitledJob'), issue: jobIssues[0] })
       }
       for (const task of job.tasks) {
         const taskIssues = getTaskValidationIssues(task)
         if (taskIssues.length) {
-          return `阶段「${stage.name}」→ 作业「${job.name}」→ 步骤「${task.name || '未命名步骤'}」：${taskIssues[0]}。`
+          return t('pipeline.validation.stepIssue', { stage: stage.name, job: job.name, step: task.name || t('pipeline.defaults.untitledStep'), issue: taskIssues[0] })
         }
       }
     }
   }
-  if (finallyCount > 1) return '一条流水线最多只能配置一个 Final 阶段。'
+  if (finallyCount > 1) return t('pipeline.validation.singleFinalStage')
   const finalIndex = config.stages.findIndex(stage => stage.isFinally)
   if (finalIndex >= 0 && finalIndex !== config.stages.length - 1) {
-    return 'Final 阶段必须位于流水线最末尾。'
+    return t('pipeline.validation.finalStageLast')
   }
   const { cron, webhook } = config.triggers || {}
   if (cron?.enabled && cron?.ruleType !== 'basic' && !/^\S+(\s+\S+){4,6}$/.test(String(cron.expression || '').trim())) {
-    return '请填写 5 至 7 段 Cron 表达式。'
+    return t('pipeline.validation.cronFields')
   }
-  if (webhook?.enabled && !String(webhook.branch || '').trim()) return '请填写代码事件监听分支。'
+  if (webhook?.enabled && !String(webhook.branch || '').trim()) return t('pipeline.validation.webhookBranch')
   return ''
 }
 
@@ -713,7 +716,7 @@ export function newRun(pipeline, number, trigger, params = {}, now = Date.now())
     startedAt: 0,
     endedAt: 0,
     stageIndex: 0,
-    attempts: [{ type: '首次执行', at: now, user: params.triggerUser || pipeline.owner || 'admin' }],
+    attempts: [{ type: t('pipelineModelLog.attemptInitial'), at: now, user: params.triggerUser || pipeline.owner || 'admin' }],
     gates: {},
     gateRecords: {},
     gateRequestedAt: {},
@@ -727,8 +730,6 @@ export function newRun(pipeline, number, trigger, params = {}, now = Date.now())
   }
 }
 
-const failureMessage = '目标主机探活或命令执行超时，请检查节点连通性、服务端口与运行环境。'
-
 function evaluateConditions(conditions = [], vars = {}) {
   if (!conditions.length) return true
   return conditions.every(cond => {
@@ -740,8 +741,8 @@ function evaluateConditions(conditions = [], vars = {}) {
 }
 
 function shouldRunTask(run, job, task) {
-  if (task.flowControl?.enabled === false) return { run: false, reason: '插件已在编排中禁用' }
-  if (run.skippedStepIds?.includes(task.id)) return { run: false, reason: '执行预览时勾选跳过' }
+  if (task.flowControl?.enabled === false) return { run: false, reason: t('pipelineModelLog.pluginDisabled') }
+  if (run.skippedStepIds?.includes(task.id)) return { run: false, reason: t('pipelineModelLog.skippedInPreview') }
   const cond = task.flowControl?.runCondition || 'PRE_TASK_SUCCESS'
   const previousTasks = job.tasks.slice(0, job.tasks.indexOf(task))
   const hasBlockingPrevFail = previousTasks.some(
@@ -749,16 +750,16 @@ function shouldRunTask(run, job, task) {
   )
   const hasAnyPrevFail = previousTasks.some(t => run.states[t.id]?.status === 'failed')
   if (cond === 'PRE_TASK_SUCCESS' && hasBlockingPrevFail) {
-    return { run: false, reason: '前置步骤失败，跳过后续步骤' }
+    return { run: false, reason: t('pipelineModelLog.previousStepFailed') }
   }
   if (cond === 'PRE_TASK_FAILED_ONLY' && !hasAnyPrevFail) {
-    return { run: false, reason: '仅在前置步骤失败时运行' }
+    return { run: false, reason: t('pipelineModelLog.runsOnlyAfterFailure') }
   }
   if (cond === 'CUSTOM_VARIABLE_MATCH' && !evaluateConditions(task.flowControl?.conditions, run.runtimeVars)) {
-    return { run: false, reason: '自定义变量条件不满足' }
+    return { run: false, reason: t('pipelineModelLog.variableConditionUnmet') }
   }
   if (cond === 'CUSTOM_VARIABLE_MATCH_NOT_RUN' && evaluateConditions(task.flowControl?.conditions, run.runtimeVars)) {
-    return { run: false, reason: '满足排除变量条件，跳过执行' }
+    return { run: false, reason: t('pipelineModelLog.excludedByVariable') }
   }
   return { run: true, reason: '' }
 }
@@ -881,16 +882,16 @@ function recordArtifactIfApplicable(run, task, now) {
   const reportName = task.params?.reportName || task.target || 'execution-report.md'
   const passedCount = runTasks(run).filter(t => run.states[t.id]?.status === 'success').length
   const failedCount = runTasks(run).filter(t => run.states[t.id]?.status === 'failed').length
-  const hostsText = run.params?.environment || '默认主机组'
+  const hostsText = run.params?.environment || t('pipelineModelLog.defaultHosts')
   const selections = run.params?.selections || []
   const content = [
-    `# ${run.pipelineName} 执行报告 (${run.buildAlias || `#${run.number}`})`,
-    `- 触发方式：${TRIGGERS[run.trigger]?.label || run.trigger} (${run.triggerUser || 'admin'})`,
-    `- 编排版本：v${run.version}`,
-    `- 目标环境/主机：${hostsText}`,
-    selections.length ? `- 补丁/变更范围：${selections.join('、')}` : '',
-    `- 步骤汇总：成功 ${passedCount} 项，失败 ${failedCount} 项`,
-    `- 生成时间：${formatFullTime(now)}`
+    t('pipelineModelLog.reportTitle', { name: run.pipelineName, build: run.buildAlias || `#${run.number}` }),
+    t('pipelineModelLog.reportTrigger', { trigger: TRIGGERS[run.trigger]?.label || run.trigger, user: run.triggerUser || 'admin' }),
+    t('pipelineModelLog.reportVersion', { version: run.version }),
+    t('pipelineModelLog.reportHosts', { hosts: hostsText }),
+    selections.length ? t('pipelineModelLog.reportScope', { selections: selections.join(t('common.listSeparator')) }) : '',
+    t('pipelineModelLog.reportSummary', { passed: passedCount, failed: failedCount }),
+    t('pipelineModelLog.reportGeneratedAt', { time: formatFullTime(now) })
   ]
     .filter(Boolean)
     .join('\n')
@@ -967,13 +968,13 @@ export function advanceRun(run, now) {
       if (action === 'APPROVE' || action === 'AUTO_APPROVE') {
         approveRun(
           run,
-          { approved: true, reviewer: 'system', comment: '审核超时自动放行' },
+          { approved: true, reviewer: 'system', comment: t('pipelineModelLog.autoApprovedOnTimeout') },
           now
         )
       } else {
         const mins = Math.round(timeoutMs / 60_000)
         run.stageStates[approvalStage.id] = 'failed'
-        run.notes.push(`阶段「${approvalStage.name}」人工审核已超时（超过 ${mins} 分钟），按 REJECT 策略判定构建失败。`)
+        run.notes.push(t('pipelineModelLog.approvalTimeoutRejected', { name: approvalStage.name, minutes: mins }))
         finishRun(run, 'failed', now)
         return
       }
@@ -996,7 +997,7 @@ export function advanceRun(run, now) {
     run.stageStates[stage.id] = 'skipped'
     for (const job of stage.jobs) {
       for (const task of job.tasks) {
-        run.states[task.id] = { status: 'skipped', startedAt: now, endedAt: now, skipReason: '前置阶段失败，跳过执行' }
+        run.states[task.id] = { status: 'skipped', startedAt: now, endedAt: now, skipReason: t('pipelineModelLog.previousStageFailed') }
       }
     }
     enterNextStageOrFinish(run, now)
@@ -1007,7 +1008,7 @@ export function advanceRun(run, now) {
     run.stageStates[stage.id] = 'skipped'
     for (const job of stage.jobs) {
       for (const task of job.tasks) {
-        run.states[task.id] = { status: 'skipped', startedAt: now, endedAt: now, skipReason: '阶段已禁用' }
+        run.states[task.id] = { status: 'skipped', startedAt: now, endedAt: now, skipReason: t('pipelineModelLog.stageDisabled') }
       }
     }
     enterNextStageOrFinish(run, now)
@@ -1021,7 +1022,7 @@ export function advanceRun(run, now) {
     if (!run.gateRequestedAt) run.gateRequestedAt = {}
     run.gateRequestedAt[stage.id] = now
     const mins = Math.round(getApprovalTimeoutMs(stage) / 60_000)
-    run.notes.push(`阶段「${stage.name}」触发 Stage 准入人工审核，等待确认（超时限制 ${mins} 分钟）。`)
+    run.notes.push(t('pipelineModelLog.approvalRequested', { name: stage.name, minutes: mins }))
     return
   }
 
@@ -1031,7 +1032,7 @@ export function advanceRun(run, now) {
     if (job.flowControl?.enabled === false) {
       for (const task of job.tasks) {
         if (!run.states[task.id]) {
-          run.states[task.id] = { status: 'skipped', startedAt: now, endedAt: now, skipReason: '作业已禁用' }
+          run.states[task.id] = { status: 'skipped', startedAt: now, endedAt: now, skipReason: t('pipelineModelLog.jobDisabled') }
         }
       }
       continue
@@ -1053,7 +1054,7 @@ export function advanceRun(run, now) {
               status: 'skipped',
               startedAt: now,
               endedAt: now,
-              skipReason: '依赖的前置并行作业失败，跳过执行'
+              skipReason: t('pipelineModelLog.precedingParallelJobFailed')
             }
           }
         }
@@ -1102,12 +1103,12 @@ export function advanceRun(run, now) {
           execStartedAt: 0,
           endedAt: 0,
           waitUntil: now + waitBeforeSec * 1000,
-          waitReason: `执行前等待 ${waitBeforeSec} 秒`,
+          waitReason: t('pipelineModelLog.waitBeforeExecution', { seconds: waitBeforeSec }),
           attempt: 1,
           resolvedInput,
           resolvedTarget
         }
-        run.notes.push(`步骤「${current.name}」进入执行前等待（${waitBeforeSec} 秒）。`)
+        run.notes.push(t('pipelineModelLog.stepWaiting', { name: current.name, seconds: waitBeforeSec }))
       } else {
         run.states[current.id] = {
           status: 'running',
@@ -1145,12 +1146,12 @@ export function advanceRun(run, now) {
       if (retryWaitSec > 0) {
         state.status = 'preparing'
         state.waitUntil = now + retryWaitSec * 1000
-        state.waitReason = `第 ${state.attempt} 次重试前等待 ${retryWaitSec} 秒`
-        run.notes.push(`步骤「${current.name}」执行失败，将在 ${retryWaitSec} 秒后自动重试（第 ${state.attempt} 次）。`)
+        state.waitReason = t('pipelineModelLog.waitBeforeRetry', { attempt: state.attempt, seconds: retryWaitSec })
+        run.notes.push(t('pipelineModelLog.stepRetryScheduled', { name: current.name, seconds: retryWaitSec, attempt: state.attempt }))
       } else {
         state.startedAt = now
         state.execStartedAt = now
-        run.notes.push(`步骤「${current.name}」执行失败，立即触发自动重试（第 ${state.attempt} 次）。`)
+        run.notes.push(t('pipelineModelLog.stepRetryImmediate', { name: current.name, attempt: state.attempt }))
       }
       continue
     }
@@ -1158,12 +1159,12 @@ export function advanceRun(run, now) {
     state.status = shouldFailOnce ? 'failed' : 'success'
     state.endedAt = now
     if (shouldFailOnce) {
-      state.error = failureMessage
+      state.error = t('pipelineModelLog.executionTimedOut')
       state.errorCode = 'ERR_NODE_TIMEOUT_2101'
       if (current.flowControl?.continueOnError) {
-        run.notes.push(`步骤「${current.name}」执行失败，但已开启「失败时继续」，将继续执行后续步骤。`)
+        run.notes.push(t('pipelineModelLog.stepFailedButContinue', { name: current.name }))
       } else {
-        run.notes.push(`步骤「${current.name}」执行失败，已阻断当前作业后续串行步骤。`)
+        run.notes.push(t('pipelineModelLog.stepFailedAndBlocked', { name: current.name }))
         const currentIdx = job.tasks.indexOf(current)
         for (let i = currentIdx + 1; i < job.tasks.length; i += 1) {
           const downstream = job.tasks[i]
@@ -1174,7 +1175,7 @@ export function advanceRun(run, now) {
               status: 'skipped',
               startedAt: now,
               endedAt: now,
-              skipReason: '前置步骤失败，跳过后续步骤'
+              skipReason: t('pipelineModelLog.previousStepFailed')
             }
           }
         }
@@ -1199,13 +1200,13 @@ export function advanceRun(run, now) {
             status: 'skipped',
             startedAt: now,
             endedAt: now,
-            skipReason: '同阶段开启 Fast-Kill，因并行作业失败终止'
+            skipReason: t('pipelineModelLog.fastKillJob')
           }
         }
       }
     }
     run.stageStates[stage.id] = 'failed'
-    run.notes.push(`阶段「${stage.name}」开启 Fast-Kill，已立即终止同阶段其余作业。`)
+    run.notes.push(t('pipelineModelLog.fastKillStage', { name: stage.name }))
     const hasFollowUp = run.snapshot.stages.slice(run.stageIndex + 1).some(stageRunsAfterFailure)
     if (hasFollowUp) enterNextStageOrFinish(run, now)
     else finishRun(run, 'failed', now)
@@ -1217,7 +1218,7 @@ export function advanceRun(run, now) {
       run.stageStates[stage.id] = 'failed'
       const hasFollowUp = run.snapshot.stages.slice(run.stageIndex + 1).some(stageRunsAfterFailure)
       if (hasFollowUp) {
-        run.notes.push(`阶段「${stage.name}」执行失败，将继续执行符合条件的后续阶段。`)
+        run.notes.push(t('pipelineModelLog.stageFailedButContinue', { name: stage.name }))
         enterNextStageOrFinish(run, now)
       } else {
         finishRun(run, 'failed', now)
@@ -1270,7 +1271,7 @@ export function approveRun(run, payload, now = Date.now()) {
   const stage = run.snapshot.stages[run.stageIndex]
   const approved = Boolean(opts.approved)
   const reviewer = opts.reviewer || 'admin'
-  const comment = opts.comment || (approved ? '确认放行' : '审核驳回')
+  const comment = opts.comment || (approved ? t('pipelineModelLog.approvalGranted') : t('pipelineModelLog.approvalRejected'))
 
   if (opts.reviewParams && typeof opts.reviewParams === 'object') {
     Object.assign(run.runtimeVars, opts.reviewParams)
@@ -1278,7 +1279,7 @@ export function approveRun(run, payload, now = Date.now()) {
 
   run.gateRecords = run.gateRecords || {}
   run.gateRecords[stage.id] = { approved, reviewer, comment, at: now }
-  run.notes.push(`阶段「${stage.name}」${approved ? '审核通过' : '审核驳回'}（审核人：${reviewer}，意见：${comment}）。`)
+  run.notes.push(t(approved ? 'pipelineModelLog.stageApproved' : 'pipelineModelLog.stageRejected', { name: stage.name, reviewer, comment }))
 
   if (!approved) {
     run.stageStates[stage.id] = 'review_abort'
@@ -1292,7 +1293,7 @@ export function approveRun(run, payload, now = Date.now()) {
 
 export function cancelRun(run, now = Date.now()) {
   if (!ACTIVE_STATUSES.includes(run.status)) return
-  run.notes.push('操作人取消了本次构建。')
+  run.notes.push(t('pipelineModelLog.buildCanceled'))
   const stage = run.snapshot.stages[run.stageIndex]
   if (stage) run.stageStates[stage.id] = 'canceled'
   finishRun(run, 'canceled', now)
@@ -1309,9 +1310,9 @@ export function restartRun(run, fromFailureOrOpts, now = Date.now(), user = 'adm
       : Boolean(options?.randomFailure)
   if (ACTIVE_STATUSES.includes(run.status) || (fromFailure && run.status !== 'failed')) return
   for (const task of getRunErrors(run)) {
-    run.notes.push(`第 ${run.attempts.length} 次执行 · ${task.name}：${run.states[task.id].error}`)
+    run.notes.push(t('pipelineModelLog.runError', { attempt: run.attempts.length, name: task.name, error: run.states[task.id].error }))
   }
-  run.attempts.push({ type: fromFailure ? '从失败处重试' : '重新构建', at: now, user })
+  run.attempts.push({ type: fromFailure ? t('pipelineModelLog.retryAfterFailure') : t('pipelineModelLog.rebuild'), at: now, user })
   run.status = 'queued'
   run.endedAt = 0
   if (!fromFailure && randomFailure) {
@@ -1372,7 +1373,7 @@ export function retryFailedTask(run, taskId, now = Date.now(), user = 'admin') {
     restartRun(run, true, now, user)
     return
   }
-  run.attempts.push({ type: '失败步骤重试', at: now, user })
+  run.attempts.push({ type: t('pipelineModelLog.retryFailedStep'), at: now, user })
   run.status = 'queued'
   run.endedAt = 0
   run.injectFailure = false
@@ -1399,71 +1400,83 @@ export function getRunErrors(run) {
 
 export function taskLog(run, task) {
   const state = run.states[task.id]
-  if (!state) return ['[WAIT] 等待前置作业或阶段调度...']
+  if (!state) return [t('pipelineModelLog.waitForDependencies')]
   if (state.status === 'skipped') {
     return [
-      `[${formatFullTime(state.startedAt)}] 步骤「${task.name}」已跳过`,
-      `[SKIP] 原因：${state.skipReason || '按流程控制条件跳过执行'}`
+      t('pipelineModelLog.stepSkipped', { time: formatFullTime(state.startedAt), name: task.name }),
+      t('pipelineModelLog.skipReason', { reason: state.skipReason || t('pipelineModelLog.skipByFlowControl') })
     ]
   }
   const job = run.snapshot.stages
     .flatMap(stage => stage.jobs)
     .find(item => item.tasks.some(step => step.id === task.id))
-  const envName = JOB_ENVIRONMENTS[job?.envType]?.label || '目标主机'
+  const environment = JOB_ENVIRONMENTS[job?.envType]?.label || t('pipelineModelLog.targetHosts')
+  const target = state.resolvedTarget || task.target
   const lines = [
-    `[${formatFullTime(state.startedAt)}] ===== 开始执行插件 [${task.atomCode || task.type}] ${task.name} =====`,
-    `[ENV] 运行载体：${envName} | 目标：${job?.environment || run.params?.environment || '默认主机组'}`,
-    `[META] Step ID: ${task.stepId || task.id} | 版本: ${task.version || '1.latest'} | 触发来源: ${TRIGGERS[run.trigger]?.startType || 'MANUAL'}`,
-    `[EXEC] 目标引用 / 参数：${state.resolvedTarget || task.target}`
+    t('pipelineModelLog.pluginStarted', {
+      time: formatFullTime(state.startedAt), atom: task.atomCode || task.type, name: task.name
+    }),
+    t('pipelineModelLog.environment', {
+      environment, target: job?.environment || run.params?.environment || t('pipelineModelLog.defaultHosts')
+    }),
+    t('pipelineModelLog.metadata', {
+      id: task.stepId || task.id, version: task.version || '1.latest', trigger: TRIGGERS[run.trigger]?.startType || 'MANUAL'
+    }),
+    t('pipelineModelLog.targetReference', { target })
   ]
   if (state.resolvedInput) {
-    lines.push(`[INPUT] 解析上游/变量入参：${state.resolvedInput}`)
+    lines.push(t('pipelineModelLog.resolvedInput', { input: state.resolvedInput }))
   }
   if (state.status === 'preparing' && state.waitReason) {
     lines.push(`[WAIT] ${state.waitReason}...`)
   }
   if (run.params?.selections?.length && ['patch-install', 'patch-rollback', 'patch-precheck', 'patch-validate'].includes(task.atomCode)) {
-    lines.push(`[PATCH] 变更范围：${run.params.selections.slice(0, 6).join('、')}${run.params.selections.length > 6 ? ` 等 ${run.params.selections.length} 项` : ''}`)
+    const selections = run.params.selections
+    const shown = selections.slice(0, 6).join(t('common.listSeparator'))
+    const remainder = selections.length > 6 ? t('pipelineModelLog.patchScopeRemainder', { count: selections.length }) : ''
+    lines.push(t('pipelineModelLog.patchScope', { scope: `${shown}${remainder}` }))
   }
   if (task.atomCode === 'script-upload') {
-    lines.push(`[UPLOAD] 上传脚本文件：${task.params?.fileName || task.target} | 解释器：${task.params?.interpreter || 'bash'}`)
+    lines.push(t('pipelineModelLog.upload', { file: task.params?.fileName || task.target, interpreter: task.params?.interpreter || 'bash' }))
     if (task.params?.fileContent) {
       String(task.params.fileContent).split('\n').slice(0, 6).forEach(l => lines.push(`  $ ${interpolatePipelineText(l, run)}`))
     }
   }
   if (task.atomCode === 'cmd-exec' && task.params?.script) {
-    lines.push('[CMD] 执行脚本片段：')
+    lines.push(t('pipelineModelLog.command'))
     task.params.script.split('\n').slice(0, 6).forEach(l => lines.push(`  $ ${interpolatePipelineText(l, run)}`))
   }
   if (task.atomCode === 'service-probe') {
-    lines.push(`[PROBE] 模式: ${(task.params?.probeType || 'http').toUpperCase()} | 超时: ${task.params?.timeout || 10}s | 目标: ${state.resolvedTarget || task.target}`)
+    lines.push(t('pipelineModelLog.probe', {
+      mode: (task.params?.probeType || 'http').toUpperCase(), seconds: task.params?.timeout || 10, target
+    }))
   }
   if (state.attempt > 1) {
-    lines.push(
-      `[RETRY] 失败自动重试${state.status === 'success' ? '成功' : ''}（第 ${state.attempt} 次尝试${state.lastRetryWaitSec ? `，重试前等待 ${state.lastRetryWaitSec}s` : ''}）`
-    )
+    const wait = state.lastRetryWaitSec ? t('pipelineModelLog.retryWait', { seconds: state.lastRetryWaitSec }) : ''
+    lines.push(t(state.status === 'success' ? 'pipelineModelLog.retrySucceeded' : 'pipelineModelLog.retrying', {
+      attempt: state.attempt, wait
+    }))
   }
   if (state.producedOutput && state.status === 'success') {
-    lines.push(
-      `[OUTPUT] 产出步骤结果：\${${state.producedOutput.jobKey}.${state.producedOutput.stepId}.${state.producedOutput.key}} = ${state.producedOutput.value}`
-    )
+    const { jobKey, stepId, key, value } = state.producedOutput
+    lines.push(t('pipelineModelLog.output', { reference: `\${${jobKey}.${stepId}.${key}}`, value }))
   }
   if (state.error) {
-    lines.push(`[ERROR] 错误码：${state.errorCode || 'ERR_EXEC_FAIL'} · ${state.error}`)
-    lines.push('[EXIT] 退出码：1')
+    lines.push(t('pipelineModelLog.error', { code: state.errorCode || 'ERR_EXEC_FAIL', error: state.error }))
+    lines.push(t('pipelineModelLog.exitFailure'))
   } else if (state.status === 'success') {
     if (task.postAction) {
-      lines.push(`[POST] 执行后置清理动作：${task.postAction}`)
+      lines.push(t('pipelineModelLog.postAction', { action: task.postAction }))
     }
     lines.push(
       run.executor?.startsWith('patch-')
-        ? '[OK] 插件执行完成，状态校验通过，退出码 0。'
-        : '[OK] 插件执行完成，退出码 0。'
+        ? t('pipelineModelLog.successValid')
+        : t('pipelineModelLog.success')
     )
   } else if (state.status === 'canceled') {
-    lines.push('[WARN] 收到终止信号，执行已取消。')
+    lines.push(t('pipelineModelLog.canceled'))
   } else if (state.status === 'running') {
-    lines.push('[INFO] 正在目标节点实时执行中，等待回传退出码...')
+    lines.push(t('pipelineModelLog.running'))
   }
   return lines
 }

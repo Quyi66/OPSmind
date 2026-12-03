@@ -1,9 +1,9 @@
 <template>
   <div class="ops-page-layout">
     <el-tabs v-model="activeTab" class="team-page-tabs" :before-leave="handleTabBeforeLeave">
-      <el-tab-pane label="业务组列表" name="teams" />
-      <el-tab-pane label="流水线" name="pipeline" />
-      <el-tab-pane label="脚本" name="script" />
+      <el-tab-pane :label="t('pipeline.permissions.teams')" name="teams" />
+      <el-tab-pane :label="t('pipeline.permissions.pipelines')" name="pipeline" />
+      <el-tab-pane :label="t('pipeline.permissions.scriptsTab')" name="script" />
     </el-tabs>
 
     <TeamModulePermissionTable v-if="activeTab === 'pipeline'" ref="permTableRef" module="PIPELINE" />

@@ -3,7 +3,7 @@
     <div class="pd-stage-progress__summary">
       <span class="pd-stage-progress__count">
         <strong>{{ passed }}/{{ stages.length }}</strong>
-        已通过
+        {{ t('pipelineRun.stage.passed') }}
       </span>
       <span
         v-if="current"
@@ -13,10 +13,10 @@
       >
         {{ current.label }}
       </span>
-      <span v-else-if="run.status === 'queued'" class="pd-muted">排队中</span>
+      <span v-else-if="run.status === 'queued'" class="pd-muted">{{ statusMeta('queued').label }}</span>
     </div>
 
-    <ol class="pd-stage-progress__track" aria-label="阶段状态">
+    <ol class="pd-stage-progress__track" :aria-label="t('pipelineRun.stage.heading')">
       <li v-for="stage in visibleStages" :key="stage.id">
         <span
           class="pd-stage-progress__marker"
@@ -45,14 +45,15 @@
 
 <script setup>
 import { computed } from 'vue'
-import { stageStatus, STATUSES, statusIcon, statusMeta, statusTagType } from './pipelineModel.js'
+import { t } from '@/core/i18n'
+import { stageStatus, statusIcon, statusMeta, statusTagType } from './pipelineModel.js'
 
 const props = defineProps({ run: { type: Object, required: true } })
 const stages = computed(() => {
   const list = props.run?.snapshot?.stages || props.run?.stages || []
   return list.map((stage, index) => {
     const status = stage.status || stageStatus(props.run, index)
-    return { id: stage.id, status, label: `${STATUSES[status] || status} · ${stage.name}` }
+    return { id: stage.id, status, label: `${statusMeta(status).label} · ${stage.name}` }
   })
 })
 const passed = computed(() => stages.value.filter(stage => stage.status === 'success').length)

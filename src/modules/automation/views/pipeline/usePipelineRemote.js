@@ -2,6 +2,7 @@
  * 流水线正式后端联调状态管理 Composable
  * 统一封装列表加载、分组/标签元数据、CRUD、组件库、预览、409 冲突确认、构建轮询与日志拉取
  */
+import { message, messageRef } from '@/core/i18n/feedback'
 import { onUnmounted, reactive, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useReviewCountStore } from '@/stores/useReviewCountStore.js'
@@ -70,8 +71,8 @@ export function usePipelineRemote() {
   const loadingDetail = ref(false)
   const loadingBuilds = ref(false)
   const loadingComponents = ref(false)
-  const lastError = ref('')
-  const statsError = ref('')
+  const lastError = messageRef()
+  const statsError = messageRef()
 
   const remoteMeta = ref({ groups: [], tags: [] })
   const remoteStats = ref(null)
@@ -136,7 +137,7 @@ export function usePipelineRemote() {
     } catch (err) {
       if (requestId !== statsRequestId) return
       remoteStats.value = null
-      statsError.value = extractPipelineErrorMessage(err, '获取流水线统计失败')
+      statsError.value = extractPipelineErrorMessage(err, '') || message('pipeline.errors.stats')
     }
   }
 
@@ -155,7 +156,7 @@ export function usePipelineRemote() {
       if (requestId !== listRequestId) return null
       remotePipelines.value = []
       remotePipelineTotal.value = 0
-      lastError.value = extractPipelineErrorMessage(err, '获取流水线列表失败')
+      lastError.value = extractPipelineErrorMessage(err, '') || message('pipeline.errors.list')
       if (!err?.response || err.response.status === 404 || err.response.status >= 500) {
         remoteAvailable.value = false
       }
@@ -183,7 +184,7 @@ export function usePipelineRemote() {
       remoteAvailable.value = true
       return hydrated
     } catch (err) {
-      if (reportListError) lastError.value = extractPipelineErrorMessage(err, '获取流水线详情失败')
+      if (reportListError) lastError.value = extractPipelineErrorMessage(err, '') || message('pipeline.errors.detail')
       throw err
     } finally {
       loadingDetail.value = false
@@ -434,7 +435,7 @@ export function usePipelineRemote() {
       }
       return mapped
     } catch (err) {
-      lastError.value = extractPipelineErrorMessage(err, '获取构建历史失败')
+      lastError.value = extractPipelineErrorMessage(err, '') || message('pipeline.errors.history')
       return []
     } finally {
       loadingBuilds.value = false

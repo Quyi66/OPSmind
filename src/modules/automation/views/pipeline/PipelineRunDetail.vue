@@ -20,7 +20,7 @@
             </span>
           </strong>
           <el-tag v-if="run.executor?.startsWith('patch-')" size="small" type="primary" effect="plain">
-            Linux 补丁向导联动构建
+            {{ t('pipelineRun.detail.patchBuild') }}
           </el-tag>
         </div>
 
@@ -31,7 +31,7 @@
             class="bk-summary-toggle-btn"
             @click="summaryCollapsed = !summaryCollapsed"
           >
-            {{ summaryCollapsed ? '展开概要' : '收起概要' }}
+            {{ t(summaryCollapsed ? 'pipelineRun.detail.expandSummary' : 'pipelineRun.detail.collapseSummary') }}
             <i
               class="fas"
               :class="summaryCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'"
@@ -46,11 +46,11 @@
             @click="emit('back-editor')"
           >
             <i class="fas fa-arrow-left" style="margin-right: 5px" aria-hidden="true" />
-            返回编排
+            {{ t('pipelineRun.detail.backToEditor') }}
           </el-button>
           <el-button
             size="small"
-            :title="isFullscreen ? '退出全屏 (Esc)' : '全屏查看'"
+            :title="t(isFullscreen ? 'pipelineRun.detail.exitFullscreenTitle' : 'pipelineRun.detail.fullscreenTitle')"
             @click="toggleFullscreen"
           >
             <i
@@ -59,10 +59,10 @@
               style="margin-right: 5px"
               aria-hidden="true"
             />
-            {{ isFullscreen ? '退出全屏' : '全屏' }}
+            {{ t(isFullscreen ? 'pipelineRun.detail.exitFullscreen' : 'pipelineRun.detail.fullscreen') }}
           </el-button>
           <el-button v-if="active" size="small" type="danger" plain @click="emit('cancel')">
-            取消构建
+            {{ t('pipelineRun.detail.cancelBuild') }}
           </el-button>
           <template v-else>
             <el-button
@@ -73,11 +73,11 @@
               @click="emit('restart', true)"
             >
               <i class="fas fa-redo" style="margin-right: 4px" aria-hidden="true" />
-              从失败处重试
+              {{ t('pipelineRun.detail.retryFailed') }}
             </el-button>
             <el-button size="small" @click="emit('restart', false)">
               <i class="fas fa-sync-alt" style="margin-right: 4px" aria-hidden="true" />
-              重新构建
+              {{ t('pipelineRun.detail.rebuild') }}
             </el-button>
           </template>
         </div>
@@ -85,32 +85,32 @@
 
       <div v-if="!summaryCollapsed" class="bk-summary-strip">
         <span class="bk-summary-item">
-          <span class="bk-summary-label">目标主机：</span>
-          <span class="bk-summary-val" :title="run.params?.environment">
-            {{ run.params?.environment || '默认主机组' }}
+          <span class="bk-summary-label">{{ t('pipelineRun.detail.targetHostsLabel') }}</span>
+          <span class="bk-summary-val" :title="getHostEnvironmentLabel(run.params?.environment)">
+            {{ getHostEnvironmentLabel(run.params?.environment) || t('pipelineRun.hosts.defaultGroup') }}
           </span>
         </span>
         <span class="bk-summary-divider" />
         <span class="bk-summary-item">
-          <span class="bk-summary-label">版本：</span>
+          <span class="bk-summary-label">{{ t('pipelineRun.detail.versionLabel') }}</span>
           <span class="bk-summary-val">v{{ run.version }}</span>
         </span>
         <span class="bk-summary-divider" />
         <span class="bk-summary-item">
-          <span class="bk-summary-label">触发：</span>
+          <span class="bk-summary-label">{{ t('pipelineRun.detail.triggerLabel') }}</span>
           <span class="bk-summary-val">
             {{ run.triggerUser || 'admin' }} · {{ TRIGGERS[run.trigger]?.label || run.trigger }} ({{ formatFullTime(run.createdAt) }})
           </span>
         </span>
         <span class="bk-summary-divider" />
         <span class="bk-summary-item">
-          <span class="bk-summary-label">总耗时：</span>
-          <span class="bk-summary-val">{{ elapsed }} · 第 {{ run.attempts.length }} 次</span>
+          <span class="bk-summary-label">{{ t('pipelineRun.detail.totalElapsedLabel') }}</span>
+          <span class="bk-summary-val">{{ t('pipelineRun.detail.elapsedAttempt', { duration: elapsed, attempt: run.attempts.length }) }}</span>
         </span>
         <span class="bk-summary-divider" />
         <span class="bk-summary-item bk-summary-item--remark">
-          <span class="bk-summary-label">备注：</span>
-          <span class="bk-summary-val">{{ run.remark || run.params?.note || '无' }}</span>
+          <span class="bk-summary-label">{{ t('pipelineRun.detail.remarkLabel') }}</span>
+          <span class="bk-summary-val">{{ run.remark || run.params?.note || t('pipelineRun.detail.noRemark') }}</span>
         </span>
       </div>
     </section>
@@ -120,7 +120,7 @@
         <div class="bk-review-banner__main">
           <div class="bk-review-banner__title">
             <i class="fas fa-user-check" aria-hidden="true" />
-            <strong>Stage 准入人工审核：{{ currentApprovalStage.name }}</strong>
+            <strong>{{ t('pipelineRun.detail.approvalStage', { stage: currentApprovalStage.name }) }}</strong>
             <el-tag size="small" type="warning" effect="plain">
               {{ approvalTimeoutText }}
             </el-tag>
@@ -128,12 +128,12 @@
           <p>{{ approvalDescription }}</p>
         </div>
       <div v-if="reviewableStageId" class="bk-review-banner__actions">
-        <el-button size="small" type="danger" plain @click="openReviewDialog('reject')">驳回终止</el-button>
-        <el-button size="small" type="warning" @click="openReviewDialog('approve')">审核并放行</el-button>
+        <el-button size="small" type="danger" plain @click="openReviewDialog('reject')">{{ t('pipelineRun.detail.rejectBuild') }}</el-button>
+        <el-button size="small" type="warning" @click="openReviewDialog('approve')">{{ t('pipelineRun.detail.approveStage') }}</el-button>
       </div>
       <div v-else-if="currentReviewers.length" class="bk-review-banner__actions">
         <el-tag size="small" type="info" effect="plain">
-          仅审核人 ({{ currentReviewers.join(', ') }}) 可操作
+          {{ t('pipelineRun.detail.assignedReviewers', { reviewers: currentReviewers.join(', ') }) }}
         </el-tag>
       </div>
     </section>
@@ -147,14 +147,14 @@
       <div class="bk-reject-banner__title">
         <i class="fas fa-user-times" aria-hidden="true" />
         <strong>
-          {{ item.isTimeout ? '阶段人工审核超时已自动驳回' : '阶段人工审核已被驳回' }}：{{ item.name }}
+          {{ t(item.isTimeout ? 'pipelineRun.detail.autoRejectedStage' : 'pipelineRun.detail.rejectedStage', { stage: item.name }) }}
         </strong>
         <el-tag size="small" type="danger" effect="plain">
-          操作人：{{ item.operator || (item.isTimeout ? 'system' : '未知') }}
+          {{ t('pipelineRun.detail.reviewer', { name: item.operator || t(item.isTimeout ? 'pipelineRun.detail.system' : 'pipelineRun.detail.unknown') }) }}
         </el-tag>
         <span v-if="item.time" class="bk-reject-banner__time">{{ formatFullTime(item.time) }}</span>
       </div>
-      <p v-if="item.comment" class="bk-reject-banner__comment">驳回意见：{{ item.comment }}</p>
+      <p v-if="item.comment" class="bk-reject-banner__comment">{{ t('pipelineRun.detail.rejectionComment', { comment: item.comment }) }}</p>
     </section>
 
     <!-- 3. 构建执行详情（对齐接口文档，移除非标准「执行报告」Tab） -->
@@ -162,31 +162,31 @@
           <div class="bk-detail-toolbar">
             <div class="bk-detail-timeline">
               <span class="bk-attempt-pill">
-                第 {{ run.attempts.length }}/{{ run.attempts.length }} 次 · {{ statusMeta(run.status).label }}
+                {{ t('pipelineRun.detail.attemptStatus', { attempt: run.attempts.length, total: run.attempts.length, status: statusMeta(run.status).label }) }}
               </span>
               <span class="bk-time-node">
-                <i>○</i> 触发：{{ formatTime(run.createdAt) }}
+                <i>○</i> {{ t('pipelineRun.detail.triggeredAt', { time: formatTime(run.createdAt) }) }}
               </span>
               <span class="bk-time-sep">—</span>
               <span class="bk-time-node">
-                <i>○</i> 开始：{{ formatTime(run.startedAt) }}
+                <i>○</i> {{ t('pipelineRun.detail.startedAt', { time: formatTime(run.startedAt) }) }}
               </span>
               <span class="bk-time-sep">—</span>
               <span class="bk-time-node">
-                <i>○</i> 结束：{{ run.endedAt ? formatTime(run.endedAt) : '执行中' }}
+                <i>○</i> {{ t('pipelineRun.detail.endedAt', { time: run.endedAt ? formatTime(run.endedAt) : t('pipelineRun.detail.inProgress') }) }}
               </span>
-              <span class="bk-duration-chip">耗时 {{ elapsed }}</span>
+              <span class="bk-duration-chip">{{ t('pipelineRun.detail.duration', { duration: elapsed }) }}</span>
             </div>
 
             <div class="bk-detail-tools">
               <el-radio-group v-model="canvasViewMode" size="small">
-                <el-radio-button value="ui">UI 方式</el-radio-button>
-                <el-radio-button value="code">Code 方式</el-radio-button>
+                <el-radio-button value="ui">{{ t('pipelineRun.detail.uiMode') }}</el-radio-button>
+                <el-radio-button value="code">{{ t('pipelineRun.detail.codeMode') }}</el-radio-button>
               </el-radio-group>
-              <el-checkbox v-model="hideSkipped" size="small">隐藏跳过的步骤</el-checkbox>
+              <el-checkbox v-model="hideSkipped" size="small">{{ t('pipelineRun.detail.hideSkipped') }}</el-checkbox>
               <el-button size="small" type="primary" plain :loading="downloadingLogs" @click="downloadLogs">
                 <i v-show="!downloadingLogs" class="fas fa-download" style="margin-right: 4px" aria-hidden="true" />
-                {{ run.isRemote && active ? '下载当前日志' : '下载全量日志' }}
+                {{ t(run.isRemote && active ? 'pipelineRun.detail.downloadCurrentLogs' : 'pipelineRun.detail.downloadAllLogs') }}
               </el-button>
             </div>
           </div>
@@ -224,7 +224,7 @@
                   size="small"
                   effect="plain"
                 >
-                  已重试 {{ Number(run.states[selectedTask.id].attempt) - 1 }} 次（共执行 {{ run.states[selectedTask.id].attempt }} 次）
+                  {{ t('pipelineRun.detail.retryCount', { count: Number(run.states[selectedTask.id].attempt) - 1, total: run.states[selectedTask.id].attempt }) }}
                 </el-tag>
                 <el-tag
                   v-else-if="selectedTask.flowControl?.retryOnFail"
@@ -232,7 +232,7 @@
                   size="small"
                   effect="plain"
                 >
-                  重试×{{ selectedTask.flowControl.retryCount || 1 }}
+                  {{ t('pipelineRun.detail.retryLimit', { count: selectedTask.flowControl.retryCount || 1 }) }}
                 </el-tag>
                 <el-tag
                   v-if="Number(selectedTask.flowControl?.waitBeforeSec || 0) > 0"
@@ -240,23 +240,23 @@
                   size="small"
                   effect="plain"
                 >
-                  等待 {{ selectedTask.flowControl.waitBeforeSec }}s
+                  {{ t('pipelineRun.detail.waitSeconds', { seconds: selectedTask.flowControl.waitBeforeSec }) }}
                 </el-tag>
-                <small>{{ selectedTask.target }}</small>
+                <small>{{ selectedTaskTarget }}</small>
               </div>
               <div class="bk-log-panel__actions">
                 <el-input
                   v-model.trim="logKeyword"
                   size="small"
                   clearable
-                  placeholder="过滤日志关键词"
+                  :placeholder="t('pipelineRun.detail.filterLog')"
                   style="width: 180px"
                 />
-                <el-button size="small" text type="primary" @click="selectedTaskId = ''">收起日志</el-button>
+                <el-button size="small" text type="primary" @click="selectedTaskId = ''">{{ t('pipelineRun.detail.collapseLog') }}</el-button>
               </div>
             </header>
             <div v-if="selectedTaskOutputs.length" :key="selectedTask.id" class="bk-task-outputs-strip">
-              <span class="bk-task-outputs-label">步骤输出：</span>
+              <span class="bk-task-outputs-label">{{ t('pipelineRun.detail.stepOutputs') }}</span>
               <el-tag
                 v-for="out in selectedTaskOutputs"
                 :key="out.key"
@@ -270,9 +270,9 @@
             </div>
             <div v-if="selectedTaskHostResults.length" class="bk-task-host-results">
               <el-table :data="selectedTaskHostResults" size="small" max-height="160">
-                <el-table-column prop="host" label="目标主机" min-width="140" show-overflow-tooltip />
-                <el-table-column prop="status" label="状态" width="100" />
-                <el-table-column prop="message" label="执行摘要" min-width="200" show-overflow-tooltip />
+                <el-table-column prop="host" :label="t('pipelineRun.detail.targetHosts')" min-width="140" show-overflow-tooltip />
+                <el-table-column prop="status" :label="t('pipelineRun.detail.status')" width="100" />
+                <el-table-column prop="message" :label="t('pipelineRun.detail.executionSummary')" min-width="200" show-overflow-tooltip />
               </el-table>
             </div>
             <div class="bk-log-terminal">
@@ -292,11 +292,11 @@
           <section v-if="errors.length" class="bk-errors-drawer">
             <header class="bk-errors-drawer__head" @click="errorsCollapsed = !errorsCollapsed">
               <div class="bk-errors-drawer__left">
-                <strong>Errors</strong>
+                <strong>{{ t('pipelineRun.detail.errors') }}</strong>
                 <span class="bk-error-count">{{ errors.length }}</span>
               </div>
               <i class="fas" :class="errorsCollapsed ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true" />
-              <span class="bk-errors-drawer__tip">点击异常行可自动定位并打开报错插件日志</span>
+              <span class="bk-errors-drawer__tip">{{ t('pipelineRun.detail.errorTip') }}</span>
             </header>
             <el-table
               v-if="!errorsCollapsed"
@@ -305,13 +305,13 @@
               row-key="id"
               @row-click="focusErrorTask"
             >
-              <el-table-column prop="name" label="错误位置 (插件名称)" width="240" show-overflow-tooltip />
-              <el-table-column label="错误信息" min-width="360">
+              <el-table-column prop="name" :label="t('pipelineRun.detail.errorLocation')" width="240" show-overflow-tooltip />
+              <el-table-column :label="t('pipelineRun.detail.errorMessage')" min-width="360">
                 <template #default="{ row }">
                   <span class="bk-err-msg">{{ run.states[row.id]?.error }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="100" align="center" header-align="center">
+              <el-table-column :label="t('pipelineRun.detail.actions')" width="100" align="center" header-align="center">
                 <template #default="{ row }">
                   <el-button
                     type="primary"
@@ -320,7 +320,7 @@
                     style="padding: 0"
                     @click.stop="focusErrorTask(row)"
                   >
-                    查看日志
+                    {{ t('pipelineRun.detail.viewLogs') }}
                   </el-button>
                 </template>
               </el-table-column>
@@ -336,34 +336,34 @@
       append-to-body
     >
       <el-form label-position="top" size="small">
-        <el-form-item label="审核说明">
+        <el-form-item :label="t('pipelineRun.detail.approvalDescription')">
           <p class="bk-review-desc">{{ approvalDescription }}</p>
         </el-form-item>
-        <el-form-item :label="reviewDialogMode === 'reject' ? '驳回原因' : '审批意见'">
+        <el-form-item :label="t(reviewDialogMode === 'reject' ? 'pipelineRun.detail.rejectionReason' : 'pipelineRun.detail.approvalComment')">
           <el-input
             v-model.trim="reviewComment"
             type="textarea"
             :rows="2"
-            :placeholder="reviewDialogMode === 'reject' ? '请输入驳回原因' : '请输入审批意见'"
+            :placeholder="t(reviewDialogMode === 'reject' ? 'pipelineRun.detail.enterRejectionReason' : 'pipelineRun.detail.enterApprovalComment')"
           />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="reviewDialogVisible = false">取消</el-button>
+        <el-button @click="reviewDialogVisible = false">{{ t('pipelineRun.detail.cancel') }}</el-button>
         <el-button
           v-if="reviewDialogMode === 'reject' || reviewDialogMode === 'both'"
           type="danger"
           :plain="reviewDialogMode === 'both'"
           @click="submitReview(false)"
         >
-          {{ reviewDialogMode === 'reject' ? '确认驳回' : '驳回终止' }}
+          {{ t(reviewDialogMode === 'reject' ? 'pipelineRun.detail.confirmRejection' : 'pipelineRun.detail.rejectBuild') }}
         </el-button>
         <el-button
           v-if="reviewDialogMode === 'approve' || reviewDialogMode === 'both'"
           type="primary"
           @click="submitReview(true)"
         >
-          确认放行
+          {{ t('pipelineRun.detail.confirmApproval') }}
         </el-button>
       </template>
       </el-dialog>
@@ -373,6 +373,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { t } from '@/core/i18n'
 import PipelineCanvas from './PipelineCanvas.vue'
 import {
   ACTIVE_STATUSES,
@@ -389,6 +390,7 @@ import {
   TRIGGERS
 } from './pipelineModel.js'
 import { usePipelineTaskLogs } from './usePipelineTaskLogs.js'
+import { getHostEnvironmentLabel } from './usePipelineHostLabels.js'
 
 const props = defineProps({
   run: { type: Object, required: true },
@@ -462,9 +464,9 @@ const reviewParamDraft = ref([])
 
 const reviewDialogTitle = computed(() => {
   const stageName = currentApprovalStage.value?.name || ''
-  if (reviewDialogMode.value === 'approve') return `审核并放行 · ${stageName}`
-  if (reviewDialogMode.value === 'reject') return `驳回终止 · ${stageName}`
-  return `人工审核 · ${stageName}`
+  if (reviewDialogMode.value === 'approve') return t('pipelineRun.detail.approveStageTitle', { stage: stageName })
+  if (reviewDialogMode.value === 'reject') return t('pipelineRun.detail.rejectStageTitle', { stage: stageName })
+  return t('pipelineRun.detail.approvalStageTitle', { stage: stageName })
 })
 
 const active = computed(() => ACTIVE_STATUSES.includes(props.run.status))
@@ -502,7 +504,7 @@ const rejectedReviewStages = computed(() => {
 const approvalDescription = computed(() =>
   currentApprovalStage.value?.approvalState?.description ||
   currentApprovalStage.value?.checkIn?.description ||
-  '请核对构建参数与前置阶段状态后决定是否放行。'
+  t('pipelineRun.detail.approvalInstructions')
 )
 
 const currentReviewers = computed(() => {
@@ -536,8 +538,8 @@ const approvalTimeoutText = computed(() => {
     remainMs = Math.max(0, timeoutMs - Math.max(0, props.now - requestedAt))
   }
   const action = String(stage.checkIn?.timeoutAction || 'REJECT').toUpperCase()
-  const actionLabel = action === 'APPROVE' || action === 'AUTO_APPROVE' ? '超时自动通过' : '超时自动驳回'
-  return `${actionLabel} · 剩余 ${formatDuration(remainMs)}`
+  const actionLabel = t(action === 'APPROVE' || action === 'AUTO_APPROVE' ? 'pipelineRun.detail.autoApprove' : 'pipelineRun.detail.autoReject')
+  return t('pipelineRun.detail.approvalTimeRemaining', { action: actionLabel, duration: formatDuration(remainMs) })
 })
 
 const selectedTask = computed(() => {
@@ -545,6 +547,13 @@ const selectedTask = computed(() => {
     return tasks.value.find(t => t.id === selectedTaskId.value) || null
   }
   return null
+})
+
+const selectedTaskTarget = computed(() => {
+  const task = selectedTask.value
+  if (task?.atomCode !== 'wait-window') return task?.target
+  const seconds = task.flowControl?.waitBeforeSec ?? task.params?.delaySeconds
+  return seconds == null ? task.target : t('pipeline.defaults.waitTarget', { seconds })
 })
 
 const selectedTaskOutputs = computed(() => {
@@ -563,13 +572,13 @@ const {
 const selectedTaskHostResults = computed(() => remoteResults.value.flatMap(extractHostResultRows))
 
 function ansibleHostStatus(host) {
-  if (host.unreachable) return '不可达'
-  if (host.ignored) return '已忽略'
-  if (host.failed || (typeof host.rc === 'number' && host.rc !== 0)) return '失败'
-  if (host.skipped || host.skipping) return '已跳过'
-  if (host.changed) return '已变更'
-  if (host.ok || host.rc === 0) return '成功'
-  return host.running ? '执行中' : '—'
+  if (host.unreachable) return t('pipelineRun.detail.unreachable')
+  if (host.ignored) return t('pipelineRun.detail.ignored')
+  if (host.failed || (typeof host.rc === 'number' && host.rc !== 0)) return t('pipelineRun.detail.failed')
+  if (host.skipped || host.skipping) return t('pipelineRun.detail.skipped')
+  if (host.changed) return t('pipelineRun.detail.changed')
+  if (host.ok || host.rc === 0) return t('pipelineRun.detail.success')
+  return host.running ? t('pipelineRun.detail.running') : '—'
 }
 
 function hostResultRow(item, taskName = '') {
@@ -613,13 +622,13 @@ const filteredLogLines = computed(() => {
   if (!selectedTask.value) return []
   let lines
   if (props.run.isRemote) {
-    const t = selectedTask.value
-    lines = [...(t.logs || []), ...remoteLogLines.value]
+    const task = selectedTask.value
+    lines = [...(task.logs || []), ...remoteLogLines.value]
     if (!lines.length) {
-      if (t.waitUntil && t.waitUntil > props.now) {
-        lines = [`[WAITING] 等待执行中，剩余 ${formatDuration(t.waitUntil - props.now)}`]
+      if (task.waitUntil && task.waitUntil > props.now) {
+        lines = [t('pipelineRun.detail.waitingRemaining', { duration: formatDuration(task.waitUntil - props.now) })]
       } else {
-        lines = [isLive.value ? '等待实时日志输出' : '暂无日志输出']
+        lines = [t(isLive.value ? 'pipelineRun.detail.waitingLog' : 'pipelineRun.detail.emptyLog')]
       }
     }
   } else {
@@ -656,7 +665,7 @@ function openReviewDialog(mode = 'both') {
   reviewDialogMode.value = resolvedMode
   const params = currentApprovalStage.value?.checkIn?.reviewParams || []
   reviewParamDraft.value = params.map(p => ({ key: p.key, value: p.value }))
-  reviewComment.value = resolvedMode === 'approve' ? '核验通过，准予放行' : ''
+  reviewComment.value = resolvedMode === 'approve' ? t('pipelineRun.detail.defaultApprovalComment') : ''
   reviewDialogVisible.value = true
 }
 
@@ -668,14 +677,14 @@ function submitReview(approved) {
   }
   emit('approve', {
     approved,
-    comment: reviewComment.value || (approved ? '同意放行' : '审核驳回'),
+    comment: reviewComment.value || (approved ? t('pipelineRun.detail.approvedComment') : t('pipelineRun.detail.rejectedComment')),
     reviewParams
   })
   reviewDialogVisible.value = false
 }
 
 function logLineClass(line) {
-  if (line.includes('[ERROR]') || line.includes('[EXIT] 退出码：1')) return 'is-err'
+  if (line.includes('[ERROR]') || /\[EXIT\]\s*.*[:：]\s*1\s*$/.test(line)) return 'is-err'
   if (line.includes('[OK]')) return 'is-ok'
   if (line.includes('[WARN]') || line.includes('[RETRY]')) return 'is-warn'
   return ''
@@ -698,8 +707,8 @@ async function downloadLogs() {
     downloadingLogs.value = true
     try {
       const sections = [
-        `# 流水线：${props.run.pipelineName || props.run.pipelineId}`,
-        `# 构建号：#${props.run.number}  状态：${statusMeta(props.run.status).label}`
+        t('pipelineRun.detail.logPipeline', { name: props.run.pipelineName || props.run.pipelineId }),
+        t('pipelineRun.detail.logBuild', { number: props.run.number, status: statusMeta(props.run.status).label })
       ]
       for (const stage of props.run.stages || []) {
         for (const job of stage.jobs || []) {
@@ -710,7 +719,7 @@ async function downloadLogs() {
               Object.keys(task.outputs).forEach(k => lines.push(`[OUTPUT] ${k}=${task.outputs[k]}`))
             }
             const taskLogs = await downloadTaskLogLines(task)
-            if (!taskLogs.length && lines.length === 1) lines.push('(无作业日志)')
+            if (!taskLogs.length && lines.length === 1) lines.push(t('pipelineRun.detail.logEmpty'))
             sections.push([...lines, ...taskLogs].join('\n'))
           }
         }

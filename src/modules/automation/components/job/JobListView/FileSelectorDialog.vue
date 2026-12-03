@@ -29,7 +29,7 @@
           @click="openAddScriptDialog"
         >
           <i class="fas fa-plus" style="margin-right: 4px" aria-hidden="true" />
-          新建脚本
+          {{ t('automation.library.newScript') }}
         </el-button>
         <el-button class="toolbar-icon-btn" circle :loading="loading" @click="refresh" :title="t('common.refresh')">
           <el-icon v-show="!loading"><Refresh /></el-icon>
@@ -217,6 +217,7 @@
 
 <script setup>
 import { t } from '@/core/i18n'
+import { message, messageRef } from '@/core/i18n/feedback'
 import { getFileStatusText } from '@/modules/automation/utils/filePresentation'
 
 import { ref, shallowRef, computed, watch, nextTick, onBeforeUnmount } from 'vue'
@@ -281,7 +282,7 @@ const { loadReferences: loadPipelineReferences, getScriptReferences } = usePipel
 const addScriptVisible = ref(false)
 const scriptCreation = shallowRef(null)
 let scriptCreationId = 0
-const createdScriptHint = ref('')
+const createdScriptHint = messageRef()
 
 // 文件预览相关
 const previewVisible = ref(false)
@@ -527,7 +528,7 @@ function closeAddScriptDialog() {
 function handleScriptCreated(creation, created) {
   if (!visible.value || creation !== scriptCreation.value) return
   creation.createdPath = String(created?.path || '').replace(/^\/+/, '')
-  createdScriptHint.value = '脚本已创建；若环境开启了脚本审核流程，请审核通过后再执行流水线。'
+  createdScriptHint.value = message('pipeline.script.created')
   refresh()
 }
 
@@ -552,8 +553,8 @@ function selectCreatedScript() {
     selectedFiles.value = [matched]
   }
   createdScriptHint.value = matched._stageExists
-    ? `已新建并自动选中脚本「${matched.name}」，当前处于待审核状态，请先在脚本库审核通过后再执行流水线。`
-    : `已新建并自动选中脚本「${matched.name}」；若环境开启了脚本审核流程，请审核通过后再执行流水线。`
+    ? message('pipeline.script.createdPending', { name: matched.name })
+    : message('pipeline.script.createdSelected', { name: matched.name })
 }
 
 /**

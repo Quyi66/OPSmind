@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
+import { setLocale } from '@/core/i18n'
 import { getJobDetail } from '@/modules/automation/api/jao'
 import CreateJobDialog from '@/modules/automation/components/job/JobListView/CreateJobDialog.vue'
 import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
@@ -152,6 +153,11 @@ it('shows the Executor requirement only for repository adhoc scripts', async () 
     expect(hint.get('code').text()).toBe('${key}')
     expect(hint.text()).toContain('旧版 Executor 会直接执行原始脚本正文')
 
+    await setLocale('en-US', { persist: false })
+    await flushPromises()
+    expect(hint.text()).toContain('Older executors run the original script.')
+    expect(hint.get('code').text()).toBe('${key}')
+
     await wrapper.setProps({ task: { ...task, params: { scriptType: 'playbook' } } })
     expect(wrapper.find('.bk-script-variable-hint').exists()).toBe(false)
 
@@ -159,6 +165,7 @@ it('shows the Executor requirement only for repository adhoc scripts', async () 
     expect(wrapper.find('.bk-script-variable-hint').exists()).toBe(false)
   } finally {
     wrapper.unmount()
+    await setLocale('zh-CN', { persist: false })
   }
 })
 

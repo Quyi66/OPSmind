@@ -1,3 +1,4 @@
+import { t } from '@/core/i18n'
 import { ref, shallowReactive } from 'vue'
 import { authService } from '@/core/auth'
 import { canAccessMenuCode } from '@/core/auth/permission-policy'
@@ -36,10 +37,10 @@ export function normalizeSystemFlows(response) {
     .map(row => ({
       id: `flow:${flowId(row)}`,
       flowId: flowId(row),
-      name: text(row.name ?? row.flowName) || '未命名流程',
+      name: text(row.name ?? row.flowName) || t('pipeline.sources.unnamedFlow'),
       description: text(row.description),
       owner: owner(row),
-      tags: ['系统流程'],
+      tags: [t('pipeline.sources.systemFlow')],
       icon: 'fa-project-diagram'
     }))
 }
@@ -57,10 +58,10 @@ export function normalizeSystemFlowDetail(response) {
   const flow = unwrap(response) || {}
   const steps = Array.isArray(flow.steps) ? flow.steps.filter(Boolean) : []
   const hostCount = Array.isArray(flow.hosts) ? flow.hosts.length : 0
-  const environment = hostCount ? `流程目标主机（${hostCount} 台）` : '待选择环境'
+  const environment = hostCount ? t('pipeline.sources.flowHosts', { count: hostCount }) : t('pipeline.sources.selectEnvironment')
   const stages = steps.map((step, index) => {
     const id = `source-step-${index + 1}`
-    const name = text(step.name) || `步骤 ${index + 1}`
+    const name = text(step.name) || t('pipeline.sources.stepNumber', { number: index + 1 })
     const type = ['script', 'command', 'rest'].includes(toolType(step.type))
       ? toolType(step.type)
       : 'script'
@@ -213,28 +214,28 @@ export function usePipelineSources() {
     loading.value = true
     const sources = [
       {
-        name: '流程',
+        name: t('pipeline.sources.flows'),
         read: fetchFlows,
         update: response => {
           flows.value = normalizeSystemFlows(response)
         }
       },
       {
-        name: '运维工具',
+        name: t('pipeline.sources.tools'),
         read: () => appTableList({ appletCode: '' }),
         update: response => {
           tools.value = normalizeSystemTools(response)
         }
       },
       {
-        name: '定时任务',
+        name: t('pipeline.sources.schedules'),
         read: fetchCronJobs,
         update: response => {
           schedules.value = normalizeSystemSchedules(response)
         }
       },
       {
-        name: 'CAC 巡检模板',
+        name: t('pipeline.sources.cacTemplates'),
         read: fetchCacJobs,
         optional: true,
         update: response => {
@@ -244,7 +245,7 @@ export function usePipelineSources() {
     ]
     if (canReadGfs) {
       sources.push({
-        name: 'GFS 脚本库',
+        name: t('pipeline.sources.gfsScripts'),
         read: () => listFiles('$tnt', '', 'git'),
         optional: true,
         update: response => {

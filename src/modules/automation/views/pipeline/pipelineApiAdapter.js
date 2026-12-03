@@ -1,3 +1,4 @@
+import { t } from '@/core/i18n'
 /**
  * 流水线前后端数据模型双向适配器
  * 对应接口文档：docs/流水线-前端接口文档(3).md
@@ -229,7 +230,7 @@ function mapUiTaskToApi(task, usedTaskKeys) {
 
   const apiTask = {
     key,
-    name: String(task.name || '未命名步骤').trim(),
+    name: String(task.name || t('pipeline.defaults.untitledStep')).trim(),
     plugin,
     inputs,
     runIf: mapUiTaskRunIf(task),
@@ -268,7 +269,7 @@ function mapUiJobToApi(job, usedJobKeys) {
 
   const apiJob = {
     key,
-    name: String(job.name || '未命名作业').trim(),
+    name: String(job.name || t('pipeline.defaults.untitledJob')).trim(),
     hosts: rawHosts,
     tasks: (job.tasks || []).map(t => mapUiTaskToApi(t, usedTaskKeys))
   }
@@ -285,7 +286,7 @@ function mapUiStageToApi(stage, usedStageKeys) {
 
   const apiStage = {
     key,
-    name: String(stage.name || '未命名阶段').trim(),
+    name: String(stage.name || t('pipeline.defaults.untitledStage')).trim(),
     runIf: mapUiStageRunIf(stage),
     jobs: (stage.jobs || []).map(j => mapUiJobToApi(j, usedJobKeys))
   }
@@ -366,7 +367,7 @@ export function fromApiTask(apiTask = {}, idx = 0, jobPath = '') {
 
   if (plugin === 'wait') {
     atomCode = 'wait-window'
-    target = `等待 ${Number(apiTask.delaySeconds || 0)} 秒`
+    target = t('pipeline.defaults.waitTarget', { seconds: Number(apiTask.delaySeconds || 0) })
     params.delaySeconds = Number(apiTask.delaySeconds || 0)
   } else if (plugin === 'command') {
     atomCode = 'cmd-exec'
@@ -427,7 +428,7 @@ export function fromApiJob(apiJob = {}, idx = 0, stagePath = '') {
   const environment = hosts.length ? hosts.join(', ') : '未指定主机'
   const tasks = Array.isArray(apiJob.tasks) && apiJob.tasks.length
     ? apiJob.tasks.map((t, i) => fromApiTask(t, i, id))
-    : [makeTask('gfs-script', '示例脚本', 'sjxy/sjxy-tools/pipeline-demo/echo.sh')]
+    : [makeTask('gfs-script', t('pipeline.defaults.sampleScript'), 'sjxy/sjxy-tools/pipeline-demo/echo.sh')]
 
   return makeJob(apiJob.name || key, tasks, environment, {
     id,
@@ -451,7 +452,7 @@ export function fromApiStage(apiStage = {}, idx = 0) {
         steps: [
           {
             id: makeId('rev'),
-            name: '阶段人工审核',
+            name: t('pipeline.defaults.stageApproval'),
             reviewers: [...apiStage.review.reviewers]
           }
         ],
@@ -526,7 +527,7 @@ export function fromApiPipelineSummary(row = {}) {
 
   const base = normalizePipeline({
     id,
-    name: row.name || '未命名流水线',
+    name: row.name || t('pipeline.defaults.untitledPipeline'),
     description: row.description || '',
     owner: row.updatedBy || row.createdBy || row.owner || '',
     groupName: row.groupName || '',
@@ -807,17 +808,20 @@ export function fromApiComponent(row = {}) {
     category: 'custom',
     isCustom: true,
     isBundle: Array.isArray(comboTasks) && comboTasks.length > 1,
-    bundlePreview: Array.isArray(comboTasks) ? `${comboTasks.length} 个步骤组合` : '',
-    name: row.name || '未命名组件',
+    get bundlePreview() {
+      return Array.isArray(comboTasks) ? t('pipeline.defaults.componentBundle', { count: comboTasks.length }) : ''
+    },
+    name: row.name || t('pipeline.defaults.untitledComponent'),
     description: row.description || '',
     version: 'custom',
     scope,
     icon: 'fa-puzzle-piece',
     color: '#6366f1',
     legacyType: isTaskTemplate ? (template.type || 'script') : 'command',
-    defaultTarget: isTaskTemplate
-      ? (template.target || '')
-      : (Array.isArray(comboTasks) ? `${comboTasks.length} 个步骤` : ''),
+    get defaultTarget() {
+      if (isTaskTemplate) return template.target || ''
+      return Array.isArray(comboTasks) ? t('pipeline.defaults.componentSteps', { count: comboTasks.length }) : ''
+    },
     defaultParams: isTaskTemplate ? clone(template.params || {}) : {},
     flowControl: isTaskTemplate ? clone(template.flowControl || {}) : {},
     comboTasks: Array.isArray(comboTasks) ? clone(comboTasks) : undefined,

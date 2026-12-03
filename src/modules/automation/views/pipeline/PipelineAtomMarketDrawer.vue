@@ -5,7 +5,7 @@
       <div class="bk-atom-top-bar__cats">
         <span class="bk-atom-top-bar__label">
           <i class="fas fa-th-large" aria-hidden="true" />
-          插件卡片
+          {{ t('pipelineEditor.pluginCards') }}
         </span>
         <button
           v-for="cat in visibleCategories"
@@ -26,18 +26,18 @@
           clearable
           size="small"
           class="bk-atom-top-search"
-          placeholder="搜索插件..."
+          :placeholder="t('pipelineEditor.searchPlugins')"
         >
           <template #prefix><i class="fas fa-search" aria-hidden="true" /></template>
         </el-input>
         <button
           type="button"
           class="bk-atom-top-collapse"
-          title="收起插件栏"
+          :title="t('pipelineEditor.collapsePluginBar')"
           @click="emit('collapse')"
         >
           <i class="fas fa-chevron-up" aria-hidden="true" />
-          收起
+          {{ t('pipelineEditor.collapse') }}
         </button>
       </div>
     </div>
@@ -52,7 +52,7 @@
         @dragstart="onAtomDragStart($event, atom)"
         @dragend="onAtomDragEnd"
       >
-        <span class="bk-atom-chip__grip" title="按住拖入下方任意节点">
+        <span class="bk-atom-chip__grip" :title="t('pipelineEditor.dragToNode')">
           <i class="fas fa-grip-vertical" aria-hidden="true" />
         </span>
         <span class="bk-atom-chip__icon" :style="{ background: atom.color }">
@@ -64,7 +64,7 @@
           type="button"
           draggable="false"
           class="bk-atom-chip__del"
-          title="重命名组件"
+          :title="t('pipelineEditor.renameComponent')"
           @click.stop="emit('edit-custom-plugin', atom)"
         >
           <i class="fas fa-pen" aria-hidden="true" style="font-size: 10px" />
@@ -74,13 +74,13 @@
           type="button"
           draggable="false"
           class="bk-atom-chip__del"
-          title="删除此自定义插件"
+          :title="t('pipelineEditor.removeCustomPlugin')"
           @click.stop="emit('delete-custom-plugin', atom.id)"
         >
           <i class="fas fa-times" aria-hidden="true" />
         </button>
       </div>
-      <span v-if="!filteredAtoms.length" class="bk-atom-top-empty">没有匹配的插件</span>
+      <span v-if="!filteredAtoms.length" class="bk-atom-top-empty">{{ t('pipelineEditor.noMatchingPlugins') }}</span>
     </div>
   </section>
 
@@ -102,11 +102,11 @@
               @click="emit('back')"
             >
               <i class="fas fa-arrow-left" style="margin-right: 4px" aria-hidden="true" />
-              返回配置
+              {{ t('pipelineEditor.backToConfig') }}
             </el-button>
-            <strong>{{ dragMode ? '插件卡片' : currentAtomCode ? '重选步骤插件' : '选择流水线插件' }}</strong>
+            <strong>{{ t(marketHeadingKey) }}</strong>
             <el-tag v-if="dragMode" size="small" type="primary" effect="plain">
-              拖入画布
+              {{ t('pipelineEditor.dragToCanvas') }}
             </el-tag>
           </div>
         </div>
@@ -115,7 +115,7 @@
           text
           circle
           size="small"
-          title="收起插件商店"
+          :title="t('pipelineEditor.collapsePluginCatalog')"
           @click="emit('update:visible', false)"
         >
           <i class="fas fa-times" aria-hidden="true" />
@@ -144,7 +144,7 @@
               v-model.trim="keyword"
               clearable
               size="small"
-              placeholder="搜索插件名称（如：升级、探活、JAO、脚本）"
+              :placeholder="t('pipelineEditor.searchPluginNames')"
             >
               <template #prefix><i class="fas fa-search" aria-hidden="true" /></template>
             </el-input>
@@ -165,7 +165,7 @@
                   <span class="bk-atom-item__icon bk-atom-item__icon--sm" :style="{ background: atom.color }">
                     <i :class="['fas', atom.icon]" aria-hidden="true" />
                   </span>
-                  <span class="bk-atom-card__grip" title="拖入左侧画布任意节点">
+                  <span class="bk-atom-card__grip" :title="t('pipelineEditor.dragToLeftCanvas')">
                     <i class="fas fa-grip-vertical" aria-hidden="true" />
                   </span>
                 </div>
@@ -188,18 +188,18 @@
                     <div class="bk-atom-item__name-row">
                       <strong>{{ atom.name }}</strong>
                       <el-tag v-if="atom.isBundle" size="small" type="success" effect="plain">
-                        组合组件
+                        {{ t('pipelineEditor.compositeComponent') }}
                       </el-tag>
                       <el-tag v-else-if="atom.isCustom" size="small" type="warning" effect="plain">
-                        我的插件
+                        {{ t('pipelineEditor.myPlugins') }}
                       </el-tag>
                     </div>
                     <span>
                       {{
                         atom.isBundle
-                          ? `包含：${atom.bundlePreview}`
+                          ? t('pipelineEditor.bundleContains', { steps: atom.bundlePreview })
                           : atom.isCustom
-                            ? `自定义复用 · ${atom.defaultTarget || atom.baseAtomCode}`
+                            ? t('pipelineEditor.customReuse', { target: atom.defaultTarget || atom.baseAtomCode })
                             : `v${atom.version} · ${categoryLabel(atom.category)}`
                       }}
                     </span>
@@ -209,7 +209,7 @@
                     text
                     circle
                     size="small"
-                    title="删除自定义插件"
+                    :title="t('pipelineEditor.deleteCustomPlugin')"
                     @click.stop="emit('delete-custom-plugin', atom.id)"
                   >
                     <i class="far fa-trash-alt" aria-hidden="true" />
@@ -220,12 +220,12 @@
                     :plain="atom.atomCode !== currentAtomCode"
                     @click="selectAtom(atom)"
                   >
-                    {{ atom.atomCode === currentAtomCode ? '当前使用' : '选用' }}
+                    {{ t(atom.atomCode === currentAtomCode ? 'pipelineEditor.inUse' : 'pipelineEditor.usePlugin') }}
                   </el-button>
                 </div>
               </article>
             </template>
-            <el-empty v-if="!filteredAtoms.length" description="没有匹配的插件" :image-size="60" />
+            <el-empty v-if="!filteredAtoms.length" :description="t('pipelineEditor.noMatchingPlugins')" :image-size="60" />
           </div>
         </div>
       </div>
@@ -236,6 +236,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElDrawer } from 'element-plus'
+import { t } from '@/core/i18n'
 import { ATOM_CATEGORIES, MARKET_ATOM_CATALOG } from './pipelineConstants.js'
 
 const props = defineProps({
@@ -298,6 +299,10 @@ const shellBindProps = computed(() =>
 
 const activeCategory = ref('all')
 const keyword = ref('')
+const marketHeadingKey = computed(() => {
+  if (props.dragMode) return 'pipelineEditor.pluginCards'
+  return props.currentAtomCode ? 'pipelineEditor.chooseReplacement' : 'pipelineEditor.choosePlugin'
+})
 
 const allCatalogAtoms = computed(() => [
   ...(props.customPlugins || []).map(item => ({
@@ -312,7 +317,7 @@ const visibleCategories = computed(() => {
   if (!(props.customPlugins || []).length) return ATOM_CATEGORIES
   return [
     ATOM_CATEGORIES[0],
-    { key: 'custom', label: '我的插件', icon: 'fa-bookmark' },
+    { key: 'custom', label: t('pipelineEditor.myPlugins'), icon: 'fa-bookmark' },
     ...ATOM_CATEGORIES.slice(1)
   ]
 })
@@ -332,7 +337,7 @@ function categoryCount(key) {
 }
 
 function categoryLabel(key) {
-  if (key === 'custom') return '我的插件'
+  if (key === 'custom') return t('pipelineEditor.myPlugins')
   return ATOM_CATEGORIES.find(c => c.key === key)?.label || key
 }
 

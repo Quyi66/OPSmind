@@ -14,13 +14,13 @@
         @click.stop
       >
         <i class="fas fa-stream" aria-hidden="true" />
-        被 {{ uniquePipelines.length }} 条流水线使用
+        {{ t('pipeline.references.usage', { count: uniquePipelines.length }) }}
       </el-button>
     </template>
 
     <div class="pipeline-ref-popover">
       <div class="pipeline-ref-popover__head">
-        <strong>引用此资源的流水线 ({{ uniquePipelines.length }})</strong>
+        <strong>{{ t('pipeline.references.title', { count: uniquePipelines.length }) }}</strong>
       </div>
       <ul class="pipeline-ref-popover__list">
         <li
@@ -44,7 +44,7 @@
               type="info"
               effect="plain"
             >
-              已停用
+              {{ t('pipeline.references.disabled') }}
             </el-tag>
           </div>
           <div class="pipeline-ref-popover__paths">
@@ -64,6 +64,7 @@
 </template>
 
 <script setup>
+import { t } from '@/core/i18n'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 

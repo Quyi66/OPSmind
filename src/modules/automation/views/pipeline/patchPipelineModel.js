@@ -1,3 +1,4 @@
+import { t } from '@/core/i18n'
 import { clone, latestVersion, makeConfig, makeId, makeJob, makeStage, makeTask, normalizeConfig, normalizePipeline } from './pipelineModel.js'
 import { cloneComponentWithFreshKeys } from './pipelineApiAdapter.js'
 
@@ -95,7 +96,7 @@ export function expandAtomSelection(atom) {
     }
     if (Array.isArray(atom.comboTasks) && atom.comboTasks.length) {
       return atom.comboTasks.map(item =>
-        makeTask(item.atomCode || 'cmd-exec', item.name || '步骤', item.target, {
+        makeTask(item.atomCode || 'cmd-exec', item.name || t('pipeline.defaults.step'), item.target, {
           type: item.type,
           fixed: Boolean(item.fixed),
           params: clone(item.params || {}),
@@ -108,7 +109,7 @@ export function expandAtomSelection(atom) {
       )
     }
     return [
-      makeTask(atom.baseAtomCode || 'cmd-exec', atom.name || '自定义插件', atom.defaultTarget, {
+      makeTask(atom.baseAtomCode || 'cmd-exec', atom.name || t('pipeline.defaults.customPlugin'), atom.defaultTarget, {
         type: atom.legacyType,
         params: clone(atom.defaultParams || {}),
         flowControl: clone(atom.flowControl || {}),
@@ -202,15 +203,14 @@ export function repositionTaskInPatchJob(job, task, position = 'after') {
   syncJobTaskPositions(job)
 }
 
-const DEFAULT_STAGE_NAME_RE = /^阶段\s*\d+$/
+const DEFAULT_STAGE_NAME_RE = /^(阶段|Stage)\s*\d+$/
 
 export function syncDefaultStageNames(config) {
   if (!config || !Array.isArray(config.stages)) return
   config.stages.forEach((stage, idx) => {
     if (!stage || stage.isFinally) return
-    if (DEFAULT_STAGE_NAME_RE.test(String(stage.name || '').trim())) {
-      stage.name = `阶段 ${idx + 1}`
-    }
+    const defaultName = String(stage.name || '').trim().match(DEFAULT_STAGE_NAME_RE)
+    if (defaultName) stage.name = `${defaultName[1]} ${idx + 1}`
   })
 }
 
@@ -310,7 +310,7 @@ export function insertAtomAtCanvasDrop(config, atom, target = {}) {
       Boolean(config.patchMode) &&
       !config.stages.some(s => s.role === 'business' || s.id === 'patch-business')
     const job = makeJob(
-      needsBusinessRole ? '业务系统 1' : '执行作业',
+      needsBusinessRole ? t('pipeline.defaults.businessJob', { number: 1 }) : t('pipeline.defaults.job'),
       tasks,
       needsBusinessRole ? '由补丁向导指定目标主机' : '未指定主机',
       needsBusinessRole ? {} : { hosts: [] }
@@ -318,7 +318,7 @@ export function insertAtomAtCanvasDrop(config, atom, target = {}) {
     const stageName =
       atom.isCustom && Array.isArray(atom.comboTasks) && atom.comboTasks.length
         ? atom.name
-        : `阶段 ${config.stages.length + 1}`
+        : t('pipeline.defaults.stageNumber', { number: config.stages.length + 1 })
     const stage = makeStage(stageName, [job], false, {
       ...(needsBusinessRole ? { role: 'business' } : {})
     })
@@ -352,7 +352,7 @@ export function insertAtomAtCanvasDrop(config, atom, target = {}) {
       config.patchMode && (stage.role === 'business' || stage.id === 'patch-business')
     )
     const job = makeJob(
-      isBusiness ? `业务系统 ${stage.jobs.length + 1}` : `并行作业 ${stage.jobs.length + 1}`,
+      isBusiness ? t('pipeline.defaults.businessJob', { number: stage.jobs.length + 1 }) : t('pipeline.defaults.parallelJob', { number: stage.jobs.length + 1 }),
       tasks,
       isBusiness ? '由补丁向导指定目标主机' : '未指定主机',
       isBusiness ? {} : { hosts: [] }
@@ -393,7 +393,7 @@ function insertStructuredComponent(config, atom, target) {
   if (insertStage) {
     const stage = atom.scope === 'stage'
       ? item
-      : makeStage(`阶段 ${config.stages.length + 1}`, [item])
+      : makeStage(t('pipeline.defaults.stageNumber', { number: config.stages.length + 1 }), [item])
     const finalIndex = config.stages.findIndex(stage => stage.isFinally)
     const maxIndex = finalIndex < 0 ? config.stages.length : finalIndex
     const requestedIndex = Number.isInteger(target.insertStageIndex)

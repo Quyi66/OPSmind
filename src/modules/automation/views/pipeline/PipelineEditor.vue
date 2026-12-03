@@ -10,20 +10,20 @@
           </strong>
           <span v-if="dirty" class="bk-dirty-pill">
             <i class="fas fa-circle" aria-hidden="true" />
-            未保存更改
+            {{ t('pipelineEditor.unsavedChanges') }}
           </span>
           <span class="bk-version-text">
-            当前编排版本：v{{ loadedVersion }} · 保存于 {{ formatTime(activeVersionMeta?.savedAt) }}
+            {{ t('pipelineEditor.currentVersion', { version: loadedVersion, time: formatTime(activeVersionMeta?.savedAt) }) }}
           </span>
           <span v-if="versionPending" class="bk-version-text" role="status">
-            正在加载 v{{ selectedVersion }}
+            {{ t('pipelineEditor.loadingVersion', { version: selectedVersion }) }}
           </span>
           <el-select
             v-if="pipeline.versions.length > 1"
             v-model="selectedVersion"
             size="small"
             style="width: 175px"
-            aria-label="切换历史编排版本"
+            :aria-label="t('pipelineEditor.switchVersion')"
             @change="loadVersion"
           >
             <el-option
@@ -41,14 +41,14 @@
             :disabled="versionPending"
             @click="confirmRollbackVersion"
           >
-            回滚到此版本
+            {{ t('pipelineEditor.rollBackToVersion') }}
           </el-button>
         </div>
 
         <div class="bk-editor-topbar__right">
           <el-button
             size="small"
-            :title="orchestrationMode === 'drag' ? '当前：拖拽编排（点击切换为点击添加）' : '当前：点击添加（点击切换为拖拽编排）'"
+            :title="t(orchestrationMode === 'drag' ? 'pipelineEditor.dragModeTitle' : 'pipelineEditor.clickModeTitle')"
             @click="setOrchestrationMode(orchestrationMode === 'drag' ? 'click' : 'drag')"
           >
             <i
@@ -57,25 +57,25 @@
               style="margin-right: 4px"
               aria-hidden="true"
             />
-            {{ orchestrationMode === 'drag' ? '拖拽' : '点击' }}
+            {{ t(orchestrationMode === 'drag' ? 'pipelineEditor.dragMode' : 'pipelineEditor.clickMode') }}
           </el-button>
           <el-button
             size="small"
             @click="varsDialogVisible = true"
           >
             <i class="fas fa-sliders-h" style="margin-right: 5px" aria-hidden="true" />
-            流水线变量 ({{ (draft.variables || []).length }})
+            {{ t('pipelineEditor.variablesWithCount', { count: (draft.variables || []).length }) }}
           </el-button>
           <el-button
             size="small"
             @click="cronDrawerVisible = true"
           >
             <i class="fas fa-clock" style="margin-right: 5px" aria-hidden="true" />
-            定时触发
+            {{ t('pipelineEditor.schedule') }}
           </el-button>
           <el-button
             size="small"
-            :title="isFullscreen ? '退出全屏 (Esc)' : '全屏编排'"
+            :title="t(isFullscreen ? 'pipelineEditor.exitFullscreenTitle' : 'pipelineEditor.enterFullscreenTitle')"
             @click="toggleFullscreen"
           >
             <i
@@ -84,23 +84,23 @@
               style="margin-right: 5px"
               aria-hidden="true"
             />
-            {{ isFullscreen ? '退出全屏' : '全屏' }}
+            {{ t(isFullscreen ? 'pipelineEditor.exitFullscreen' : 'pipelineEditor.fullscreen') }}
           </el-button>
           <el-button size="small" :disabled="versionPending || !dirty" @click="saveDraft(false)">
-            保存
+            {{ t('pipelineEditor.save') }}
           </el-button>
           <el-button type="primary" size="small" :disabled="!canSaveAndExecute" @click="saveAndExecute">
             <i class="fas fa-play" style="margin-right: 5px" aria-hidden="true" />
-            保存并执行
+            {{ t('pipelineEditor.saveAndRun') }}
           </el-button>
           <el-dropdown trigger="click" @command="handleMoreCommand">
-            <el-button size="small" circle title="更多操作">
+            <el-button size="small" circle :title="t('pipelineEditor.moreActions')">
               <i class="fas fa-ellipsis-v" aria-hidden="true" />
             </el-button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="export">导出流水线 JSON</el-dropdown-item>
-                <el-dropdown-item command="duplicate">复制为新流水线</el-dropdown-item>
+                <el-dropdown-item command="export">{{ t('pipelineEditor.exportJson') }}</el-dropdown-item>
+                <el-dropdown-item command="duplicate">{{ t('pipelineEditor.duplicatePipeline') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -124,7 +124,7 @@
           @click="dragSideCollapsed = false"
         >
           <i class="fas fa-th-large" aria-hidden="true" />
-          <span>展开插件卡片栏（按住卡片可拖入下方任意节点）</span>
+          <span>{{ t('pipelineEditor.expandPlugins') }}</span>
           <i class="fas fa-chevron-down" aria-hidden="true" />
         </button>
 
@@ -210,98 +210,107 @@
     <!-- 流水线全局变量配置弹窗（对齐后端 variables[].type：string/text/select/boolean/hosts/file） -->
     <el-dialog
       v-model="varsDialogVisible"
-      title="流水线全局变量（全链路共享）"
+      :title="t('pipelineEditor.globalVariables')"
       width="820px"
       append-to-body
     >
       <div class="bk-vars-dialog">
         <div class="bk-vars-dialog__top">
           <span>
-            节点参数和临时命令正文使用 <code v-pre>${key}</code>，Ansible 剧本使用 <code v-pre>{{ key }}</code>。
-            仓库普通脚本（adhoc）正文使用 <code v-pre>${key}</code> 时，需要 Executor 支持正文变量替换。
-            <code>file</code> 类型变量使用 <code v-pre>${key}</code> 获取下载地址，使用 <code v-pre>${key.name}</code> 获取文件名。
-            请勿在脚本中输出保密变量。
+            <I18nT keypath="pipelineEditor.variableUsage" :i18n="i18n.global">
+              <template #variable><code v-pre>${key}</code></template>
+              <template #ansible><code v-pre>{{ key }}</code></template>
+            </I18nT>
+            <I18nT keypath="pipelineEditor.scriptVariableUsage" :i18n="i18n.global">
+              <template #variable><code v-pre>${key}</code></template>
+            </I18nT>
+            <I18nT keypath="pipelineEditor.fileVariableUsage" :i18n="i18n.global">
+              <template #type><code>file</code></template>
+              <template #variable><code v-pre>${key}</code></template>
+              <template #name><code v-pre>${key.name}</code></template>
+            </I18nT>
+            {{ t('pipelineEditor.keepVariablesSecret') }}
           </span>
           <el-button size="small" type="primary" plain @click="addVariable">
             <i class="fas fa-plus" style="margin-right: 4px" aria-hidden="true" />
-            新增变量
+            {{ t('pipelineEditor.addVariable') }}
           </el-button>
         </div>
-        <el-table :data="draft.variables || []" size="small" empty-text="暂无流水线变量，点击上方新增">
-          <el-table-column label="变量名" width="130">
+        <el-table :data="draft.variables || []" size="small" :empty-text="t('pipelineEditor.noVariables')">
+          <el-table-column :label="t('pipelineEditor.variableKey')" width="130">
             <template #default="{ row }">
-              <el-input v-model.trim="row.key" size="small" placeholder="如：env" />
+              <el-input v-model.trim="row.key" size="small" :placeholder="t('pipelineEditor.variableKeyExample')" />
             </template>
           </el-table-column>
-          <el-table-column label="显示名称" width="110">
+          <el-table-column :label="t('pipelineEditor.displayName')" width="110">
             <template #default="{ row }">
-              <el-input v-model.trim="row.label" size="small" placeholder="中文名" />
+              <el-input v-model.trim="row.label" size="small" :placeholder="t('pipelineEditor.displayNamePlaceholder')" />
             </template>
           </el-table-column>
-          <el-table-column label="类型" width="115">
+          <el-table-column :label="t('pipelineEditor.type')" width="115">
             <template #default="{ row }">
               <el-select v-model="row.type" size="small" style="width: 100%">
-                <el-option label="单行文本" value="string" />
-                <el-option label="多行文本" value="text" />
-                <el-option label="下拉选项" value="select" />
-                <el-option label="布尔开关" value="boolean" />
-                <el-option label="主机列表" value="hosts" />
-                <el-option label="文件上传" value="file" />
+                <el-option :label="t('pipelineEditor.singleLineText')" value="string" />
+                <el-option :label="t('pipelineEditor.multiLineText')" value="text" />
+                <el-option :label="t('pipelineEditor.dropdown')" value="select" />
+                <el-option :label="t('pipelineEditor.boolean')" value="boolean" />
+                <el-option :label="t('pipelineEditor.hostList')" value="hosts" />
+                <el-option :label="t('pipelineEditor.fileUpload')" value="file" />
               </el-select>
             </template>
           </el-table-column>
-          <el-table-column label="默认值 / 下拉选项" min-width="170">
+          <el-table-column :label="t('pipelineEditor.defaultOrOptions')" min-width="170">
             <template #default="{ row }">
               <template v-if="String(row.type || '').toLowerCase() === 'file'">
-                <span class="bk-var-file-tip">执行启动时上传文件</span>
+                <span class="bk-var-file-tip">{{ t('pipelineEditor.uploadAtLaunch') }}</span>
               </template>
               <template v-else-if="String(row.type || '').toLowerCase() === 'select' || row.type === 'ENUM'">
                 <el-input
                   :model-value="Array.isArray(row.options) ? row.options.join(',') : ''"
                   size="small"
-                  placeholder="选项用逗号分隔，如 test,prod"
+                  :placeholder="t('pipelineEditor.commaSeparatedOptions')"
                   @change="val => setVariableOptions(row, val)"
                 />
-                <el-select v-model="row.defaultValue" clearable placeholder="选择默认值" @clear="row.defaultValue = ''">
+                <el-select v-model="row.defaultValue" clearable :placeholder="t('pipelineEditor.selectDefault')" @clear="row.defaultValue = ''">
                   <el-option v-for="option in row.options || []" :key="option" :label="option" :value="option" />
                 </el-select>
               </template>
-              <el-switch v-else-if="row.type === 'boolean'" v-model="row.defaultValue" aria-label="默认值" />
+              <el-switch v-else-if="row.type === 'boolean'" v-model="row.defaultValue" :aria-label="t('pipelineEditor.defaultValue')" />
               <el-input
                 v-else
                 v-model="row.defaultValue"
                 size="small"
                 :type="row.secret ? 'password' : (row.type === 'text' ? 'textarea' : 'text')"
-                placeholder="默认值"
+                :placeholder="t('pipelineEditor.defaultValue')"
               />
             </template>
           </el-table-column>
-          <el-table-column label="必填" width="56" align="center">
+          <el-table-column :label="t('pipelineEditor.required')" width="56" align="center">
             <template #default="{ row }">
               <el-checkbox v-model="row.required" />
             </template>
           </el-table-column>
-          <el-table-column label="启动可改" width="76" align="center">
+          <el-table-column :label="t('pipelineEditor.editableAtLaunch')" width="76" align="center">
             <template #default="{ row }">
               <el-checkbox v-model="row.isParam" />
             </template>
           </el-table-column>
-          <el-table-column label="保密" width="56" align="center">
+          <el-table-column :label="t('pipelineEditor.secret')" width="56" align="center">
             <template #default="{ row }">
               <el-checkbox v-model="row.secret" />
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="60" align="center">
+          <el-table-column :label="t('pipelineEditor.actions')" width="60" align="center">
             <template #default="{ $index }">
               <el-button type="danger" link size="small" @click="draft.variables.splice($index, 1)">
-                删除
+                {{ t('pipelineEditor.delete') }}
               </el-button>
             </template>
           </el-table-column>
         </el-table>
       </div>
       <template #footer>
-        <el-button type="primary" size="small" @click="varsDialogVisible = false">完成</el-button>
+        <el-button type="primary" size="small" @click="varsDialogVisible = false">{{ t('pipelineEditor.done') }}</el-button>
       </template>
     </el-dialog>
 
@@ -316,6 +325,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { I18nT } from 'vue-i18n'
+import { i18n, t } from '@/core/i18n'
 import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
 import PipelineAtomMarketDrawer from './PipelineAtomMarketDrawer.vue'
@@ -532,13 +543,15 @@ function handleAddStage(runAfterFailure = false) {
     !draft.value.stages.some(s => s.role === 'business' || s.id === 'patch-business')
   const defaultTask = makeTask(
     'wait-window',
-    isFinally ? '收尾等待步骤' : '等待步骤',
+    isFinally ? t('pipelineEditor.defaultCleanupWaitStep') : t('pipelineEditor.defaultWaitStep'),
     '',
     { flowControl: { waitBeforeSec: 5 } }
   )
   const stage = makeStage(
-    isFinally ? 'Final 收尾阶段' : `阶段 ${draft.value.stages.length + 1}`,
-    [makeJob(isFinally ? '收尾作业' : '执行作业', [defaultTask], '未指定主机', { hosts: [] })],
+    isFinally
+      ? t('pipelineEditor.defaultCleanupStage')
+      : t('pipeline.defaults.stageNumber', { number: draft.value.stages.length + 1 }),
+    [makeJob(isFinally ? t('pipelineEditor.defaultCleanupJob') : t('pipelineEditor.defaultRunJob'), [defaultTask], t('pipelineEditor.noHostsSpecified'), { hosts: [] })],
     false,
     { isFinally, ...(needsBusinessRole ? { role: 'business' } : {}) }
   )
@@ -555,8 +568,10 @@ function handleAddStage(runAfterFailure = false) {
 }
 
 function handleInsertStage(index) {
-  const defaultTask = makeTask('wait-window', '等待步骤', '', { flowControl: { waitBeforeSec: 5 } })
-  const stage = makeStage(`阶段 ${index + 1}`, [makeJob('执行作业', [defaultTask], '未指定主机', { hosts: [] })])
+  const defaultTask = makeTask('wait-window', t('pipelineEditor.defaultWaitStep'), '', { flowControl: { waitBeforeSec: 5 } })
+  const stage = makeStage(t('pipeline.defaults.stageNumber', { number: index + 1 }), [
+    makeJob(t('pipelineEditor.defaultRunJob'), [defaultTask], t('pipelineEditor.noHostsSpecified'), { hosts: [] })
+  ])
   draft.value.stages.splice(index, 0, stage)
   syncDefaultStageNames(draft.value)
   openConfig('stage', { stageId: stage.id })
@@ -567,7 +582,7 @@ function handleCopyStage(stageId) {
   if (idx < 0) return
   const src = draft.value.stages[idx]
   if (src.isFinally) {
-    ElMessage.warning('一条流水线最多只能有一个 Final 阶段')
+    ElMessage.warning(t('pipelineEditor.oneFinalStageOnly'))
     return
   }
   const copy = cloneComponentWithFreshKeys(src, 'stage')
@@ -602,15 +617,17 @@ function handleAddJob(stageId) {
   const tasks = isPatchBusiness
     ? isRollback
       ? [
-          makeTask('patch-rollback', '补丁回滚', 'yum history undo', { fixed: true }),
+          makeTask('patch-rollback', t('pipelineEditor.patchRollback'), 'yum history undo', { fixed: true }),
           makeTask('system-reboot', 'reboot', 'reboot', { fixed: true })
         ]
-      : [makeTask('patch-upgrade-bundle', '升级软件包', 'yum update + reboot', { fixed: true })]
-    : [makeTask('wait-window', '等待步骤', '', { flowControl: { waitBeforeSec: 5 } })]
+      : [makeTask('patch-upgrade-bundle', t('pipelineEditor.upgradePackages'), 'yum update + reboot', { fixed: true })]
+    : [makeTask('wait-window', t('pipelineEditor.defaultWaitStep'), '', { flowControl: { waitBeforeSec: 5 } })]
   const job = makeJob(
-    isPatchBusiness ? `业务系统 ${stage.jobs.length + 1}` : `并行作业 ${stage.jobs.length + 1}`,
+    t(isPatchBusiness ? 'pipelineEditor.defaultBusinessJob' : 'pipelineEditor.defaultParallelJob', {
+      number: stage.jobs.length + 1
+    }),
     tasks,
-    isPatchBusiness ? '由补丁向导指定目标主机' : '未指定主机',
+    isPatchBusiness ? t('pipelineEditor.hostsFromPatchWizard') : t('pipelineEditor.noHostsSpecified'),
     isPatchBusiness ? {} : { hosts: [] }
   )
   stage.jobs.push(job)
@@ -633,7 +650,7 @@ function handleCopyJob(jobId) {
 function openAtomMarketForAdd(target) {
   if (orchestrationMode.value === 'drag') {
     dragSideCollapsed.value = false
-    ElMessage.info('请从上方「插件卡片」直接拖拽到目标位置')
+    ElMessage.info(t('pipelineEditor.dragPluginHint'))
     return
   }
   addingTarget.value = target
@@ -671,7 +688,7 @@ async function resolveRemoteAtomIfNeeded(atom) {
     Object.assign(atom, hydrated)
     return hydrated
   } catch (err) {
-    ElMessage.error(extractPipelineErrorMessage(err, `加载组件「${atom.name}」详情失败`))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipelineEditor.loadComponentFailed', { name: atom.name })))
     return null
   }
 }
@@ -709,7 +726,7 @@ async function applySelectedAtom(rawAtom) {
       reselectingTask.value = null
       atomMarketVisible.value = false
       drawerVisible.value = true
-      ElMessage.success(`已替换为「${atom.name}」组合（${atom.bundlePreview}）`)
+      ElMessage.success(t('pipelineEditor.replacedComponent', { name: atom.name, preview: atom.bundlePreview }))
       return
     }
     const task = reselectingTask.value
@@ -734,7 +751,7 @@ async function applySelectedAtom(rawAtom) {
     addingTarget.value = null
     atomMarketVisible.value = false
     if (atom.isBundle) {
-      ElMessage.success(`已添加「${atom.name}」组合（${atom.bundlePreview}）`)
+      ElMessage.success(t('pipelineEditor.addedComponent', { name: atom.name, preview: atom.bundlePreview }))
     }
     openConfig('task', { stageId: stage.id, jobId: job.id, taskId: tasks[0].id })
   }
@@ -775,7 +792,7 @@ async function handleDropAtom(payload) {
     selection.stageId = inserted.stageId || ''
     selection.jobId = inserted.jobId || ''
     selection.taskId = inserted.taskId || ''
-    ElMessage.success(`已拖入「${atom.name}」`)
+    ElMessage.success(t('pipelineEditor.droppedPlugin', { name: atom.name }))
   }
 }
 
@@ -798,7 +815,7 @@ function removeSelectedEntity() {
 function addVariable() {
   draft.value.variables.push({
     key: `var_${draft.value.variables.length + 1}`,
-    label: `变量 ${draft.value.variables.length + 1}`,
+    label: t('pipelineEditor.defaultVariableLabel', { number: draft.value.variables.length + 1 }),
     type: 'string',
     options: [],
     defaultValue: '',
@@ -836,12 +853,12 @@ async function loadVersion(number) {
       config = fromApiModel(body?.model || body || {})
     }
     if (requestId !== versionRequestId) return
-    if (!config) throw new Error(`未找到编排版本 v${number}`)
+    if (!config) throw new Error(t('pipelineEditor.versionNotFound', { version: number }))
     applyLoadedVersion(number, config)
   } catch (err) {
     if (requestId !== versionRequestId) return
     selectedVersion.value = loadedVersion.value
-    ElMessage.error(extractPipelineErrorMessage(err, `加载版本 v${number} 失败`))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipelineEditor.loadVersionFailed', { version: number })))
   }
 }
 
@@ -851,9 +868,9 @@ async function confirmRollbackVersion() {
   const pipelineId = props.pipeline.id
   try {
     await ElMessageBox.confirm(
-      `确认将流水线回滚到 v${version}？后端将基于该版本另存为新的最新版本。`,
-      '回滚编排版本',
-      { type: 'warning', confirmButtonText: '确认回滚', cancelButtonText: '取消' }
+      t('pipelineEditor.confirmRollbackMessage', { version }),
+      t('pipelineEditor.rollbackVersionTitle'),
+      { type: 'warning', confirmButtonText: t('pipelineEditor.confirmRollback'), cancelButtonText: t('pipelineEditor.cancel') }
     )
     if (!versionPending.value && loadedVersion.value === version && props.pipeline.id === pipelineId) {
       emit('rollback-version', version)
@@ -868,7 +885,7 @@ function saveDraft(silent = false) {
   validationMessage.value = validateConfig(draft.value)
   if (validationMessage.value) return false
   if (dirty.value) emit('save', clone(draft.value))
-  else if (!silent) ElMessage.info('当前编排无未保存修改')
+  else if (!silent) ElMessage.info(t('pipelineEditor.noUnsavedChanges'))
   return true
 }
 
@@ -877,7 +894,7 @@ function saveAndExecute() {
   validationMessage.value = validateConfig(draft.value)
   if (validationMessage.value) return
   if (draft.value.settings?.disabled) {
-    ElMessage.warning('该流水线已在基础设置中禁用，请先取消禁用后再执行。')
+    ElMessage.warning(t('pipelineEditor.pipelineDisabled'))
     return
   }
   emit('try-trigger', {
@@ -906,7 +923,7 @@ async function handleSaveAsPlugin(payload) {
         : null
 
   if (comboTasks && !comboTasks.length) {
-    ElMessage.warning('当前节点下暂无可保存的步骤')
+    ElMessage.warning(t('pipelineEditor.noStepsToSave'))
     return
   }
 
@@ -916,17 +933,19 @@ async function handleSaveAsPlugin(payload) {
 
   try {
     const { value } = await ElMessageBox.prompt(
-      '保存后将出现在顶部「插件卡片 / 我的插件」中，可在任意流水线中直接拖入复用。',
-      '保存节点为可复用组件',
+      t('pipelineEditor.saveReusableComponentDescription'),
+      t('pipelineEditor.saveReusableComponent'),
       {
-        inputValue: sourceNode.name || '自定义组件',
-        inputPlaceholder: '请输入组件名称',
-        confirmButtonText: '保存',
-        cancelButtonText: '取消',
+        inputValue: sourceNode.name || t('pipelineEditor.defaultCustomComponentName'),
+        inputPlaceholder: t('pipelineEditor.componentNamePlaceholder'),
+        confirmButtonText: t('pipelineEditor.save'),
+        cancelButtonText: t('pipelineEditor.cancel'),
         inputValidator: val => {
           const trimmed = String(val || '').trim()
-          if (!trimmed) return '请输入组件名称'
-          if (existingNames.has(trimmed.toLowerCase())) return `已存在同名组件「${trimmed}」，请更换名称`
+          if (!trimmed) return t('pipelineEditor.componentNamePlaceholder')
+          if (existingNames.has(trimmed.toLowerCase())) {
+            return t('pipelineEditor.componentNameInUse', { name: trimmed })
+          }
           return true
         }
       }
@@ -943,7 +962,7 @@ async function handleSaveAsPlugin(payload) {
         category: 'custom',
         isCustom: true,
         isBundle: comboTasks.length > 1,
-        bundlePreview: `${comboTasks.length} 个步骤组合`,
+        bundlePreview: t('pipelineEditor.bundlePreview', { count: comboTasks.length }),
         name: pluginName,
         scope: kind,
         template: clone(sourceNode),
@@ -951,7 +970,7 @@ async function handleSaveAsPlugin(payload) {
         icon: 'fa-puzzle-piece',
         color: '#6366f1',
         legacyType: 'command',
-        defaultTarget: `${comboTasks.length} 个步骤`,
+        defaultTarget: t('pipelineEditor.stepCount', { count: comboTasks.length }),
         comboTasks: clone(comboTasks)
       })
       dragSideCollapsed.value = false

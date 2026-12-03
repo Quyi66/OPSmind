@@ -2,12 +2,12 @@
   <div class="team-module-perm">
     <div class="ops-filter-bar">
       <el-form inline size="small" @submit.prevent>
-        <el-form-item label="关键词">
+        <el-form-item :label="t('pipeline.permissions.keyword')">
           <el-input
             v-model.trim="keyword"
             clearable
             style="width: 240px"
-            :placeholder="`搜索${moduleLabel}名称`"
+            :placeholder="t('pipeline.permissions.search', { module: moduleLabel })"
           >
             <template #prefix>
               <el-icon><Search /></el-icon>
@@ -15,7 +15,7 @@
           </el-input>
         </el-form-item>
         <el-form-item>
-          <el-button @click="keyword = ''">重置</el-button>
+          <el-button @click="keyword = ''">{{ t('pipeline.permissions.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </div>
@@ -32,12 +32,12 @@
         />
         {{
           loading
-            ? '正在加载权限表...'
+            ? t('pipeline.permissions.loading')
             : loadError
-              ? '权限表加载失败'
+              ? t('pipeline.permissions.loadStatusFailed')
               : hasPendingChanges
-                ? `有 ${changedRowIds.length} 项待保存更改`
-                : '权限已同步'
+                ? t('pipeline.permissions.pending', { count: changedRowIds.length })
+                : t('pipeline.permissions.synced')
         }}
       </el-tag>
       <el-button
@@ -48,7 +48,7 @@
         @click="handleSave"
       >
         <i class="fa fa-save" style="margin-right: 4px" />
-        保存权限分配
+        {{ t('pipeline.permissions.save') }}
       </el-button>
       <el-button
         size="small"
@@ -57,11 +57,11 @@
         @click="handleUndo"
       >
         <i class="fa fa-undo" style="margin-right: 4px" />
-        撤销更改
+        {{ t('pipeline.permissions.undo') }}
       </el-button>
       <span style="flex: 1" />
       <span class="perm-legend">
-        <strong>R</strong> 读（列表/查看） · <strong>W</strong> 写（编辑/删除/启停） · <strong>X</strong> 执行（启动/取消/重试）
+        <strong>R</strong> {{ t('pipeline.permissions.readLegend') }} · <strong>W</strong> {{ t('pipeline.permissions.writeLegend') }} · <strong>X</strong> {{ t('pipeline.permissions.executeLegend') }}
       </span>
       <el-button
         class="toolbar-icon-btn"
@@ -69,7 +69,7 @@
         size="small"
         :loading="loading"
         :disabled="saving || loading"
-        title="刷新"
+        :title="t('pipeline.permissions.refresh')"
         @click="handleRefresh"
       >
         <el-icon v-show="!loading"><Refresh /></el-icon>
@@ -77,7 +77,7 @@
     </div>
 
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon>
-      <el-button link type="primary" @click="loadData">重新加载</el-button>
+      <el-button link type="primary" @click="loadData">{{ t('pipeline.permissions.reload') }}</el-button>
     </el-alert>
 
     <div class="ops-table-wrapper" v-loading="loading">
@@ -87,9 +87,9 @@
         size="small"
         max-height="calc(100vh - 350px)"
         :row-class-name="rowClassName"
-        empty-text="暂无可分配的资源"
+        :empty-text="t('pipeline.permissions.empty')"
       >
-        <el-table-column :label="`${moduleLabel}名称`" min-width="220" fixed="left" show-overflow-tooltip>
+        <el-table-column :label="t('pipeline.permissions.name', { module: moduleLabel })" min-width="220" fixed="left" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="perm-resource-name">
               <i :class="module === 'PIPELINE' ? 'fas fa-stream' : 'fas fa-file-code'" aria-hidden="true" />
@@ -140,6 +140,7 @@
 </template>
 
 <script setup>
+import { t } from '@/core/i18n'
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
@@ -158,7 +159,7 @@ const props = defineProps({
   }
 })
 
-const moduleLabel = computed(() => (props.module === 'PIPELINE' ? '流水线' : '脚本/作业'))
+const moduleLabel = computed(() => (props.module === 'PIPELINE' ? t('pipeline.permissions.pipeline') : t('pipeline.permissions.scriptOrJob')))
 
 const loading = ref(false)
 const saving = ref(false)
@@ -229,7 +230,7 @@ function buildTableState(rows = []) {
   tableRows.value = rows.map(row => {
     const viewRow = {
       id: row.id,
-      displayName: String(row.name || row.title || row.groupInfo || row.id || '未命名')
+      displayName: String(row.name || row.title || row.groupInfo || row.id || t('pipeline.permissions.untitled'))
     }
     teamColumns.value.forEach(teamName => {
       const hit = (row.teamInfo || []).find(t => t.teamName === teamName)
@@ -255,9 +256,9 @@ function hasPermission(row, teamName, perm) {
 }
 
 function permTitle(perm) {
-  if (perm === 'r') return '读权限（列表/查看）'
-  if (perm === 'w') return '写权限（编辑/删除/启停/回滚）'
-  return '执行权限（启动/取消/重试）'
+  if (perm === 'r') return t('pipeline.permissions.read')
+  if (perm === 'w') return t('pipeline.permissions.write')
+  return t('pipeline.permissions.execute')
 }
 
 function togglePermission(row, teamName, perm) {
@@ -307,7 +308,7 @@ async function loadData() {
     changedRowIds.value = []
     buildTableState(rawRows.value)
   } catch (err) {
-    loadError.value = extractPipelineErrorMessage(err, `加载${moduleLabel.value}权限表失败`)
+    loadError.value = extractPipelineErrorMessage(err, t('pipeline.permissions.loadFailed', { module: moduleLabel.value }))
   } finally {
     loading.value = false
   }
@@ -321,9 +322,9 @@ async function handleSave() {
     await savePipelinePermissionTable(props.module, payload)
     originalRows.value = cloneDeep(payload)
     changedRowIds.value = []
-    ElMessage.success(`${moduleLabel.value}权限分配已保存`)
+    ElMessage.success(t('pipeline.permissions.saved', { module: moduleLabel.value }))
   } catch (err) {
-    ElMessage.error(extractPipelineErrorMessage(err, '保存权限分配失败'))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipeline.permissions.saveFailed')))
   } finally {
     saving.value = false
   }
@@ -343,7 +344,7 @@ async function handleRefresh() {
     return
   }
   try {
-    await ElMessageBox.confirm('当前存在未保存的权限修改，刷新后将丢失，是否继续？', '确认刷新', {
+    await ElMessageBox.confirm(t('pipeline.permissions.discardConfirm'), t('pipeline.permissions.refreshTitle'), {
       type: 'warning'
     })
     void loadData()

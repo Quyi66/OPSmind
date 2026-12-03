@@ -48,7 +48,8 @@
       "model": "Asset types"
     },
     "auto-workbench": {
-      "overview": "Workbench"
+      "overview": "Workbench",
+      "pipelines": "Pipelines"
     },
     "jao": {
       "jobs": "Operations tools",

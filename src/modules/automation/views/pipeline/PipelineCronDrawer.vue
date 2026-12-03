@@ -1,7 +1,7 @@
 <template>
   <el-drawer
     :model-value="visible"
-    :title="`定时触发管理 · ${pipeline?.name || ''}`"
+    :title="t('pipeline.schedule.title', { name: pipeline?.name || '' })"
     size="680px"
     append-to-body
     @update:model-value="emit('update:visible', $event)"
@@ -9,14 +9,14 @@
     <div class="bk-cron-drawer">
       <div class="bk-cron-toolbar">
         <span class="bk-cron-hint">
-          定时触发遇到并发冲突时自动跳过本次执行。
+          {{ t('pipeline.schedule.conflict') }}
         </span>
         <div class="bk-cron-toolbar__ops">
           <el-button size="small" type="primary" @click="openForm()">
             <i class="fas fa-plus" style="margin-right: 4px" aria-hidden="true" />
-            新建定时
+            {{ t('pipeline.schedule.new') }}
           </el-button>
-          <el-button size="small" :loading="loading" @click="loadSchedules">刷新</el-button>
+          <el-button size="small" :loading="loading" @click="loadSchedules">{{ t('pipeline.schedule.refresh') }}</el-button>
         </div>
       </div>
 
@@ -24,18 +24,18 @@
         v-loading="loading"
         :data="schedules"
         size="small"
-        empty-text="当前流水线暂未配置定时触发"
+        :empty-text="t('pipeline.schedule.empty')"
       >
-        <el-table-column prop="jobDesc" label="任务说明" min-width="150" show-overflow-tooltip />
-        <el-table-column prop="scheduleConf" label="Cron 表达式" width="140" />
-        <el-table-column label="状态" width="84">
+        <el-table-column prop="jobDesc" :label="t('pipeline.schedule.description')" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="scheduleConf" :label="t('pipeline.schedule.cron')" width="140" />
+        <el-table-column :label="t('pipeline.schedule.status')" width="84">
           <template #default="{ row }">
             <el-tag :type="Number(row.triggerStatus) === 1 ? 'success' : 'info'" size="small" effect="plain">
-              {{ Number(row.triggerStatus) === 1 ? '运行中' : '已停止' }}
+              {{ Number(row.triggerStatus) === 1 ? t('pipeline.schedule.running') : t('pipeline.schedule.stopped') }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column :label="t('pipeline.schedule.actions')" width="180" fixed="right">
           <template #default="{ row }">
             <el-button
               text
@@ -43,10 +43,10 @@
               :type="Number(row.triggerStatus) === 1 ? 'warning' : 'success'"
               @click="toggleStatus(row)"
             >
-              {{ Number(row.triggerStatus) === 1 ? '停止' : '启动' }}
+              {{ Number(row.triggerStatus) === 1 ? t('pipeline.schedule.stop') : t('pipeline.schedule.start') }}
             </el-button>
-            <el-button text size="small" type="primary" @click="openForm(row)">编辑</el-button>
-            <el-button text size="small" type="danger" @click="removeSchedule(row)">删除</el-button>
+            <el-button text size="small" type="primary" @click="openForm(row)">{{ t('pipeline.schedule.edit') }}</el-button>
+            <el-button text size="small" type="danger" @click="removeSchedule(row)">{{ t('pipeline.schedule.delete') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -54,18 +54,18 @@
 
     <el-dialog
       v-model="formVisible"
-      :title="form.id ? '编辑定时触发' : '新建定时触发'"
+      :title="form.id ? t('pipeline.schedule.editTrigger') : t('pipeline.schedule.addTrigger')"
       width="580px"
       append-to-body
     >
       <el-form label-width="120px" size="small" require-asterisk-position="right">
-        <el-form-item label="任务说明" required>
-          <el-input v-model.trim="form.jobDesc" placeholder="如：每日凌晨自动执行" />
+        <el-form-item :label="t('pipeline.schedule.description')" required>
+          <el-input v-model.trim="form.jobDesc" :placeholder="t('pipeline.schedule.descriptionExample')" />
         </el-form-item>
-        <el-form-item label="Cron 表达式" required>
-          <el-input v-model.trim="form.scheduleConf" placeholder="如：0 0 2 * * ?" maxlength="100">
+        <el-form-item :label="t('pipeline.schedule.cron')" required>
+          <el-input v-model.trim="form.scheduleConf" :placeholder="t('pipeline.schedule.cronExample')" maxlength="100">
             <template #append>
-              <el-button :icon="Calendar" @click="cronGeneratorVisible = true">生成器</el-button>
+              <el-button :icon="Calendar" @click="cronGeneratorVisible = true">{{ t('pipeline.schedule.generator') }}</el-button>
             </template>
           </el-input>
           <div class="bk-cron-form-help">
@@ -76,25 +76,25 @@
               :disabled="!form.scheduleConf?.trim()"
               @click="nextTimeVisible = true"
             >
-              预览下次执行时间
+              {{ t('pipeline.schedule.preview') }}
             </el-button>
           </div>
         </el-form-item>
 
         <template v-if="parameters.length">
-          <el-divider content-position="left">流水线变量参数</el-divider>
+          <el-divider content-position="left">{{ t('pipeline.schedule.variables') }}</el-divider>
           <CronJobParamsSection :params="parameters" pipeline />
         </template>
       </el-form>
       <template #footer>
-        <el-button @click="formVisible = false">取消</el-button>
+        <el-button @click="formVisible = false">{{ t('pipeline.schedule.cancel') }}</el-button>
         <el-button
           type="primary"
           :loading="saving || isAnyFileUploading"
           :disabled="isAnyFileUploading"
           @click="submitForm"
         >
-          {{ isAnyFileUploading ? '文件上传中...' : '保存' }}
+          {{ isAnyFileUploading ? t('pipeline.schedule.uploading') : t('pipeline.schedule.save') }}
         </el-button>
       </template>
 
@@ -107,13 +107,14 @@
         v-if="nextTimeVisible"
         v-model="nextTimeVisible"
         :schedule-conf="form.scheduleConf"
-        empty-description="暂无预计触发时间"
+        :empty-description="t('pipeline.schedule.noUpcoming')"
       />
     </el-dialog>
   </el-drawer>
 </template>
 
 <script setup>
+import { t } from '@/core/i18n'
 import { computed, reactive, ref, watch } from 'vue'
 import { Calendar } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -188,7 +189,7 @@ async function loadSchedules() {
         String(row?.jobId || '') === String(props.pipeline.id)
     )
   } catch (err) {
-    ElMessage.error(extractPipelineErrorMessage(err, '获取定时任务列表失败'))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipeline.schedule.loadFailed')))
   } finally {
     loading.value = false
   }
@@ -204,7 +205,7 @@ function openForm(row = null) {
     form.triggerStatus = String(row.triggerStatus ?? '0')
   } else {
     form.id = ''
-    form.jobDesc = `${props.pipeline?.name || '流水线'} 定时执行`
+    form.jobDesc = t('pipeline.schedule.defaultName', { name: props.pipeline?.name || t('pipeline.schedule.pipeline') })
     form.scheduleConf = '0 0 2 * * ?'
     form.triggerStatus = '1'
   }
@@ -221,11 +222,11 @@ function handleCronConfirm(cronExpression) {
 async function submitForm() {
   if (saving.value) return
   if (isAnyFileUploading.value) {
-    ElMessage.warning('文件正在上传中，请稍候再保存')
+    ElMessage.warning(t('pipeline.schedule.waitUpload'))
     return
   }
   if (!form.jobDesc || !form.scheduleConf) {
-    ElMessage.warning('请填写任务说明和 Cron 表达式')
+    ElMessage.warning(t('pipeline.schedule.required'))
     return
   }
 
@@ -252,10 +253,10 @@ async function submitForm() {
     if (form.id) await updateCronJob(payload)
     else await createCronJob(payload)
     formVisible.value = false
-    ElMessage.success(form.id ? '定时任务已更新' : '定时任务已创建')
+    ElMessage.success(form.id ? t('pipeline.schedule.updated') : t('pipeline.schedule.created'))
     await loadSchedules()
   } catch (err) {
-    ElMessage.error(extractPipelineErrorMessage(err, '保存定时任务失败'))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipeline.schedule.saveFailed')))
   } finally {
     saving.value = false
   }
@@ -266,24 +267,24 @@ async function toggleStatus(row) {
   try {
     if (running) await stopCronJob(row.id)
     else await startCronJob(row.id)
-    ElMessage.success(running ? '定时任务已停止' : '定时任务已启动')
+    ElMessage.success(running ? t('pipeline.schedule.scheduleStopped') : t('pipeline.schedule.scheduleStarted'))
     await loadSchedules()
   } catch (err) {
-    ElMessage.error(extractPipelineErrorMessage(err, '更新定时任务状态失败'))
+    ElMessage.error(extractPipelineErrorMessage(err, t('pipeline.schedule.changeStatusFailed')))
   }
 }
 
 async function removeSchedule(row) {
   try {
-    await ElMessageBox.confirm(`确认删除定时任务「${row.jobDesc || row.scheduleConf}」？`, '删除定时任务', {
+    await ElMessageBox.confirm(t('pipeline.schedule.deleteConfirm', { name: row.jobDesc || row.scheduleConf }), t('pipeline.schedule.deleteTitle'), {
       type: 'warning'
     })
     await deleteCronJob(row.id)
-    ElMessage.success('定时任务已删除')
+    ElMessage.success(t('pipeline.schedule.deleted'))
     await loadSchedules()
   } catch (err) {
     if (err !== 'cancel') {
-      ElMessage.error(extractPipelineErrorMessage(err, '删除定时任务失败'))
+      ElMessage.error(extractPipelineErrorMessage(err, t('pipeline.schedule.deleteFailed')))
     }
   }
 }

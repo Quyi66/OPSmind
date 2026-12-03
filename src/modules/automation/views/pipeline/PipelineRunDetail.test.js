@@ -1,11 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setLocale } from '@/core/i18n'
 import {
   fetchPipelineRunLogResult,
   fetchPipelineRunLogText
 } from '@/modules/automation/api/pipeline'
 import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineRunDetail from './PipelineRunDetail.vue'
+import { formatJobHostsSummary } from './usePipelineHostLabels.js'
 
 vi.mock('@/modules/automation/api/pipeline', () => ({
   fetchPipelineRunLogResult: vi.fn(),
@@ -66,12 +68,12 @@ function makeRun(tasks) {
   }
 }
 
-function openRun(tasks) {
+function openRun(tasks, { run = makeRun(tasks), stubCanvas = true } = {}) {
   wrapper = mount(PipelineRunDetail, {
-    props: { run: makeRun(tasks), now: startedAt + 1000 },
+    props: { run, now: startedAt + 1000 },
     global: {
       stubs: {
-        PipelineCanvas: true,
+        PipelineCanvas: stubCanvas,
         'el-button': { template: '<button><slot /></button>' },
         'el-checkbox': true,
         'el-radio-button': true,
@@ -103,15 +105,61 @@ beforeEach(() => {
   vi.stubGlobal('WebSocket', FakeWebSocket)
 })
 
-afterEach(() => {
+afterEach(async () => {
   wrapper?.unmount()
   wrapper = undefined
   sockets.length = 0
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  await setLocale('zh-CN', { persist: false })
 })
 
 describe('pipeline task logs', () => {
+  it('translates build details and the canvas in place while keeping names and live logs intact', async () => {
+    await setLocale('zh-CN', { persist: false })
+    const task = {
+      ...makeTask('stage-script', ['run-i18n']),
+      name: '自定义步骤',
+      target: 'echo 原始命令',
+      flowControl: { waitBeforeSec: 10 }
+    }
+    const run = makeRun([task])
+    const [stage] = run.snapshot.stages
+    stage.name = '自定义阶段'
+    stage.flowControl = { runCondition: 'ALWAYS' }
+    stage.jobs[0].name = '自定义作业'
+    openRun([task], { run, stubCanvas: false })
+    await wrapper.get('.bk-task-card').trigger('click')
+    expect(wrapper.text()).toContain('取消构建')
+    expect(wrapper.text()).toContain('总是执行')
+    expect(logLines()).toContain('等待实时日志输出')
+    const [socket] = sockets
+    const rawLog = '原始日志：{{ value }} @ops'
+    socket.receive(rawLog)
+    await flushPromises()
+
+    await setLocale('en-US', { persist: false })
+    await flushPromises()
+
+    const display = wrapper.text()
+    for (const label of ['Cancel build', 'Running', 'Always run', 'Wait 10s', 'Collapse logs']) {
+      expect(display).toContain(label)
+    }
+    for (const name of [stage.name, stage.jobs[0].name, task.name]) expect(display).toContain(name)
+    expect(display).toContain(task.target)
+    expect(logLines()).toContain(rawLog)
+    expect(sockets).toHaveLength(1)
+    expect(socket.close).not.toHaveBeenCalled()
+  })
+
+  it('keeps the saved environment summary stable when the English host summary is displayed', async () => {
+    await setLocale('en-US', { persist: false })
+    const job = { hosts: ['192.0.2.1', '192.0.2.2', '192.0.2.3'] }
+
+    expect(formatJobHostsSummary(job)).toBe('192.0.2.1, 192.0.2.2 (3 hosts total)')
+    expect(formatJobHostsSummary(job, { localized: false })).toBe('192.0.2.1, 192.0.2.2 等 3 台')
+  })
+
   it('streams a running task and replaces its output with the archive after the task completes', async () => {
     const runId = 'run/one'
     let taskCompleted = false

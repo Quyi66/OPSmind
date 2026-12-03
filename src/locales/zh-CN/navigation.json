@@ -48,7 +48,8 @@
       "model": "资产类型"
     },
     "auto-workbench": {
-      "overview": "工作台"
+      "overview": "工作台",
+      "pipelines": "流水线"
     },
     "jao": {
       "jobs": "运维工具列表",

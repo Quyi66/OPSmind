@@ -1,3 +1,4 @@
+import { t } from '@/core/i18n'
 /**
  * 流水线正式接口封装
  * 对应接口文档：docs/流水线-前端接口文档.md
@@ -22,9 +23,9 @@ export function unwrapPipelineData(response) {
 }
 
 /**
- * 提取后端 400 等错误的中文 detail 提示
+ * 提取后端错误提示，保留服务器原文
  */
-export function extractPipelineErrorMessage(error, fallback = '操作失败，请稍后重试') {
+export function extractPipelineErrorMessage(error, fallback = t('pipeline.errors.operationFailed')) {
   const data = error?.response?.data
   if (typeof data === 'string' && data.trim()) return data.trim()
   if (data && typeof data === 'object') {
@@ -48,13 +49,13 @@ export function parsePipelineConflictError(error) {
   if (data && typeof data === 'object' && (data.needConfirm || Array.isArray(data.conflicts))) {
     return {
       needConfirm: true,
-      message: data.message || data.detail || '存在运行中的构建，确认后可同时执行',
+      message: data.message || data.detail || t('pipeline.errors.buildConflict'),
       conflicts: Array.isArray(data.conflicts) ? data.conflicts : []
     }
   }
   return {
     needConfirm: true,
-    message: extractPipelineErrorMessage(error, '存在运行中的构建，确认后可同时执行'),
+    message: extractPipelineErrorMessage(error, t('pipeline.errors.buildConflict')),
     conflicts: []
   }
 }
@@ -133,7 +134,7 @@ export async function fetchPipelines(params = {}) {
   })
   const { records, total } = unwrapPipelineData(response) || {}
   if (!Array.isArray(records) || !Number.isInteger(total) || total < 0) {
-    throw new Error('流水线列表响应格式有误')
+    throw new Error(t('pipeline.errors.listFormat'))
   }
   return { records, total }
 }

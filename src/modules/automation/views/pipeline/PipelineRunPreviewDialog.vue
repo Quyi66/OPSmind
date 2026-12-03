@@ -1,7 +1,7 @@
 <template>
   <el-drawer
     :model-value="visible"
-    :title="`执行预览 · ${pipeline?.name || ''}`"
+    :title="t('pipeline.preview.title', { name: pipeline?.name || '' })"
     size="min(1260px, 88vw)"
     direction="rtl"
     append-to-body
@@ -16,19 +16,19 @@
       <div class="bk-preview-banner">
         <i class="fas fa-info-circle" aria-hidden="true" />
         <span>
-          当前基于编排 <strong>v{{ version?.number }}</strong> 启动执行。
+          {{ t('pipeline.preview.version', { version: 'v' + version?.number }) }}
         </span>
       </div>
 
       <!-- 1. 基础启动配置 -->
       <section class="bk-preview-card">
         <header class="bk-preview-card__head">
-          <strong>启动参数与说明</strong>
+          <strong>{{ t('pipeline.preview.parameters') }}</strong>
         </header>
         <el-form label-width="130px" size="small" require-asterisk-position="right" class="bk-preview-form" :disabled="interactionLocked">
           <div class="bk-preview-form-row bk-preview-form-row--single">
-            <el-form-item label="执行备注">
-              <el-input v-model.trim="form.note" placeholder="可选：记录本次执行说明" />
+            <el-form-item :label="t('pipeline.preview.note')">
+              <el-input v-model.trim="form.note" :placeholder="t('pipeline.preview.noteHint')" />
             </el-form-item>
           </div>
           <div v-if="paramVariables.length" class="bk-preview-vars-row">
@@ -48,18 +48,18 @@
                     @change="onVarFileUpload($event, v.key)"
                   />
                   <i class="fas fa-upload" aria-hidden="true" />
-                  {{ uploadedFiles[v.key]?.name ? '重新上传' : '上传文件' }}
+                  {{ uploadedFiles[v.key]?.name ? t('pipeline.preview.uploadAgain') : t('pipeline.preview.upload') }}
                 </label>
                 <span v-if="uploadedFiles[v.key]?.name" class="bk-file-badge" :title="uploadedFiles[v.key].name">
                   {{ uploadedFiles[v.key].name }}
                 </span>
-                <span v-else class="bk-file-placeholder">未上传（通过 ${{'{' + v.key + '}'}} 引用）</span>
+                <span v-else class="bk-file-placeholder">{{ t('pipeline.preview.noFile', { reference: '$' + '{' + v.key + '}' }) }}</span>
               </div>
 
               <el-input
                 v-else-if="v.secret && ['string', 'text', 'hosts'].includes(normalizeVarType(v.type))"
                 v-model="form.customParams[v.key]"
-                :placeholder="savedSecretKeys.has(v.key) ? '留空使用已保存的值' : `变量 ${v.key}`"
+                :placeholder="savedSecretKeys.has(v.key) ? t('pipeline.preview.keepSecret') : t('pipeline.preview.variable', { name: v.key })"
                 type="password"
                 autocomplete="new-password"
               />
@@ -69,7 +69,7 @@
                 v-else-if="normalizeVarType(v.type) === 'select'"
                 v-model="form.customParams[v.key]"
                 style="width: 100%"
-                placeholder="请选择"
+                :placeholder="t('pipeline.preview.select')"
               >
                 <el-option
                   v-for="opt in v.options || []"
@@ -91,21 +91,21 @@
                 v-model="form.customParams[v.key]"
                 type="textarea"
                 :rows="2"
-                :placeholder="`请输入 ${v.label || v.key}`"
+                :placeholder="t('pipeline.preview.enterVariable', { name: v.label || v.key })"
               />
 
               <!-- hosts 类型变量 -->
               <el-input
                 v-else-if="normalizeVarType(v.type) === 'hosts'"
                 v-model="form.customParams[v.key]"
-                placeholder="输入主机 ID，多个用逗号分隔"
+                :placeholder="t('pipeline.preview.hostsPlaceholder')"
               />
 
               <!-- string 默认类型 -->
               <el-input
                 v-else
                 v-model="form.customParams[v.key]"
-                :placeholder="`变量 ${v.key}`"
+                :placeholder="t('pipeline.preview.variable', { name: v.key })"
               />
             </el-form-item>
           </div>
@@ -116,23 +116,23 @@
       <section class="bk-preview-card bk-preview-card--canvas">
         <header class="bk-preview-card__head">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-            <strong>选择可执行的阶段与插件（取消勾选将在本次构建中跳过）</strong>
+            <strong>{{ t('pipeline.preview.taskSelection') }}</strong>
             <template v-if="remotePreviewSummary">
               <el-tag size="small" type="success" effect="plain">
-                预计执行 {{ remotePreviewSummary.run }}
+                {{ t('pipeline.preview.expected', { count: remotePreviewSummary.run }) }}
               </el-tag>
               <el-tag v-if="remotePreviewSummary.conditional" size="small" type="warning" effect="plain">
-                条件执行 {{ remotePreviewSummary.conditional }}
+                {{ t('pipeline.preview.conditional', { count: remotePreviewSummary.conditional }) }}
               </el-tag>
               <el-tag v-if="remotePreviewSummary.skip" size="small" type="info" effect="plain">
-                将跳过 {{ remotePreviewSummary.skip }}
+                {{ t('pipeline.preview.skip', { count: remotePreviewSummary.skip }) }}
               </el-tag>
             </template>
-            <span v-else-if="previewPending" role="status" class="bk-file-placeholder">正在预览…</span>
+            <span v-else-if="previewPending" role="status" class="bk-file-placeholder">{{ t('pipeline.preview.loading') }}</span>
           </div>
           <div class="bk-preview-check-actions">
-            <el-button size="small" link type="primary" :disabled="interactionLocked" @click="skippedTaskPaths = []">全选</el-button>
-            <el-button size="small" link :disabled="interactionLocked" @click="skipAllOptional">仅保留必需核心步骤</el-button>
+            <el-button size="small" link type="primary" :disabled="interactionLocked" @click="skippedTaskPaths = []">{{ t('pipeline.preview.selectAll') }}</el-button>
+            <el-button size="small" link :disabled="interactionLocked" @click="skipAllOptional">{{ t('pipeline.preview.requiredOnly') }}</el-button>
           </div>
         </header>
 
@@ -153,10 +153,10 @@
     <template #footer>
       <div class="bk-preview-footer">
         <div class="bk-preview-footer__actions">
-          <el-button :disabled="interactionLocked" @click="onVisibilityChange(false)">取消</el-button>
+          <el-button :disabled="interactionLocked" @click="onVisibilityChange(false)">{{ t('pipeline.preview.cancel') }}</el-button>
           <el-button type="primary" :loading="interactionLocked || isAnyFileUploading" @click="confirmLaunch">
             <i v-if="!interactionLocked && !isAnyFileUploading" class="fas fa-play" style="margin-right: 5px" aria-hidden="true" />
-            {{ isAnyFileUploading ? '文件上传中...' : '执行构建' }}
+            {{ isAnyFileUploading ? t('pipeline.preview.uploading') : t('pipeline.preview.run') }}
           </el-button>
         </div>
       </div>
@@ -165,6 +165,8 @@
 </template>
 
 <script setup>
+import { message, messageRef } from '@/core/i18n/feedback'
+import { t } from '@/core/i18n'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import PipelineCanvas from './PipelineCanvas.vue'
@@ -219,7 +221,7 @@ const isAnyFileUploading = computed(() => pendingUploads.size > 0)
 const confirming = ref(false)
 const interactionLocked = computed(() => confirming.value || props.launching)
 const previewPending = ref(false)
-const previewError = ref('')
+const previewError = messageRef()
 const previewDecisions = ref({})
 const previewReasons = ref({})
 let previewDebounceTimer = null
@@ -283,7 +285,7 @@ function refreshRemotePreview(requestId) {
     return true
   }).catch(err => {
     if (requestId === previewRequestId) {
-      previewError.value = extractPipelineErrorMessage(err, '获取执行预览失败，请重试')
+      previewError.value = extractPipelineErrorMessage(err, '') || message('pipeline.preview.loadFailed')
     }
     return false
   }).finally(() => {
@@ -334,14 +336,14 @@ async function onVarFileUpload(event, key) {
       if (pendingUploads.get(key) !== upload) return
       const meta = unwrapPipelineData(res) || {}
       const fileId = String(meta.id || '')
-      if (!fileId) throw new Error('文件上传成功但未返回文件 ID')
+      if (!fileId) throw new Error(t('pipeline.preview.missingFileId'))
       uploadedFiles[key] = { id: fileId, name: meta.name || file.name, size: meta.size || file.size }
       // 对齐接口文档 3.4：file 变量启动参数直接传上传返回的 id
       form.customParams[key] = fileId
-      ElMessage.success(`文件「${uploadedFiles[key].name}」上传成功`)
+      ElMessage.success(t('pipeline.preview.uploaded', { name: uploadedFiles[key].name }))
     } catch (err) {
       if (pendingUploads.get(key) === upload) {
-        ElMessage.error(extractPipelineErrorMessage(err, '文件上传失败'))
+        ElMessage.error(extractPipelineErrorMessage(err, t('pipeline.preview.uploadFailed')))
       }
     } finally {
       if (pendingUploads.get(key) === upload) pendingUploads.delete(key)
@@ -417,12 +419,12 @@ function findReviewStageWithoutRunnableTasks(skipPaths) {
 async function confirmLaunch() {
   if (interactionLocked.value) return
   if (isAnyFileUploading.value) {
-    ElMessage.warning('文件正在上传中，请等待上传完成后再执行构建')
+    ElMessage.warning(t('pipeline.preview.waitUpload'))
     return
   }
   const missingParam = missingRequiredParameter()
   if (missingParam) {
-    ElMessage.warning(`请填写必填变量「${missingParam.label || missingParam.key}」`)
+    ElMessage.warning(t('pipeline.preview.required', { name: missingParam.label || missingParam.key }))
     return
   }
   confirming.value = true
@@ -431,7 +433,7 @@ async function confirmLaunch() {
     const skipPaths = toSkipPaths(config.value || {}, skippedTaskPaths.value)
     const reviewStage = props.pipeline?.isRemote && findReviewStageWithoutRunnableTasks(skipPaths)
     if (reviewStage) {
-      ElMessage.warning(`审核阶段「${reviewStage.name}」至少保留一个可执行步骤，或通过阶段复选框明确跳过整个阶段`)
+      ElMessage.warning(t('pipeline.preview.stageReview', { stage: reviewStage.name }))
       return
     }
     const skippedStepIds = props.pipeline?.isRemote
