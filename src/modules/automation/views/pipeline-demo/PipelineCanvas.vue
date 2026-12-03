@@ -464,6 +464,13 @@
                                 aria-hidden="true"
                               />
                             </strong>
+                            <small
+                              v-if="mode === 'edit' && hasDistinctGfsScriptPath(task)"
+                              class="bk-task-script-path"
+                              :title="getGfsScriptPath(task)"
+                            >
+                              脚本：{{ getGfsScriptPath(task) }}
+                            </small>
                             <span v-if="taskControlFlags(task).length && mode === 'edit'" class="bk-task-flags">
                               <span v-for="flag in taskControlFlags(task)" :key="flag" class="bk-flag-pill">
                                 {{ flag }}
@@ -660,6 +667,8 @@ import { isPipelineNodeSkipped, pipelineNodePath, setPipelineSkipPath } from './
 import { formatJobHostsSummary, resolveConfigHosts } from './usePipelineHostLabels.js'
 import {
   formatClockDuration,
+  getGfsScriptFileName,
+  getGfsScriptPath,
   getJobValidationIssues,
   getStageReviewerNames,
   getTaskValidationIssues,
@@ -1248,6 +1257,12 @@ function envIcon(job) {
 
 function atomIcon(task) {
   return ATOM_MAP[task.atomCode]?.icon || 'fa-cog'
+}
+
+function hasDistinctGfsScriptPath(task) {
+  if (task.atomCode !== 'gfs-script') return false
+  const path = getGfsScriptPath(task)
+  return Boolean(path && path !== task.name && getGfsScriptFileName(path) !== task.name)
 }
 
 function taskIconColor(task) {

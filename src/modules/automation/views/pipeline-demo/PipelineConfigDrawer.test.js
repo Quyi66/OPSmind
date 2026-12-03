@@ -3,7 +3,10 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { getJobDetail } from '@/modules/automation/api/jao'
 import CreateJobDialog from '@/modules/automation/components/job/JobListView/CreateJobDialog.vue'
+import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
+import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
+import { normalizeConfig } from './pipelineDemoModel.js'
 
 vi.mock('@/modules/automation/api/jao', () => ({ getJobDetail: vi.fn() }))
 vi.mock('@/modules/automation/api/pipeline', () => ({ unwrapPipelineData: response => response.data }))
@@ -11,13 +14,24 @@ vi.mock('@/modules/automation/components/job/schedule/components/AcmDeviceSelect
   default: { template: '<div />' }
 }))
 vi.mock('@/modules/automation/components/job/JobListView/FileSelectorDialog.vue', () => ({
-  default: { template: '<div />' }
+  default: { emits: ['confirm', 'update:modelValue'], template: '<div />' }
 }))
 vi.mock('@/modules/automation/components/job/JobListView/CreateJobDialog.vue', () => ({
   default: { emits: ['success', 'update:modelValue'], template: '<div />' }
 }))
 
 const existingTool = { id: 'existing', name: '巡检' }
+const Input = {
+  props: ['modelValue'],
+  emits: ['update:modelValue', 'input', 'clear'],
+  methods: {
+    handleInput(event) {
+      this.$emit('update:modelValue', event.target.value)
+      this.$emit('input', event.target.value)
+    }
+  },
+  template: '<input :value="modelValue" @input="handleInput" />'
+}
 
 function makeJaoTask(id, toolId = '', jobParams = {}) {
   return reactive({ id, atomCode: 'jao-job', params: { toolId, jobParams }, flowControl: {} })
@@ -44,7 +58,7 @@ function mountDrawer(task, reloadTools = vi.fn().mockResolvedValue([existingTool
         'el-form-item': Slot,
         'el-select': Slot,
         'el-option': true,
-        'el-input': true,
+        'el-input': Input,
         'el-input-number': true,
         'el-checkbox': true,
         'el-radio': true,
@@ -59,6 +73,12 @@ async function openCreateDialog(wrapper) {
   await wrapper.get('.bk-tool-create-btn').trigger('click')
   await flushPromises()
   return wrapper.getComponent(CreateJobDialog)
+}
+
+function clearScriptPath(input) {
+  input.vm.$emit('update:modelValue', '')
+  input.vm.$emit('clear')
+  input.vm.$emit('input', '')
 }
 
 beforeEach(() => {
@@ -137,6 +157,96 @@ it('shows the Executor requirement only for repository adhoc scripts', async () 
 
     await wrapper.setProps({ task: { ...task, atomCode: 'cmd-exec', params: { command: 'echo OK' } } })
     expect(wrapper.find('.bk-script-variable-hint').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('updates the auto-generated title after clearing and selecting extensionless GFS scripts', () => {
+  const task = reactive({
+    id: 'script',
+    atomCode: 'gfs-script',
+    name: 'GFS 脚本库执行',
+    target: '',
+    params: {},
+    flowControl: {}
+  })
+  const wrapper = mountDrawer(task)
+
+  try {
+    const selector = wrapper.getComponent(FileSelectorDialog)
+    selector.vm.$emit('confirm', [{ name: 'update-package', path: 'ops/update-package' }])
+    expect(task.name).toBe('update-package')
+
+    clearScriptPath(wrapper.getComponent('input[placeholder*="选择脚本"]'))
+    expect(task).toMatchObject({
+      name: 'GFS 脚本库执行',
+      target: '',
+      params: { scriptPath: '', location: '' }
+    })
+
+    selector.vm.$emit('confirm', [{ name: 'bc', path: 'bc' }])
+    expect(task).toMatchObject({
+      name: 'bc',
+      target: 'bc',
+      params: { scriptPath: 'bc', location: 'bc' }
+    })
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('preserves a custom GFS step title when entering or clearing a script path', async () => {
+  const task = reactive({
+    id: 'script',
+    atomCode: 'gfs-script',
+    name: '升级 v1.2',
+    target: 'ops/old-script',
+    params: { scriptPath: 'ops/old-script', location: 'ops/old-script' },
+    flowControl: {}
+  })
+  const wrapper = mountDrawer(task)
+
+  try {
+    const input = wrapper.getComponent('input[placeholder*="选择脚本"]')
+    await input.get('input').setValue('  ops/check hosts.yml  ')
+    expect(task).toMatchObject({
+      name: '升级 v1.2',
+      target: 'ops/check hosts.yml',
+      params: {
+        scriptPath: 'ops/check hosts.yml',
+        location: 'ops/check hosts.yml',
+        scriptType: 'playbook'
+      }
+    })
+
+    clearScriptPath(input)
+    expect(task).toMatchObject({
+      name: '升级 v1.2',
+      target: '',
+      params: { scriptPath: '', location: '' }
+    })
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('shows the selected GFS script on the edit canvas when a saved step has a different title', () => {
+  const task = {
+    atomCode: 'gfs-script',
+    name: 'update-package',
+    target: 'bc',
+    params: { scriptPath: 'bc' }
+  }
+  const config = normalizeConfig({
+    stages: [{ name: '部署', jobs: [{ name: '发布', tasks: [task] }] }]
+  })
+  const wrapper = mount(PipelineCanvas, { props: { config, showTriggerStage: false } })
+
+  try {
+    const card = wrapper.get('.bk-task-card')
+    expect(card.get('strong').text()).toBe('update-package')
+    expect(card.get('.bk-task-script-path').text()).toBe('脚本：bc')
   } finally {
     wrapper.unmount()
   }

@@ -325,11 +325,9 @@
                 <template v-else-if="task.atomCode === 'gfs-script'">
                   <el-form-item label="GFS 脚本路径" required>
                     <el-input
-                      v-model.trim="task.target"
+                      v-model.trim="gfsScriptPath"
                       clearable
                       placeholder="点击右侧「选择脚本」浏览目录，或手动输入路径/变量"
-                      @input="onGfsLocationInput"
-                      @clear="onGfsLocationInput('')"
                     >
                       <template #append>
                         <el-button @click="openGfsFileSelector">
@@ -745,6 +743,8 @@ import { pipelineApiKey } from './pipelineApiAdapter.js'
 import {
   computeRetryWaitSec,
   getEffectiveJobHosts,
+  getGfsScriptFileName,
+  getGfsScriptPath,
   getStageReviewerNames,
   getTaskValidationIssues,
   jobRequiresHosts,
@@ -1073,39 +1073,45 @@ const cmdContentValue = computed({
 const cmdLineCount = computed(() => Math.max(1, cmdContentValue.value.split('\n').length))
 
 const gfsSelectorVisible = ref(false)
+const gfsScriptPath = computed({
+  get: () => getGfsScriptPath(props.task),
+  set: updateGfsScriptPath
+})
 
 const gfsSelectorInitDir = computed(() => {
-  const raw = String(props.task?.target || props.task?.params?.scriptPath || '').trim()
+  const raw = gfsScriptPath.value
   if (!raw || raw.startsWith('${') || !raw.includes('/')) return ''
   return raw.split('/').slice(0, -1).join('/')
 })
 
 const gfsSelectorPreSelected = computed(() => {
-  const path = String(props.task?.target || props.task?.params?.scriptPath || '').trim()
+  const path = gfsScriptPath.value
   if (!path || path.startsWith('${')) return []
-  return [{ path, name: path.split('/').pop() || path }]
+  return [{ path, name: getGfsScriptFileName(path) }]
 })
 
-function shouldSyncGfsTaskName(curName, prevPath, prevFileName) {
-  if (!curName || curName === 'GFS 脚本库执行') return true
-  if (curName === prevPath || curName === prevFileName) return true
-  // 兼容已处于“旧文件名 vs 新路径”错位状态的步骤
-  return /\.[a-zA-Z0-9_-]{1,10}$/.test(curName)
-}
+function updateGfsScriptPath(value) {
+  const task = props.task
+  if (task?.atomCode !== 'gfs-script') return
 
-function onGfsLocationInput(val) {
-  if (!props.task) return
-  if (!props.task.params) props.task.params = {}
-  const prevPath = String(props.task.params.scriptPath || props.task.params.location || '').trim()
-  const prevFileName = prevPath ? prevPath.split('/').pop() : ''
-  const next = String(val || '').trim()
-  props.task.params.scriptPath = next
-  props.task.params.location = next
-  props.task.params.scriptType = /\.ya?ml$/i.test(next) ? 'playbook' : 'adhoc'
-  const curName = String(props.task.name || '').trim()
-  if (next && shouldSyncGfsTaskName(curName, prevPath, prevFileName)) {
-    props.task.name = next.split('/').pop() || next
+  const previousPath = getGfsScriptPath(task)
+  const path = String(value ?? '').trim()
+  const name = String(task.name || '').trim()
+  const defaultName = ATOM_MAP['gfs-script'].name
+  if (
+    !name ||
+    name === defaultName ||
+    name === previousPath ||
+    name === getGfsScriptFileName(previousPath)
+  ) {
+    task.name = getGfsScriptFileName(path) || defaultName
   }
+
+  if (!task.params) task.params = {}
+  task.target = path
+  task.params.scriptPath = path
+  task.params.location = path
+  task.params.scriptType = /\.ya?ml$/i.test(path) ? 'playbook' : 'adhoc'
 }
 
 function openGfsFileSelector() {
@@ -1114,18 +1120,7 @@ function openGfsFileSelector() {
 
 function handleGfsFileSelected(files) {
   const file = Array.isArray(files) ? files[0] : null
-  if (!file?.path || !props.task) return
-  if (!props.task.params) props.task.params = {}
-  const prevPath = String(props.task.target || props.task.params.scriptPath || props.task.params.location || '').trim()
-  const prevFileName = prevPath ? prevPath.split('/').pop() : ''
-  props.task.target = file.path
-  props.task.params.scriptPath = file.path
-  props.task.params.location = file.path
-  props.task.params.scriptType = /\.ya?ml$/i.test(file.path) ? 'playbook' : 'adhoc'
-  const curName = String(props.task.name || '').trim()
-  if (shouldSyncGfsTaskName(curName, prevPath, prevFileName)) {
-    props.task.name = file.name || file.path.split('/').pop() || 'GFS 脚本库执行'
-  }
+  if (file?.path) updateGfsScriptPath(file.path)
 }
 
 const computedRetryWaitSec = computed(() =>

@@ -559,6 +559,14 @@ export function jobRequiresHosts(job) {
   return { required: false, reason: '' }
 }
 
+export function getGfsScriptPath(task) {
+  return String(task?.params?.scriptPath || task?.params?.location || task?.target || '').trim()
+}
+
+export function getGfsScriptFileName(path) {
+  return path.split('/').pop() || path
+}
+
 export function getTaskValidationIssues(task) {
   if (!task) return ['步骤配置无效']
   const issues = []
@@ -573,8 +581,7 @@ export function getTaskValidationIssues(task) {
     const jobId = String(task.params?.toolId || task.toolId || '').trim()
     if (!jobId) issues.push('未选择 JAO 运维工具')
   } else if (atomCode === 'gfs-script') {
-    const location = String(task.params?.scriptPath || task.params?.location || task.target || '').trim()
-    if (!location) issues.push('未选择 GFS 脚本路径')
+    if (!getGfsScriptPath(task)) issues.push('未选择 GFS 脚本路径')
   } else if (atomCode === 'cmd-exec') {
     const command = String(task.params?.command ?? task.params?.script ?? '').trim()
     if (!command) issues.push('未填写临时命令内容')
