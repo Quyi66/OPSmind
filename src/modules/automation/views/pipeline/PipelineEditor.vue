@@ -228,6 +228,9 @@
               <template #type><code>file</code></template>
               <template #variable><code v-pre>${key}</code></template>
               <template #name><code v-pre>${key.name}</code></template>
+              <template #ansibleUrl><code v-pre>{{ key }}</code></template>
+              <template #ansibleName><code v-pre>{{ key_name }}</code></template>
+              <template #ansibleLookup><code v-pre>{{ vars['key.name'] }}</code></template>
             </I18nT>
             {{ t('pipelineEditor.keepVariablesSecret') }}
           </span>

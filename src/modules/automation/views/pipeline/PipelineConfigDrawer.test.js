@@ -297,11 +297,10 @@ it('renders service-probe and patch-upgrade-bundle forms aligned with backend in
     },
     global: {
       stubs: {
-        teleport: true,
         'el-alert': { props: ['title'], template: '<div role="alert">{{ title }}</div>' },
         'el-button': { template: '<button><slot /></button>' },
         'el-form': Slot,
-        'el-form-item': { props: ['label'], template: '<div><label>{{ label }}</label><slot /></div>' },
+        'el-form-item': { props: ['label'], template: '<div><label><slot name="label">{{ label }}</slot></label><slot /></div>' },
         'el-select': Slot,
         'el-option': true,
         'el-input': InputWithAppend,
@@ -316,6 +315,21 @@ it('renders service-probe and patch-upgrade-bundle forms aligned with backend in
 
   try {
     expect(wrapper.text()).toContain('期望状态码')
+    const expectStatusTipBtn = wrapper.get('.bk-label-tip-btn')
+    const visibleTip = () => {
+      const tooltip = document.body.querySelector('[role="tooltip"]')
+      return tooltip?.style.display === 'none' ? null : tooltip
+    }
+    expect(visibleTip()).toBeNull()
+    await expectStatusTipBtn.trigger('mouseenter')
+    expect(visibleTip()?.textContent).toContain('200,204')
+    await expectStatusTipBtn.trigger('mouseleave')
+    await vi.waitFor(() => expect(visibleTip()).toBeNull())
+    await expectStatusTipBtn.trigger('click')
+    await expectStatusTipBtn.trigger('mouseleave')
+    expect(visibleTip()?.textContent).toContain('200,204')
+    await expectStatusTipBtn.trigger('click')
+    await vi.waitFor(() => expect(visibleTip()).toBeNull())
     expect(wrapper.text()).toContain('重试次数')
     expect(wrapper.text()).toContain('重试间隔（秒）')
     expect(wrapper.text()).toContain('总等待约 重试次数 × 间隔，接在重启后面时要覆盖业务启动时间')
@@ -327,10 +341,12 @@ it('renders service-probe and patch-upgrade-bundle forms aligned with backend in
     await httpNumberInputs[2].setValue('30')
     expect(probeTask.params.interval).toBe(30)
 
+    await expectStatusTipBtn.trigger('click')
     probeTask.params.probeType = 'tcp'
     await flushPromises()
     expect(wrapper.text()).toContain('TCP 端口')
     expect(wrapper.text()).not.toContain('期望状态码')
+    expect(visibleTip()).toBeNull()
 
     const tcpNumberInputs = wrapper.findAll('input[type="number"]')
     await tcpNumberInputs[0].setValue('8080')

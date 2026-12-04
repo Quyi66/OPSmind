@@ -248,7 +248,7 @@
     "noteHint": "可选：记录本次执行说明",
     "uploadAgain": "重新上传",
     "upload": "上传文件",
-    "noFile": "未上传（通过 {reference} 引用）",
+    "noFile": "未上传",
     "keepSecret": "留空使用已保存的值",
     "variable": "变量 {name}",
     "select": "请选择",

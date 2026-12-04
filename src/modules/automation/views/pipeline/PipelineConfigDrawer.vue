@@ -489,10 +489,30 @@
                   </div>
                   <div v-else-if="probeTypeValue === 'http'" class="bk-two-col">
                     <el-form-item :label="t('pipelineEditor.expectedStatusCode')">
-                      <el-input
-                        v-model.trim="probeExpectStatusValue"
-                        :placeholder="t('pipelineEditor.expectStatusPlaceholder')"
-                      />
+                      <template #label>
+                        <span class="bk-label-with-tip">
+                          <span>{{ t('pipelineEditor.expectedStatusCode') }}</span>
+                          <ElTooltip
+                            :visible="expectStatusTipHover || expectStatusTipPinned"
+                            :content="t('pipelineEditor.expectStatusPlaceholder')"
+                            :enterable="false"
+                            placement="top"
+                          >
+                            <button
+                              type="button"
+                              class="bk-label-tip-btn"
+                              :aria-label="t('pipelineEditor.expectStatusPlaceholder')"
+                              @mouseenter="expectStatusTipHover = true"
+                              @mouseleave="expectStatusTipHover = false"
+                              @click.stop.prevent="toggleExpectStatusTip"
+                              @blur="closeExpectStatusTip"
+                            >
+                              <i class="fas fa-question-circle" aria-hidden="true" />
+                            </button>
+                          </ElTooltip>
+                        </span>
+                      </template>
+                      <el-input v-model.trim="probeExpectStatusValue" />
                     </el-form-item>
                     <el-form-item :label="t('pipelineEditor.timeoutSeconds')">
                       <el-input-number
@@ -734,6 +754,8 @@
                 <I18nT tag="div" keypath="pipelineEditor.variableReferenceExample" :i18n="i18n.global">
                   <template #variable><code v-pre>${key}</code></template>
                   <template #fileName><code v-pre>${key.name}</code></template>
+                  <template #ansibleFileName><code v-pre>{{ key_name }}</code></template>
+                  <template #ansibleFileLookup><code v-pre>{{ vars['key.name'] }}</code></template>
                 </I18nT>
                 <I18nT tag="div" keypath="pipelineEditor.stepOutputExample" :i18n="i18n.global">
                   <template #output><code v-pre>::set-output name=KEY::VALUE</code></template>
@@ -819,7 +841,9 @@
 <script setup>
 /* eslint-disable vue/no-mutating-props */
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import { ElDrawer } from 'element-plus'
+import { ElDrawer, ElTooltip } from 'element-plus'
+import 'element-plus/theme-chalk/el-popper.css'
+import 'element-plus/theme-chalk/el-tooltip.css'
 import { I18nT } from 'vue-i18n'
 import { i18n, t } from '@/core/i18n'
 import { getJobDetail } from '@/modules/automation/api/jao'
@@ -1420,6 +1444,27 @@ const probeIntervalValue = computed({
 })
 
 const probeDeviceSelectorVisible = ref(false)
+const expectStatusTipHover = ref(false)
+const expectStatusTipPinned = ref(false)
+
+function toggleExpectStatusTip() {
+  if (expectStatusTipPinned.value) {
+    closeExpectStatusTip()
+  } else {
+    expectStatusTipPinned.value = true
+  }
+}
+
+function closeExpectStatusTip() {
+  expectStatusTipPinned.value = false
+  expectStatusTipHover.value = false
+}
+
+watch(
+  [() => props.visible, () => props.selectionType, () => props.task, probeTypeValue],
+  closeExpectStatusTip
+)
+
 const probeDeviceSelectorOptions = {
   selectMode: 'host,recently',
   selector: 'single'
@@ -1961,6 +2006,33 @@ const patchWaitTimeoutValue = computed({
 
   :deep(.el-input-number) {
     width: 100%;
+  }
+}
+
+.bk-label-with-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bk-label-tip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  // The global form label style disables pointer events on descendants.
+  pointer-events: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s ease;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--el-color-primary);
   }
 }
 

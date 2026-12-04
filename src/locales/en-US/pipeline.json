@@ -248,7 +248,7 @@
     "noteHint": "Optional: add a note about this run",
     "uploadAgain": "Replace file",
     "upload": "Upload file",
-    "noFile": "File not uploaded (reference it with {reference})",
+    "noFile": "Not uploaded",
     "keepSecret": "Leave blank to use the saved value",
     "variable": "Variable {name}",
     "select": "Select an option",

@@ -53,7 +53,7 @@
                 <span v-if="uploadedFiles[v.key]?.name" class="bk-file-badge" :title="uploadedFiles[v.key].name">
                   {{ uploadedFiles[v.key].name }}
                 </span>
-                <span v-else class="bk-file-placeholder">{{ t('pipeline.preview.noFile', { reference: '$' + '{' + v.key + '}' }) }}</span>
+                <span v-else class="bk-file-placeholder">{{ t('pipeline.preview.noFile') }}</span>
               </div>
 
               <el-input
@@ -498,8 +498,7 @@ async function confirmLaunch() {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  height: 100%;
-  overflow: hidden;
+  min-height: 100%;
   min-width: 0;
 
   &.is-locked {
@@ -535,16 +534,22 @@ async function confirmLaunch() {
 }
 
 .bk-preview-card--canvas {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 
   :deep(.bk-canvas-wrapper) {
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto;
+    height: auto;
+    overflow: visible;
     border: none;
     border-radius: 0;
+  }
+
+  :deep(.bk-canvas-scroll) {
+    // Keep the stage height in the drawer's scrollable layout.
+    flex: 1 0 auto;
+    overflow: auto hidden;
   }
 }
 
@@ -707,5 +712,25 @@ async function confirmLaunch() {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+</style>
+
+<style lang="scss">
+.bk-preview-drawer {
+  .el-drawer__header {
+    margin-bottom: 0;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+  }
+
+  .el-drawer__body {
+    padding: 12px 20px 16px;
+    overflow-y: auto;
+  }
+
+  .el-drawer__footer {
+    padding: 12px 20px;
+    border-top: 1px solid var(--el-border-color-lighter);
+  }
 }
 </style>
