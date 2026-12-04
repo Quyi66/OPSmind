@@ -2438,15 +2438,38 @@ const patchWaitTimeoutValue = computed({
 }
 
 .bk-label-row {
-  width: 100%;
-  display: inline-flex;
+  flex: 1;
+  min-width: 0;
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+
+  > span:first-child {
+    min-width: 0;
+  }
 }
 
 :deep(.el-form--label-top .el-form-item__label) {
+  display: flex;
+  align-items: center;
   width: 100%;
+  min-height: 24px;
+  margin-bottom: 6px;
+  line-height: 22px !important;
+}
+
+:deep(.el-form--label-top .el-form-item.is-required:not(.is-no-asterisk).asterisk-right > .el-form-item__label:has(.bk-label-row)::after),
+:deep(.el-form--label-top .el-form-item.is-required:not(.is-no-asterisk).asterisk-right > .el-form-item__label-wrap > .el-form-item__label:has(.bk-label-row)::after) {
+  content: none;
+  display: none;
+}
+
+:deep(.el-form--label-top .el-form-item.is-required:not(.is-no-asterisk).asterisk-right > .el-form-item__label .bk-label-row > span:first-child::after),
+:deep(.el-form--label-top .el-form-item.is-required:not(.is-no-asterisk).asterisk-right > .el-form-item__label-wrap > .el-form-item__label .bk-label-row > span:first-child::after) {
+  content: '*';
+  color: var(--el-color-danger);
+  margin-left: 4px;
 }
 
 .bk-required-alert {

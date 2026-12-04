@@ -2097,14 +2097,21 @@ function scopeSelection(...nodes) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   padding: 5px 10px;
   background: var(--el-fill-color-lighter);
   border-bottom: 1px solid var(--el-border-color-extra-light);
   font-size: 11px;
   color: var(--el-text-color-secondary);
 
+  > span {
+    flex-shrink: 0;
+    min-width: 58px;
+    white-space: nowrap;
+  }
+
   strong {
+    min-width: 0;
     font-weight: 500;
     color: var(--el-text-color-regular);
     overflow: hidden;
