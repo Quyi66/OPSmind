@@ -56,6 +56,7 @@
 </template>
 
 <script setup>
+import { watch } from 'vue'
 import { t } from '@/core/i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -63,6 +64,10 @@ import {
   unwrapPipelineData,
   uploadPipelineFile
 } from '@/modules/automation/api/pipeline'
+import {
+  hostLabelMap,
+  resolveHostIds
+} from '@/modules/automation/views/pipeline/usePipelineHostLabels'
 import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
 
 const props = defineProps({
@@ -75,6 +80,73 @@ const props = defineProps({
     default: false
   }
 })
+
+function isEnrichableHostEntry(item) {
+  if (!item || typeof item !== 'object' || item.runType) return false
+  const key = String(item.key || '').trim()
+  if (
+    !key ||
+    key.startsWith('${') ||
+    key.startsWith('@@') ||
+    key.startsWith('#') ||
+    key.startsWith('/')
+  ) {
+    return false
+  }
+  const needsLabel = !item.value || String(item.value) === key
+  const needsAssetType = !item.assetType && !item.ciType
+  return needsLabel || needsAssetType
+}
+
+function applyCachedHostMetadata(params) {
+  const unresolvedIds = new Set()
+  for (const param of Array.isArray(params) ? params : []) {
+    if (param?.type !== 'host' || !Array.isArray(param.defaultValue)) continue
+    let changed = false
+    const nextDevices = param.defaultValue.map(item => {
+      if (!isEnrichableHostEntry(item)) return item
+      const key = String(item.key || '').trim()
+      const cached = hostLabelMap[key]
+      if (!cached) {
+        unresolvedIds.add(key)
+        return item
+      }
+      const nextValue =
+        (!item.value || String(item.value) === key) && cached.ip ? cached.ip : item.value
+      const nextAssetType = item.assetType || item.ciType || cached.assetType || ''
+      if (nextValue === item.value && nextAssetType === (item.assetType || '')) {
+        return item
+      }
+      changed = true
+      return {
+        ...item,
+        value: nextValue,
+        ...(nextAssetType ? { assetType: nextAssetType } : {})
+      }
+    })
+    if (changed) {
+      param.defaultValue = nextDevices
+    }
+  }
+  return Array.from(unresolvedIds)
+}
+
+watch(
+  () =>
+    (Array.isArray(props.params) ? props.params : [])
+      .filter(param => param?.type === 'host' && Array.isArray(param.defaultValue))
+      .flatMap(param =>
+        param.defaultValue.filter(isEnrichableHostEntry).map(item => {
+          const cached = hostLabelMap[String(item.key || '').trim()]
+          return [cached?.ip, cached?.assetType]
+        })
+      ),
+  () => {
+    const unresolvedIds = applyCachedHostMetadata(props.params)
+    if (unresolvedIds.length) void resolveHostIds(unresolvedIds)
+  },
+  { immediate: true }
+)
 
 const hostSelectorOptions = {
   selectMode: 'host,group,tag,input,recently',

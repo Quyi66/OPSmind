@@ -87,6 +87,7 @@
     <!-- 主机列表表格 -->
     <div class="table-wrapper">
       <el-table
+        :key="ciType"
         ref="tableRef"
         :data="tableData"
         v-loading="loading"
@@ -214,19 +215,29 @@ let isInternalUpdate = false
 
 const searchQuery = ref('')
 let searchTimeout = null
+let latestPageRequest = 0
+let latestSelectAllRequest = 0
+
+function resetSelectAll() {
+  latestSelectAllRequest++
+  selectAllLoading.value = false
+  allSelected.value = false
+}
 
 function handleSearch() {
+  resetSelectAll()
   if (searchTimeout) {
     clearTimeout(searchTimeout)
   }
   searchTimeout = setTimeout(() => {
-    allSelected.value = false
     pagination.value.page = 1
     fetchData()
   }, 300)
 }
 
 onBeforeUnmount(() => {
+  latestPageRequest++
+  latestSelectAllRequest++
   if (searchTimeout) {
     clearTimeout(searchTimeout)
   }
@@ -234,16 +245,19 @@ onBeforeUnmount(() => {
 
 watch(
   () => props.ciType,
-  newVal => {
-    if (newVal) {
-      allSelected.value = false
-      searchQuery.value = ''
-      if (searchTimeout) {
-        clearTimeout(searchTimeout)
-      }
+  ciType => {
+    resetSelectAll()
+    searchQuery.value = ''
+    tableData.value = []
+    if (searchTimeout) {
+      clearTimeout(searchTimeout)
+    }
+    if (ciType) {
       fetchData()
       fetchGroupList()
       fetchTagList()
+    } else {
+      loading.value = false
     }
   },
   { immediate: true }
@@ -378,7 +392,10 @@ async function fetchTagList() {
 }
 
 async function fetchData() {
-  if (!props.ciType) return
+  const ciType = props.ciType
+  if (!ciType) return
+  const requestId = ++latestPageRequest
+  const isCurrentRequest = () => requestId === latestPageRequest && ciType === props.ciType
 
   loading.value = true
   try {
@@ -389,13 +406,14 @@ async function fetchData() {
     }
 
     const response = await jaoApi.queryAcmInstances({
-      ciType: props.ciType,
+      ciType,
       page: pagination.value.page,
       pageSize: pagination.value.pageSize,
       groups: groupFilter.value || '@@',
       tags: tagsParam,
       filter: searchQuery.value.trim()
     })
+    if (!isCurrentRequest()) return
 
     // 处理响应数据
     const data = response?.data || response
@@ -411,13 +429,14 @@ async function fetchData() {
 
     // 数据加载后恢复选中状态
     await nextTick()
-    restoreSelection()
+    if (isCurrentRequest()) restoreSelection(ciType)
   } catch (error) {
+    if (!isCurrentRequest()) return
     console.error('Failed to fetch ACM instances:', error)
     tableData.value = []
     pagination.value.total = 0
   } finally {
-    loading.value = false
+    if (isCurrentRequest()) loading.value = false
   }
 }
 
@@ -433,17 +452,58 @@ function handlePageChange(val) {
   fetchData()
 }
 
+function hasSameHostId(item, row) {
+  const key = String(item?.key ?? '').trim()
+  return Boolean(key) && key === String(row?.id ?? '').trim()
+}
+
+function isHostMatchRow(item, row) {
+  if (!item || !row) return false
+  if (hasSameHostId(item, row)) return true
+  const itemKey = item.key != null ? String(item.key).trim() : ''
+  const rowIp = row.IP != null ? String(row.IP).trim() : ''
+  if (!rowIp) return false
+  const itemVal = item.value != null ? String(item.value).trim() : ''
+  const isIpOnlyItem = !itemKey || (itemKey === rowIp && (!itemVal || itemVal === itemKey))
+  return isIpOnlyItem && (itemKey === rowIp || itemVal === rowIp)
+}
+
 // 恢复选中状态
-function restoreSelection() {
+function restoreSelection(ciType) {
   if (!tableRef.value || !props.modelValue?.length) return
 
   isInternalUpdate = true
+  const sourceModel = props.modelValue
+  let enriched = false
+  const nextModel = sourceModel.map(item => (item && typeof item === 'object' ? { ...item } : item))
+
   tableData.value.forEach(row => {
-    const isSelected = props.modelValue.some(item => item.key === row.id || item.value === row.IP)
-    if (isSelected) {
+    const matchedIndex = sourceModel.findIndex(item => isHostMatchRow(item, row))
+    if (matchedIndex !== -1) {
       tableRef.value.toggleRowSelection(row, true)
+      const matched = nextModel[matchedIndex]
+      if (hasSameHostId(matched, row)) {
+        const nextValue =
+          row.IP && (!matched.value || String(matched.value) === String(matched.key))
+            ? row.IP
+            : matched.value
+        const nextAssetType = matched.assetType || matched.ciType || ciType
+        if (nextValue !== matched.value || nextAssetType !== (matched.assetType || '')) {
+          nextModel[matchedIndex] = {
+            ...matched,
+            value: nextValue,
+            assetType: nextAssetType
+          }
+          enriched = true
+        }
+      }
     }
   })
+
+  if (enriched) {
+    emit('update:modelValue', nextModel)
+  }
+
   // 延迟重置标志，确保 selection-change 事件已处理
   nextTick(() => {
     isInternalUpdate = false
@@ -459,7 +519,7 @@ function syncSelectionFromModelValue() {
 
   if (props.modelValue?.length) {
     tableData.value.forEach(row => {
-      const isSelected = props.modelValue.some(item => item.key === row.id || item.value === row.IP)
+      const isSelected = props.modelValue.some(item => isHostMatchRow(item, row))
       if (isSelected) {
         tableRef.value.toggleRowSelection(row, true)
       }
@@ -478,7 +538,7 @@ function handleSelectionChange(selection) {
   }
 
   // 用户手动操作时退出全选模式
-  allSelected.value = false
+  resetSelectAll()
 
   let effectiveSelection = Array.isArray(selection) ? [...selection] : []
 
@@ -492,9 +552,9 @@ function handleSelectionChange(selection) {
     // el-table 的 selection 数组按表格行顺序排列，而非用户点击顺序。
     // 以当前 v-model 中已选主机为基准，保留本次新加入的那一行，避免用户
     // 从靠后的主机切换到靠前主机时又被错误地保留为旧选择。
-    const previousSelectedKey = props.modelValue?.[0]?.key
+    const previousSelectedHost = props.modelValue?.[0]
     const latestRow =
-      effectiveSelection.find(row => row.id !== previousSelectedKey) ||
+      effectiveSelection.find(row => !isHostMatchRow(previousSelectedHost, row)) ||
       effectiveSelection[effectiveSelection.length - 1]
     effectiveSelection = latestRow ? [latestRow] : []
 
@@ -516,9 +576,8 @@ function handleSelectionChange(selection) {
   }))
 
   // 合并：保留不在当前页的已选项 + 当前页的选择
-  const currentPageIds = tableData.value.map(row => row.id)
   const otherPageSelections = (props.modelValue || []).filter(
-    item => !currentPageIds.includes(item.key)
+    item => !tableData.value.some(row => isHostMatchRow(item, row))
   )
 
   // 使用 Map 去重合并，彻底防止 Element Plus 的 reserve-selection 与手动跨页合并产生重复数据
@@ -546,20 +605,21 @@ function handleSelectionChange(selection) {
 }
 
 function handleGroupFilter() {
-  allSelected.value = false
+  resetSelectAll()
   pagination.value.page = 1
   fetchData()
 }
 
 function handleTagFilter() {
-  allSelected.value = false
+  resetSelectAll()
   pagination.value.page = 1
   fetchData()
 }
 
 // 一键全选 / 一键取消 切换
 async function handleToggleSelectAll() {
-  if (!props.ciType || selectAllLoading.value || isSingleSelector.value) return
+  const ciType = props.ciType
+  if (!ciType || selectAllLoading.value || isSingleSelector.value) return
 
   // 取消全选
   if (allSelected.value) {
@@ -576,6 +636,8 @@ async function handleToggleSelectAll() {
   }
 
   // 全选：请求全量数据并全部选中
+  const requestId = ++latestSelectAllRequest
+  const isCurrentRequest = () => requestId === latestSelectAllRequest && ciType === props.ciType
   selectAllLoading.value = true
   try {
     let tagsParam = '@@'
@@ -584,13 +646,14 @@ async function handleToggleSelectAll() {
     }
 
     const response = await jaoApi.queryAcmInstances({
-      ciType: props.ciType,
+      ciType,
       page: 1,
       pageSize: pagination.value.total || 10000,
       groups: groupFilter.value || '@@',
       tags: tagsParam,
       filter: searchQuery.value.trim()
     })
+    if (!isCurrentRequest()) return
 
     const data = response?.data || response
     const records = Array.isArray(data?.records) ? data.records : Array.isArray(data) ? data : []
@@ -609,7 +672,7 @@ async function handleToggleSelectAll() {
     const allHosts = records.map((item, index) => ({
       key: item.id || item.ci_id || item.IP || item.ip || `row-${index}`,
       value: item.IP,
-      assetType: props.ciType
+      assetType: ciType
     }))
 
     allSelected.value = true
@@ -620,7 +683,7 @@ async function handleToggleSelectAll() {
 
     // 勾选当前页所有行
     await nextTick()
-    if (tableRef.value) {
+    if (isCurrentRequest() && tableRef.value) {
       tableRef.value.clearSelection()
       tableData.value.forEach(row => {
         tableRef.value.toggleRowSelection(row, true)
@@ -630,10 +693,11 @@ async function handleToggleSelectAll() {
     await nextTick()
     isInternalUpdate = false
   } catch (error) {
+    if (!isCurrentRequest()) return
     console.error('Failed to select all devices:', error)
     ElMessage.error(t('selection.selectAllFailed'))
   } finally {
-    selectAllLoading.value = false
+    if (isCurrentRequest()) selectAllLoading.value = false
   }
 }
 </script>

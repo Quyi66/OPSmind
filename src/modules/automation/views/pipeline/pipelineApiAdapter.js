@@ -346,6 +346,17 @@ function mapUiStageToApi(stage, usedStageKeys) {
   return apiStage
 }
 
+const SECRET_MASK = '******'
+
+function normalizeBooleanVariableValue(raw) {
+  if (typeof raw === 'boolean') return raw
+  return String(raw ?? '').trim().toLowerCase() === 'true'
+}
+
+function isMaskedSecretVariableValue(variable, rawVal) {
+  return Boolean(variable?.secret) && rawVal === SECRET_MASK
+}
+
 /**
  * 前端 UI config → 后端编排 model
  */
@@ -358,12 +369,18 @@ export function toApiModel(uiConfig = {}) {
     .filter(v => v && String(v.key || '').trim())
     .map(v => {
       const key = sanitizeApiKey(v.key, 'var', usedVarKeys)
-      const type = ['string', 'text', 'select', 'boolean', 'hosts', 'file'].includes(v.type)
-        ? v.type
+      const normalizedType = String(v.type || 'string').trim().toLowerCase()
+      const type = ['string', 'text', 'select', 'boolean', 'hosts', 'file'].includes(normalizedType)
+        ? normalizedType
         : 'string'
       const rawVal = v.defaultValue !== undefined && v.defaultValue !== null
         ? v.defaultValue
         : (v.value !== undefined && v.value !== null ? v.value : '')
+      const value = isMaskedSecretVariableValue(v, rawVal)
+        ? SECRET_MASK
+        : type === 'boolean'
+          ? normalizeBooleanVariableValue(rawVal)
+          : rawVal
       const editable = v.isParam !== undefined
         ? Boolean(v.isParam)
         : (v.editable !== false && !v.readonly)
@@ -371,7 +388,7 @@ export function toApiModel(uiConfig = {}) {
         key,
         label: String(v.label || v.description || key).trim(),
         type,
-        value: rawVal,
+        value,
         required: Boolean(v.required),
         editable
       }
@@ -545,12 +562,18 @@ export function fromApiModel(apiModel = {}) {
     fromApiStage(s, i)
   )
   const variables = (Array.isArray(apiModel?.variables) ? apiModel.variables : []).map(v => {
-    const val = v.value !== undefined && v.value !== null ? v.value : ''
+    const type = v.type || 'string'
+    const rawVal = v.value !== undefined && v.value !== null ? v.value : ''
+    const val = isMaskedSecretVariableValue(v, rawVal)
+      ? SECRET_MASK
+      : String(type).trim().toLowerCase() === 'boolean'
+        ? normalizeBooleanVariableValue(rawVal)
+        : rawVal
     const editable = v.editable !== false
     return {
       key: String(v.key || ''),
       label: String(v.label || v.key || ''),
-      type: v.type || 'string',
+      type,
       options: Array.isArray(v.options) ? v.options : [],
       value: val,
       defaultValue: val,

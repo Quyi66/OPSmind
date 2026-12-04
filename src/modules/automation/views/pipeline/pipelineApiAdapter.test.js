@@ -777,4 +777,48 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
       groupName: '预发'
     })
   })
+
+  it('normalizes boolean variable values across fromApiModel and toApiModel', () => {
+    const config = fromApiModel({
+      variables: [
+        { key: 'flag_str_true', label: '开关1', type: 'boolean', value: 'true' },
+        { key: 'flag_str_upper', label: '开关2', type: 'boolean', value: ' TRUE ' },
+        { key: 'flag_str_false', label: '开关3', type: 'boolean', value: 'false' },
+        { key: 'flag_empty', label: '开关4', type: 'boolean', value: '' },
+        { key: 'flag_bool', label: '开关5', type: 'boolean', value: true },
+        { key: 'flag_secret_masked', label: '保密开关', type: 'boolean', secret: true, value: '******' }
+      ],
+      stages: []
+    })
+
+    expect(config.variables.map(v => [v.key, v.defaultValue, v.value])).toEqual([
+      ['flag_str_true', true, true],
+      ['flag_str_upper', true, true],
+      ['flag_str_false', false, false],
+      ['flag_empty', false, false],
+      ['flag_bool', true, true],
+      ['flag_secret_masked', '******', '******']
+    ])
+
+    const apiModel = toApiModel({
+      variables: [
+        { key: 'flag_true', type: 'boolean', defaultValue: true },
+        { key: 'flag_false', type: 'boolean', defaultValue: false },
+        { key: 'flag_uninitialized', type: 'boolean', defaultValue: '' },
+        { key: 'flag_str', type: 'boolean', defaultValue: 'true' },
+        { key: 'flag_secret_keep', type: 'boolean', secret: true, defaultValue: '******' },
+        { key: 'flag_secret_edited', type: 'boolean', secret: true, defaultValue: true }
+      ],
+      stages: []
+    })
+
+    expect(apiModel.variables.map(v => [v.key, v.value])).toEqual([
+      ['flag_true', true],
+      ['flag_false', false],
+      ['flag_uninitialized', false],
+      ['flag_str', true],
+      ['flag_secret_keep', '******'],
+      ['flag_secret_edited', true]
+    ])
+  })
 })

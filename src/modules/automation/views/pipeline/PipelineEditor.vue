@@ -249,7 +249,12 @@
           </el-table-column>
           <el-table-column :label="t('pipelineEditor.type')" width="115">
             <template #default="{ row }">
-              <el-select v-model="row.type" size="small" style="width: 100%">
+              <el-select
+                :model-value="row.type"
+                size="small"
+                style="width: 100%"
+                @update:model-value="type => onVariableTypeChange(row, type)"
+              >
                 <el-option :label="t('pipelineEditor.singleLineText')" value="string" />
                 <el-option :label="t('pipelineEditor.multiLineText')" value="text" />
                 <el-option :label="t('pipelineEditor.dropdown')" value="select" />
@@ -261,10 +266,10 @@
           </el-table-column>
           <el-table-column :label="t('pipelineEditor.defaultOrOptions')" min-width="170">
             <template #default="{ row }">
-              <template v-if="String(row.type || '').toLowerCase() === 'file'">
+              <template v-if="getVariableType(row.type) === 'file'">
                 <span class="bk-var-file-tip">{{ t('pipelineEditor.uploadAtLaunch') }}</span>
               </template>
-              <template v-else-if="String(row.type || '').toLowerCase() === 'select' || row.type === 'ENUM'">
+              <template v-else-if="getVariableType(row.type) === 'select' || row.type === 'ENUM'">
                 <el-input
                   :model-value="getVariableOptionsText(row)"
                   size="small"
@@ -273,23 +278,38 @@
                   @blur="formatVariableOptionsText(row)"
                 />
                 <el-select
-                  v-model="row.defaultValue"
+                  :model-value="row.defaultValue"
                   size="small"
                   clearable
                   style="width: 100%; margin-top: 4px"
                   :placeholder="t('pipelineEditor.selectDefault')"
-                  @clear="row.defaultValue = ''"
+                  @update:model-value="value => setVariableDefault(row, value)"
+                  @clear="setVariableDefault(row, '')"
                 >
                   <el-option v-for="option in row.options || []" :key="option" :label="option" :value="option" />
                 </el-select>
               </template>
-              <el-switch v-else-if="row.type === 'boolean'" v-model="row.defaultValue" :aria-label="t('pipelineEditor.defaultValue')" />
+              <template v-else-if="getVariableType(row.type) === 'boolean'">
+                <el-switch
+                  :model-value="row.defaultValue === true"
+                  :aria-label="t('pipelineEditor.defaultValue')"
+                  @update:model-value="value => setVariableDefault(row, value)"
+                />
+                <span
+                  v-if="row.secret && row.defaultValue === '******'"
+                  class="bk-var-file-tip"
+                  style="margin-left: 8px"
+                >
+                  ******
+                </span>
+              </template>
               <el-input
                 v-else
-                v-model="row.defaultValue"
+                :model-value="row.defaultValue"
                 size="small"
                 :type="row.secret ? 'password' : (row.type === 'text' ? 'textarea' : 'text')"
                 :placeholder="t('pipelineEditor.defaultValue')"
+                @update:model-value="value => setVariableDefault(row, value)"
               />
             </template>
           </el-table-column>
@@ -396,6 +416,7 @@ const selectedVersion = ref(currentVersion.value)
 const loadedVersion = ref(currentVersion.value)
 const savedConfig = ref(normalizeConfig(latestVersion(props.pipeline)?.config || {}))
 const draft = ref(clone(savedConfig.value))
+const variableDefaultSources = new WeakMap()
 const versionPending = computed(() => selectedVersion.value !== loadedVersion.value)
 let versionRequestId = 0
 const validationMessage = ref('')
@@ -837,6 +858,53 @@ function addVariable() {
     secret: false,
     readOnly: false
   })
+}
+
+function getVariableType(type) {
+  return String(type || 'string')
+    .trim()
+    .toLowerCase()
+}
+
+function setVariableDefault(variable, value) {
+  variableDefaultSources.delete(variable)
+  variable.defaultValue = value
+  variable.value = value
+}
+
+function getCompatibleVariableDefault(variable, type, value) {
+  if (type === 'boolean') return String(value).trim().toLowerCase() === 'true'
+  if (type === 'file') return ''
+  if (type === 'select' || type === 'enum') {
+    return Array.isArray(variable.options) && variable.options.includes(value) ? value : ''
+  }
+  return typeof value === 'boolean' ? '' : value
+}
+
+function onVariableTypeChange(variable, nextType) {
+  const previousType = getVariableType(variable.type)
+  const type = getVariableType(nextType)
+  variable.type = nextType
+  if (type === previousType) return
+
+  // Convert from the last explicit default, before any temporary type changes.
+  const source = variableDefaultSources.get(variable) || {
+    type: previousType,
+    defaultValue: variable.defaultValue,
+    value: variable.value
+  }
+  if (type === source.type) {
+    variable.defaultValue = source.defaultValue
+    variable.value = source.value
+    variableDefaultSources.delete(variable)
+    return
+  }
+
+  variableDefaultSources.set(variable, source)
+  const sourceValue = source.defaultValue ?? source.value ?? ''
+  const value = getCompatibleVariableDefault(variable, type, sourceValue)
+  variable.defaultValue = value
+  variable.value = value
 }
 
 function getVariableOptionsText(variable) {

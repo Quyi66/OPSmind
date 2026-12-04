@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { t } from '@/core/i18n'
 import { useApi } from '@/core/api'
 import { getAcmCiTypesAuto, queryAcmInstances } from '@/modules/automation/api/jao'
+import { normalizeAcmDeviceSelection } from '@/modules/automation/components/job/schedule/components/acmDeviceSelector.utils.js'
 import { PLACEHOLDER_JOB_ENVIRONMENTS } from './pipelineModel.js'
 
 const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/
@@ -19,7 +20,7 @@ const ENVIRONMENT_LABELS = new Map([
  */
 export const hostLabelMap = reactive({})
 
-const inFlightIds = new Set()
+const inFlightPromises = new Map()
 let batchWarmupPromise = null
 let batchWarmupDone = false
 
@@ -56,7 +57,7 @@ function isResolvableHostId(raw) {
   if (id.startsWith('${')) return false
   if (PLACEHOLDER_JOB_ENVIRONMENTS.has(id)) return false
   if (IPV4_RE.test(id)) return false
-  if (id.startsWith('@@') || id.startsWith('#')) return false
+  if (id.startsWith('@@') || id.startsWith('#') || id.startsWith('/')) return false
   return true
 }
 
@@ -156,6 +157,19 @@ export function collectHostIdsFromConfig(config) {
       }
     }
   }
+  const variables = Array.isArray(config?.variables) ? config.variables : []
+  for (const variable of variables) {
+    if (String(variable?.type || '').toLowerCase() !== 'hosts') continue
+    const raw = variable.defaultValue ?? variable.value ?? ''
+    const hosts = normalizeAcmDeviceSelection(
+      typeof raw === 'string' ? raw.replaceAll('，', ',') : raw
+    )
+    for (const host of hosts) {
+      const key = String(host.key).trim()
+      const value = String(host.value).trim()
+      if (isResolvableHostId(key) && (!value || value === key)) ids.add(key)
+    }
+  }
   return Array.from(ids)
 }
 
@@ -168,7 +182,9 @@ async function warmupFromAcmList() {
       const rawTypes = typesRes?.data?.data ?? typesRes?.data ?? typesRes
       const ciTypes = Array.isArray(rawTypes)
         ? rawTypes.map(item => (typeof item === 'string' ? item : item?.code)).filter(Boolean)
-        : ['linux']
+        : rawTypes && typeof rawTypes === 'object'
+          ? Object.keys(rawTypes).filter(Boolean)
+          : ['linux']
       const targetTypes = ciTypes.length ? ciTypes.slice(0, 4) : ['linux']
       await Promise.allSettled(
         targetTypes.map(async ciType => {
@@ -212,28 +228,56 @@ async function fetchSingleHostAttr(id) {
 }
 
 export async function resolveHostIds(ids = []) {
-  const pending = Array.from(new Set(ids.map(s => String(s || '').trim())))
-    .filter(id => isResolvableHostId(id) && !hostLabelMap[id] && !inFlightIds.has(id))
-  if (!pending.length) return
+  const normalizedIds = Array.from(new Set(ids.map(s => String(s || '').trim())))
+    .filter(id => isResolvableHostId(id) && !hostLabelMap[id])
+  if (!normalizedIds.length) return
 
-  pending.forEach(id => inFlightIds.add(id))
-  try {
-    await warmupFromAcmList()
-    const stillMissing = pending.filter(id => !hostLabelMap[id])
-    if (!stillMissing.length) return
+  const waitingPromises = []
+  const pending = []
+  for (const id of normalizedIds) {
+    const existing = inFlightPromises.get(id)
+    if (existing) {
+      waitingPromises.push(existing)
+    } else {
+      pending.push(id)
+    }
+  }
 
-    const CONCURRENCY = 6
-    let cursor = 0
-    const workers = Array.from({ length: Math.min(CONCURRENCY, stillMissing.length) }, async () => {
-      while (cursor < stillMissing.length) {
-        const id = stillMissing[cursor]
-        cursor += 1
-        await fetchSingleHostAttr(id)
+  let currentBatchPromise = null
+  if (pending.length) {
+    currentBatchPromise = (async () => {
+      try {
+        await warmupFromAcmList()
+        const stillMissing = pending.filter(id => !hostLabelMap[id])
+        if (!stillMissing.length) return
+
+        const CONCURRENCY = 6
+        let cursor = 0
+        const workers = Array.from({ length: Math.min(CONCURRENCY, stillMissing.length) }, async () => {
+          while (cursor < stillMissing.length) {
+            const id = stillMissing[cursor]
+            cursor += 1
+            await fetchSingleHostAttr(id)
+          }
+        })
+        await Promise.allSettled(workers)
+      } finally {
+        pending.forEach(id => {
+          if (inFlightPromises.get(id) === currentBatchPromise) {
+            inFlightPromises.delete(id)
+          }
+        })
       }
-    })
-    await Promise.allSettled(workers)
-  } finally {
-    pending.forEach(id => inFlightIds.delete(id))
+    })()
+
+    pending.forEach(id => inFlightPromises.set(id, currentBatchPromise))
+  }
+
+  const allPromises = currentBatchPromise
+    ? [...waitingPromises, currentBatchPromise]
+    : waitingPromises
+  if (allPromises.length) {
+    await Promise.allSettled(allPromises)
   }
 }
 
@@ -245,7 +289,7 @@ export function resolveConfigHosts(config) {
 
 export function __resetHostLabelCacheForTest() {
   Object.keys(hostLabelMap).forEach(k => delete hostLabelMap[k])
-  inFlightIds.clear()
+  inFlightPromises.clear()
   batchWarmupPromise = null
   batchWarmupDone = false
 }

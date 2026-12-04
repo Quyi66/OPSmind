@@ -83,7 +83,7 @@
             <div class="host-chips" style="display: flex; flex-wrap: wrap; gap: 8px">
               <el-tag
                 v-for="host in displayedSelectedTags"
-                :key="host.key || host.value"
+                :key="getHostSelectionKey(host) || undefined"
                 closable
                 type="primary"
                 size="default"
@@ -445,21 +445,43 @@ function initCiTypes() {
     })
 }
 
-function getHostCiType(host) {
+function getExplicitHostCiType(host) {
   if (typeof host === 'object' && host !== null) {
     return host.assetType || host.ciType || ''
   }
-  return activeCiType.value
+  return ''
 }
 
-function normalizeHostForCiType(host) {
+function getHostSelectionKey(host) {
+  const key = typeof host === 'object' && host !== null ? (host.key ?? host.id ?? host.value) : host
+  const normalizedKey = String(key ?? '').trim()
+  if (!normalizedKey) return ''
+  const ciType = getExplicitHostCiType(host) || activeCiType.value
+  return JSON.stringify([ciType, host?.runType || '', normalizedKey])
+}
+
+function isHostVisibleInActiveCiType(host) {
+  const explicitType = getExplicitHostCiType(host)
+  return !explicitType || explicitType === activeCiType.value
+}
+
+function cloneHostItem(host) {
   if (typeof host === 'object' && host !== null) {
-    return {
-      ...host,
-      assetType: host.assetType || host.ciType || activeCiType.value
-    }
+    return { ...host }
   }
   return host
+}
+
+function dedupeHostSelections(hosts) {
+  const selectionsByKey = new Map()
+  for (const host of hosts) {
+    const key = getHostSelectionKey(host) || Symbol()
+    const previous = selectionsByKey.get(key)
+    if (!previous || (!getExplicitHostCiType(previous) && getExplicitHostCiType(host))) {
+      selectionsByKey.set(key, host)
+    }
+  }
+  return Array.from(selectionsByKey.values())
 }
 
 function normalizeSingleSelection(hosts = []) {
@@ -478,9 +500,9 @@ function syncSelectedHostsByCiType() {
     return
   }
 
-  selectedHostsByCiType.value = allSelectedHosts.value
-    .filter(host => getHostCiType(host) === activeCiType.value)
-    .map(host => normalizeHostForCiType(host))
+  selectedHostsByCiType.value = dedupeHostSelections(
+    allSelectedHosts.value.filter(isHostVisibleInActiveCiType)
+  ).map(cloneHostItem)
 }
 
 function mergeCurrentCiTypeSelection(currentSelection = []) {
@@ -488,11 +510,12 @@ function mergeCurrentCiTypeSelection(currentSelection = []) {
     return
   }
 
-  const otherSelections = allSelectedHosts.value.filter(
-    host => getHostCiType(host) !== activeCiType.value
-  )
+  const otherSelections = allSelectedHosts.value.filter(host => {
+    const explicitType = getExplicitHostCiType(host)
+    return Boolean(explicitType) && explicitType !== activeCiType.value
+  })
   const normalizedCurrentSelection = normalizeSingleSelection(
-    (currentSelection || []).map(host => normalizeHostForCiType(host))
+    (currentSelection || []).map(host => cloneHostItem(host))
   )
 
   if (isSingleSelector.value) {
@@ -501,7 +524,7 @@ function mergeCurrentCiTypeSelection(currentSelection = []) {
     return
   }
 
-  allSelectedHosts.value = [...otherSelections, ...normalizedCurrentSelection]
+  allSelectedHosts.value = dedupeHostSelections([...otherSelections, ...normalizedCurrentSelection])
 }
 
 function toggleShowHosts() {
@@ -509,8 +532,9 @@ function toggleShowHosts() {
 }
 
 function removeHost(host) {
-  const nextSelection = selectedHostsByCiType.value.filter(
-    item => item.key !== host.key && item.value !== host.value
+  const targetKey = getHostSelectionKey(host)
+  const nextSelection = selectedHostsByCiType.value.filter(item =>
+    targetKey ? getHostSelectionKey(item) !== targetKey : item !== host
   )
   mergeCurrentCiTypeSelection(nextSelection)
   selectedHostsByCiType.value = nextSelection
