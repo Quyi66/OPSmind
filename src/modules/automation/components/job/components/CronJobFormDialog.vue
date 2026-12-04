@@ -109,9 +109,14 @@
             <h4 class="form-section__title">{{ t('automation.schedule.params') }}</h4>
             <p class="form-section__subtitle">{{ t('automation.schedule.paramsHint') }}</p>
           </div>
-          <span class="form-section__count">{{ t('automation.schedule.itemCount', { count: jobParams.length }) }}</span>
+          <span class="form-section__count">
+            {{ t('automation.schedule.itemCount', { count: visibleJobParams.length }) }}
+          </span>
         </div>
-        <CronJobParamsSection :params="jobParams" :pipeline="formData.jobType === 'pipeline'" />
+        <CronJobParamsSection
+          :params="visibleJobParams"
+          :pipeline="formData.jobType === 'pipeline'"
+        />
       </div>
 
       <el-collapse v-model="expandedSections" class="advanced-settings">
@@ -175,6 +180,7 @@ import { t, currentLocale } from '@/core/i18n'
 import { ref, computed, watch } from 'vue'
 import { Calendar } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { isHiddenPipelineVariableType } from '@/modules/automation/utils/pipelineVariableVisibility.js'
 import CronGeneratorDialog from '../CronGeneratorDialog.vue'
 import CronJobParamsSection from './CronJobParamsSection.vue'
 import NextExecutionTimeDialog from './NextExecutionTimeDialog.vue'
@@ -243,13 +249,19 @@ const {
   initializeFromJob
 } = useCronJobForm(props, emit)
 
+const visibleJobParams = computed(() =>
+  formData.value.jobType === 'pipeline'
+    ? jobParams.value.filter(param => !isHiddenPipelineVariableType(param.type))
+    : jobParams.value
+)
+
 const showParamsSection = computed(() => {
   const hasSelectedJob = isMultipleJobType.value
     ? multipleJobIds.value.length > 0
     : !!formData.value.jobId
 
   return (
-    jobParams.value.length > 0 &&
+    visibleJobParams.value.length > 0 &&
     (hasSelectedJob || ['cmd', 'audit'].includes(formData.value.jobType))
   )
 })

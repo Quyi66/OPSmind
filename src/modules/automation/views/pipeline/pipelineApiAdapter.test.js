@@ -349,7 +349,32 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     expect(issues).toContain('探活重试间隔须为 1~300 秒')
 
     const badUpgrade = makeTask('patch-upgrade-bundle', '升级软件包', 'yum -y update + reboot', { params: { waitTimeoutSec: 0 } })
-    expect(getTaskValidationIssues(badUpgrade)).toContain('重连超时须为大于 0 的秒数')
+    expect(getTaskValidationIssues(badUpgrade)).toContain('重连超时须为 1~86400 秒的整数')
+  })
+
+  it('rejects plugin inputs above their maximums and bounds serialized numbers', () => {
+    const probe = makeTask('service-probe', '健康探活', 'https://app/health', {
+      params: { retries: 101 }
+    })
+    const upgrade = makeTask('patch-upgrade-bundle', '升级软件包', '', {
+      params: { waitTimeoutSec: 86401 }
+    })
+    const config = makeConfig([
+      makeStage('变更', [makeJob('主机组', [probe, upgrade], 'h1', { hosts: ['h1'] })])
+    ])
+    const [probeTask, upgradeTask] = config.stages[0].jobs[0].tasks
+
+    expect(validateConfig(config)).toContain('探活重试次数须为 0~100 的整数')
+    probeTask.params.retries = 100
+    expect(validateConfig(config)).toContain('重连超时须为 1~86400 秒的整数')
+    upgradeTask.params.waitTimeoutSec = 86400
+    expect(validateConfig(config)).toBe('')
+
+    probeTask.params.retries = 101
+    upgradeTask.params.waitTimeoutSec = 86401
+    const [apiProbe, apiUpgrade] = toApiModel(config).stages[0].jobs[0].tasks
+    expect(apiProbe.inputs.retries).toBe(100)
+    expect(apiUpgrade.inputs.waitTimeoutSec).toBe(86400)
   })
 
   it('allows variable references in numeric plugin inputs and defaults patch-upgrade timeoutMinutes to 60', () => {

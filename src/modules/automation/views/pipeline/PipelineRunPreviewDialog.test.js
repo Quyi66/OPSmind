@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { ElCheckbox } from 'element-plus'
+import { ElCheckbox, ElMessage } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setLocale } from '@/core/i18n'
+import { setLocale, t } from '@/core/i18n'
 import { previewPipelineBuild } from '@/modules/automation/api/pipeline'
 import PipelineRunPreviewDialog from './PipelineRunPreviewDialog.vue'
 
@@ -11,10 +11,22 @@ vi.mock('@/modules/automation/api/pipeline', () => ({
   unwrapPipelineData: response => response?.data,
   uploadPipelineFile: vi.fn()
 }))
+vi.mock('@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue', () => ({
+  default: {
+    props: ['modelValue', 'disabled'],
+    emits: ['update:modelValue'],
+    template: '<div class="mock-acm-device-selector" />'
+  }
+}))
+vi.mock('./usePipelineHostLabels.js', async importOriginal => ({
+  ...(await importOriginal()),
+  resolveConfigHosts: vi.fn(),
+  resolveHostIds: vi.fn()
+}))
 
 let wrapper
 
-function openPreview({ isRemote = false, fixedDatabaseTask = false } = {}) {
+function openPreview({ isRemote = false, fixedDatabaseTask = false, variables = [] } = {}) {
   const stages = [
     {
       id: 'deploy',
@@ -40,7 +52,7 @@ function openPreview({ isRemote = false, fixedDatabaseTask = false } = {}) {
   wrapper = mount(PipelineRunPreviewDialog, {
     props: {
       visible: true,
-      pipeline: { id: 'pipeline', isRemote, versions: [{ number: 1, config: { stages } }] }
+      pipeline: { id: 'pipeline', isRemote, versions: [{ number: 1, config: { stages, variables } }] }
     },
     global: {
       components: { ElCheckbox },
@@ -48,6 +60,13 @@ function openPreview({ isRemote = false, fixedDatabaseTask = false } = {}) {
         'el-alert': true,
         'el-drawer': { template: '<div><slot /><slot name="footer" /></div>' },
         'el-button': { template: '<button><slot /></button>' },
+        'el-form': { template: '<div><slot /></div>' },
+        'el-form-item': { template: '<div><slot /></div>' },
+        'el-input': {
+          props: ['modelValue'],
+          emits: ['update:modelValue'],
+          template: `<input :value="modelValue" @input="$emit('update:modelValue', $event.target.value)" />`
+        },
         'el-option': true,
         'el-select': true,
         'el-switch': true,
@@ -69,6 +88,7 @@ beforeEach(async () => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -195,5 +215,52 @@ describe('pipeline run preview selection', () => {
     expect(wrapper.emitted('launch')).toEqual([
       [expect.objectContaining({ skipPaths: ['deploy/web'] })]
     ])
+  })
+
+  it('hides host and file parameters while using their saved defaults for remote runs', async () => {
+    vi.useFakeTimers()
+    previewPipelineBuild.mockResolvedValue({ data: { stages: [] } })
+    const variables = [
+      { key: 'targets', label: '目标主机', type: 'hosts', defaultValue: 'host-1', isParam: true, required: true },
+      { key: 'pkg', label: '安装包', type: 'file', defaultValue: 'file-999', isParam: true, required: true },
+      { key: 'fallback', label: '备用主机', type: 'hosts', defaultValue: 'host-2', isParam: false },
+      { key: 'comment', label: '说明', type: 'string', defaultValue: 'initial', isParam: true },
+      { key: 'env', label: '固定环境', type: 'string', defaultValue: 'prod', isParam: false },
+      { key: 'token', label: '固定密钥', type: 'string', defaultValue: 'secret-val', isParam: false, secret: true }
+    ]
+    openPreview({ isRemote: true, variables })
+
+    expect(wrapper.find('.mock-acm-device-selector').exists()).toBe(false)
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    await wrapper.get('.bk-preview-vars-row input').setValue('deploy')
+    const toggleBtn = wrapper.get('.bk-readonly-vars-toggle')
+    expect(toggleBtn.text()).toContain('2')
+    await toggleBtn.trigger('click')
+    expect(wrapper.text()).not.toContain('备用主机')
+    expect(wrapper.text()).toContain('固定环境')
+    expect(wrapper.text()).toContain('prod')
+    expect(wrapper.text()).toContain('******')
+    expect(wrapper.text()).not.toContain('secret-val')
+
+    await button('执行构建').trigger('click')
+    await flushPromises()
+    const params = { targets: 'host-1', pkg: 'file-999', comment: 'deploy' }
+    expect(previewPipelineBuild).toHaveBeenCalledWith('pipeline', { params, skip: [] })
+    const [payload] = wrapper.emitted('launch')[0]
+    expect(payload.customParams).toEqual(params)
+  })
+
+  it('explains why a hidden required variable without a saved value prevents launch', async () => {
+    const warning = vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
+    openPreview({
+      isRemote: true,
+      variables: [{ key: 'pkg', label: '安装包', type: 'file', required: true, isParam: true }]
+    })
+
+    expect(wrapper.find('.bk-preview-vars-row').exists()).toBe(false)
+    await button('执行构建').trigger('click')
+    expect(warning).toHaveBeenCalledWith(t('pipeline.validation.hiddenVariableRequired', { name: '安装包' }))
+    expect(previewPipelineBuild).not.toHaveBeenCalled()
+    expect(wrapper.emitted('launch')).toBeUndefined()
   })
 })

@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setLocale } from '@/core/i18n'
+import { ElMessage } from 'element-plus'
+import { setLocale, t } from '@/core/i18n'
 import {
   fetchPipelineRunLogResult,
   fetchPipelineRunLogText
@@ -68,14 +69,20 @@ function makeRun(tasks) {
   }
 }
 
-function openRun(tasks, { run = makeRun(tasks), stubCanvas = true } = {}) {
+function openRun(tasks, { run = makeRun(tasks), stubCanvas = true, attachTo } = {}) {
   wrapper = mount(PipelineRunDetail, {
+    attachTo,
     props: { run, now: startedAt + 1000 },
     global: {
       stubs: {
         PipelineCanvas: stubCanvas,
         'el-button': { template: '<button><slot /></button>' },
         'el-checkbox': true,
+        'el-dialog': {
+          props: ['modelValue'],
+          template: '<div v-if="modelValue" role="dialog"><slot /><slot name="footer" /></div>'
+        },
+        'el-input': true,
         'el-radio-button': true,
         'el-radio-group': true,
         'el-table': {
@@ -112,6 +119,46 @@ afterEach(async () => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   await setLocale('zh-CN', { persist: false })
+})
+
+it.each([true, false])('reports the actual result of copying a runtime variable (%s)', async copied => {
+  const originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand')
+  const run = makeRun([])
+  run.vars = { env: 'prod' }
+  run.snapshot.variables = [{ key: 'env', type: 'string' }]
+
+  let copiedText
+  const execCommand = vi.fn(() => {
+    copiedText = document.activeElement.value
+    return copied
+  })
+  const success = vi.spyOn(ElMessage, 'success').mockImplementation(() => {})
+  const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
+  vi.stubGlobal('navigator', {})
+  Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+  try {
+    openRun([], { run, attachTo: document.body })
+    await wrapper.get('.bk-run-vars-btn').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    await dialog.get('.bk-run-vars-table button').trigger('click')
+    await flushPromises()
+
+    expect(execCommand).toHaveBeenCalledWith('copy')
+    expect(copiedText).toBe('prod')
+    expect(dialog.find('textarea').exists()).toBe(false)
+    if (copied) {
+      expect(success).toHaveBeenCalledWith(t('pipelineRun.detail.copiedValue'))
+      expect(error).not.toHaveBeenCalled()
+    } else {
+      expect(error).toHaveBeenCalledWith(t('automation.file.copyFailed'))
+      expect(success).not.toHaveBeenCalled()
+    }
+  } finally {
+    if (originalExecCommand) Object.defineProperty(document, 'execCommand', originalExecCommand)
+    else delete document.execCommand
+    success.mockRestore()
+    error.mockRestore()
+  }
 })
 
 describe('pipeline task logs', () => {
@@ -364,5 +411,88 @@ describe('pipeline task logs', () => {
     await setLocale('en-US', { persist: false })
     await flushPromises()
     expect(wrapper.text()).toContain('Unreachable hosts: 1, Failed tasks: 2')
+  })
+
+  it('counts visible runtime variables and step outputs and masks secret values', async () => {
+    const task = {
+      ...makeTask('check', [], 'success'),
+      apiKey: 'check',
+      name: '预检查',
+      outputs: { version: '2.4.1' }
+    }
+    const stage = {
+      id: 'stage-1',
+      name: '部署',
+      status: 'success',
+      jobs: [{ id: 'job-1', apiKey: 'web', name: '应用组', status: 'success', tasks: [task] }]
+    }
+    const run = {
+      id: 'build-vars',
+      number: 9,
+      status: 'success',
+      isRemote: true,
+      attempts: [{}],
+      createdAt: startedAt,
+      startedAt,
+      endedAt: startedAt + 5000,
+      vars: {
+        env: 'prod',
+        apiToken: '******',
+        deployTargets: 'host-1,host-2',
+        installFile: 'file-001',
+        'installFile.name': 'package.zip',
+        BUILD_NO: '9',
+        version: '2.4.1'
+      },
+      states: { check: { status: 'success', outputs: { version: '2.4.1' } } },
+      stages: [stage],
+      snapshot: {
+        variables: [
+          { key: 'env', label: '环境', type: 'string', defaultValue: 'test', isParam: true },
+          { key: 'apiToken', label: '密钥', type: 'string', defaultValue: '******', isParam: false, secret: true },
+          { key: 'deployTargets', label: '部署主机', type: 'HOST', isParam: true },
+          { key: 'installFile', label: '安装包', type: 'FILE', isParam: false }
+        ],
+        stages: [stage]
+      }
+    }
+
+    wrapper = mount(PipelineRunDetail, {
+      props: { run, now: startedAt + 6000 },
+      global: {
+        stubs: {
+          PipelineCanvas: true,
+          'el-button': { template: '<button><slot /></button>' },
+          'el-checkbox': true,
+          'el-dialog': {
+            props: ['modelValue'],
+            template: '<div v-if="modelValue" class="mock-dialog"><slot /><slot name="footer" /></div>'
+          },
+          'el-input': true,
+          'el-radio-button': true,
+          'el-radio-group': true,
+          'el-table': true,
+          'el-table-column': true,
+          'el-tag': { template: '<span><slot /></span>' },
+          teleport: true
+        }
+      }
+    })
+
+    const varsBtn = wrapper.get('.bk-run-vars-btn')
+    expect(varsBtn.text()).toBe(t('pipelineRun.detail.runtimeVarsWithCount', { count: 3 }))
+    await varsBtn.trigger('click')
+    expect(wrapper.get('.bk-run-vars-summary').text()).toBe(t('pipelineRun.detail.runtimeVarsCountSummary', { count: 3 }))
+    const dialogText = wrapper.get('.mock-dialog').text()
+    expect(dialogText).toContain('env')
+    expect(dialogText).toContain('prod')
+    expect(dialogText).toContain('apiToken')
+    expect(dialogText).toContain('******')
+    expect(dialogText).toContain('${web.check.version}')
+    expect(dialogText).toContain('2.4.1')
+    expect(dialogText).not.toContain('deployTargets')
+    expect(dialogText).not.toContain('installFile')
+    expect(dialogText).not.toContain('package.zip')
+    expect(dialogText).not.toContain('BUILD_NO')
   })
 })

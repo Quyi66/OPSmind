@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { setLocale } from '@/core/i18n'
@@ -335,10 +335,11 @@ it('renders service-probe and patch-upgrade-bundle forms aligned with backend in
     expect(wrapper.text()).toContain('总等待约 重试次数 × 间隔，接在重启后面时要覆盖业务启动时间')
     expect(wrapper.text()).toContain('仅作下发锚点')
 
-    const httpNumberInputs = wrapper.findAll('input[type="number"]')
-    await httpNumberInputs[0].setValue('30')
+    await wrapper.get('input[data-field="probe-timeout"]').setValue('30')
     expect(probeTask.params.timeout).toBe(30)
-    await httpNumberInputs[2].setValue('30')
+    await wrapper.get('input[data-field="probe-timeout"]').setValue('${timeout}')
+    expect(probeTask.params.timeout).toBe('${timeout}')
+    await wrapper.get('input[data-field="probe-interval"]').setValue('30')
     expect(probeTask.params.interval).toBe(30)
 
     await expectStatusTipBtn.trigger('click')
@@ -348,9 +349,10 @@ it('renders service-probe and patch-upgrade-bundle forms aligned with backend in
     expect(wrapper.text()).not.toContain('期望状态码')
     expect(visibleTip()).toBeNull()
 
-    const tcpNumberInputs = wrapper.findAll('input[type="number"]')
-    await tcpNumberInputs[0].setValue('8080')
+    await wrapper.get('input[data-field="probe-port"]').setValue('8080')
     expect(probeTask.params.port).toBe(8080)
+    await wrapper.get('input[data-field="probe-port"]').setValue('${tcp_port}')
+    expect(probeTask.params.port).toBe('${tcp_port}')
 
     probeTask.params.probeType = 'host'
     await flushPromises()
@@ -381,10 +383,119 @@ it('renders service-probe and patch-upgrade-bundle forms aligned with backend in
     expect(wrapper.text()).not.toContain('包管理器策略')
     expect(wrapper.text()).not.toContain('仅更新安全补丁')
 
-    const waitInput = wrapper.findAll('input[type="number"]')[0]
-    await waitInput.setValue('600')
+    await wrapper.get('input[data-field="patch-wait-timeout"]').setValue('600')
     expect(upgradeTask.params.waitTimeoutSec).toBe(600)
+    await wrapper.get('input[data-field="patch-wait-timeout"]').setValue('${wait_sec}')
+    expect(upgradeTask.params.waitTimeoutSec).toBe('${wait_sec}')
   } finally {
     wrapper.unmount()
+  }
+})
+
+it('inserts visible pipeline variables and upstream step outputs via the variable picker', async () => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  const firstTask = reactive({
+    id: 'task-1',
+    apiKey: 'check',
+    atomCode: 'cmd-exec',
+    name: '预检查',
+    params: { command: 'echo ok' },
+    flowControl: {}
+  })
+  const secondTask = reactive({
+    id: 'task-2',
+    apiKey: 'deploy',
+    atomCode: 'cmd-exec',
+    name: '部署',
+    params: { command: '' },
+    flowControl: {}
+  })
+  const job = reactive({ id: 'job-1', apiKey: 'web', name: '应用组', hosts: ['host-1'], tasks: [firstTask, secondTask] })
+  const stage = reactive({ id: 'stage-1', name: '发布阶段', jobs: [job] })
+  const config = reactive({
+    variables: [
+      { key: 'env', label: '环境', type: 'string' },
+      { key: 'pkg', label: '安装包', type: 'file' },
+      { key: 'targets', label: '目标主机', type: 'hosts' },
+      { key: 'region', label: '区域', type: 'string' },
+      { key: 'cluster', label: '集群', type: 'string' },
+      { key: 'version', label: '版本', type: 'string' },
+      { key: 'batch', label: '批次', type: 'string' },
+      { key: 'approved', label: '已批准', type: 'boolean' }
+    ],
+    stages: [stage]
+  })
+  const Slot = { template: '<div><slot /></div>' }
+  const wrapper = mount(PipelineConfigDrawer, {
+    attachTo: document.body,
+    props: {
+      visible: true,
+      inline: true,
+      config,
+      selectionType: 'task',
+      stage,
+      job,
+      task: secondTask,
+      systemTools: []
+    },
+    global: {
+      stubs: {
+        'el-alert': true,
+        'el-button': { template: '<button><slot /></button>' },
+        'el-form': Slot,
+        'el-form-item': { props: ['label'], template: '<div><label><slot name="label">{{ label }}</slot></label><slot /></div>' },
+        'el-select': Slot,
+        'el-option': true,
+        'el-input': Input,
+        'el-input-number': true,
+        'el-checkbox': true,
+        'el-radio': true,
+        'el-radio-group': Slot,
+        'el-tag': true
+      }
+    }
+  })
+
+  try {
+    const trigger = wrapper.get('.bk-var-picker__btn')
+    const body = new DOMWrapper(document.body)
+    await trigger.trigger('click')
+    await flushPromises()
+    const menu = body.get('.bk-var-picker__menu')
+    expect(wrapper.find('.bk-var-picker__menu').exists()).toBe(false)
+    const menuText = menu.text()
+    expect(menuText).toContain('${env}')
+    expect(menuText).toContain('${approved}')
+    expect(menuText).not.toContain('${pkg}')
+    expect(menuText).not.toContain('${pkg.name}')
+    expect(menuText).not.toContain('${targets}')
+    expect(menuText).not.toContain('${PIPELINE_ID}')
+    expect(menuText).toContain('${web.check.KEY}')
+
+    await menu.get('input').setValue('web.check')
+    const [outputItem] = menu.findAll('.bk-var-picker__item')
+    expect(outputItem.text()).toContain('${web.check.KEY}')
+    await outputItem.trigger('click')
+    expect(secondTask.params.command).toContain('${web.check.KEY}')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+
+    await trigger.trigger('click')
+    await flushPromises()
+    const search = body.get('.bk-var-picker__menu input')
+    expect(search.element.value).toBe('')
+    await search.trigger('keydown', { key: 'Escape' })
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+
+    await trigger.trigger('click')
+    await body.trigger('click')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+  } finally {
+    wrapper.unmount()
+    vi.unstubAllGlobals()
   }
 })

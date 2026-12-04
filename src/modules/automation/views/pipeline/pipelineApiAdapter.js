@@ -17,6 +17,8 @@ import {
   makeTask,
   normalizeConfig,
   normalizePipeline,
+  PATCH_RECONNECT_TIMEOUT_LIMIT,
+  PROBE_RETRY_LIMIT,
   stageRunsAfterFailure
 } from './pipelineModel.js'
 
@@ -195,7 +197,7 @@ function mapUiTaskToApi(task, usedTaskKeys) {
       : resolveNumericOrVar(rawPort, { defaultValue: undefined, min: 1, max: 65535 })
     const expectStatus = String(task.params?.expectStatus ?? '').trim()
     const timeout = resolveNumericOrVar(task.params?.timeout ?? task.timeout, { defaultValue: 10, min: 1, max: 60 })
-    const retries = resolveNumericOrVar(task.params?.retries, { defaultValue: 2, min: 0 })
+    const retries = resolveNumericOrVar(task.params?.retries, { defaultValue: 2, min: 0, max: PROBE_RETRY_LIMIT })
     const interval = resolveNumericOrVar(task.params?.interval, { defaultValue: 10, min: 1, max: 300 })
     inputs = {
       probeType,
@@ -208,7 +210,11 @@ function mapUiTaskToApi(task, usedTaskKeys) {
     }
   } else if (atomCode === 'patch-upgrade-bundle') {
     plugin = 'patch-upgrade-bundle'
-    const waitTimeoutSec = resolveNumericOrVar(task.params?.waitTimeoutSec, { defaultValue: 300, min: 1 })
+    const waitTimeoutSec = resolveNumericOrVar(task.params?.waitTimeoutSec, {
+      defaultValue: 300,
+      min: 1,
+      max: PATCH_RECONNECT_TIMEOUT_LIMIT
+    })
     inputs = {
       waitTimeoutSec
     }

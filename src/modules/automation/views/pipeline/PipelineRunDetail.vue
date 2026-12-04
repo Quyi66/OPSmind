@@ -27,6 +27,14 @@
         <div class="bk-run-topbar__right">
           <el-button
             size="small"
+            class="bk-run-vars-btn"
+            @click="openRuntimeVarsDialog"
+          >
+            <i class="fas fa-sliders-h" style="margin-right: 4px" aria-hidden="true" />
+            {{ t('pipelineRun.detail.runtimeVarsWithCount', { count: totalRuntimeVarCount }) }}
+          </el-button>
+          <el-button
+            size="small"
             text
             class="bk-summary-toggle-btn"
             @click="summaryCollapsed = !summaryCollapsed"
@@ -367,14 +375,136 @@
         </el-button>
       </template>
       </el-dialog>
+
+      <!-- 运行变量与步骤输出总览弹窗 -->
+      <el-dialog
+        v-model="varsDialogVisible"
+        :title="t('pipelineRun.detail.runtimeVarsTitle')"
+        width="780px"
+        append-to-body
+      >
+        <div class="bk-run-vars-dialog">
+          <div class="bk-run-vars-toolbar">
+            <el-input
+              v-model.trim="varsKeyword"
+              size="small"
+              clearable
+              :placeholder="t('pipelineRun.detail.searchRuntimeVars')"
+              style="max-width: 280px"
+            />
+            <span class="bk-run-vars-summary">
+              {{ t('pipelineRun.detail.runtimeVarsCountSummary', { count: totalRuntimeVarCount }) }}
+            </span>
+          </div>
+
+          <div v-if="!hasFilteredRuntimeVars" class="bk-run-vars-empty">
+            {{ t('pipelineRun.detail.noRuntimeVars') }}
+          </div>
+
+          <template v-else>
+            <section v-if="filteredDefinedVars.length" class="bk-run-vars-section">
+              <h4 class="bk-run-vars-section__title">
+                {{ t('pipelineRun.detail.pipelineVariablesSection', { count: filteredDefinedVars.length }) }}
+              </h4>
+              <table class="bk-run-vars-table">
+                <thead>
+                  <tr>
+                    <th style="width: 34%">{{ t('pipelineRun.detail.varNameCol') }}</th>
+                    <th>{{ t('pipelineRun.detail.varValueCol') }}</th>
+                    <th style="width: 68px">{{ t('pipelineRun.detail.actions') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="item in filteredDefinedVars" :key="item.key">
+                    <td>
+                      <div class="bk-run-var-key-cell">
+                        <code>{{ item.key }}</code>
+                        <span v-if="item.label && item.label !== item.key" class="bk-run-var-label">{{ item.label }}</span>
+                        <span v-if="item.secret" class="bk-run-var-badge bk-run-var-badge--secret">{{ t('pipelineRun.detail.secretBadge') }}</span>
+                        <span v-if="!item.editable" class="bk-run-var-badge">{{ t('pipelineRun.detail.readonlyBadge') }}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="bk-run-var-value" :title="item.displayValue">{{ item.displayValue }}</span>
+                    </td>
+                    <td>
+                      <el-button
+                        v-if="!item.secret && item.copyValue"
+                        type="primary"
+                        link
+                        size="small"
+                        @click="copyRuntimeVarValue(item.copyValue, $event.currentTarget)"
+                      >
+                        {{ t('pipelineRun.detail.copyValue') }}
+                      </el-button>
+                      <span v-else class="bk-run-var-muted">—</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section v-if="filteredStepOutputs.length" class="bk-run-vars-section">
+              <h4 class="bk-run-vars-section__title">
+                {{ t('pipelineRun.detail.stepOutputsSection', { count: filteredStepOutputs.length }) }}
+              </h4>
+              <table class="bk-run-vars-table">
+                <thead>
+                  <tr>
+                    <th style="width: 36%">{{ t('pipelineRun.detail.outputKeyCol') }}</th>
+                    <th>{{ t('pipelineRun.detail.varValueCol') }}</th>
+                    <th style="width: 68px">{{ t('pipelineRun.detail.actions') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="item in filteredStepOutputs" :key="item.id">
+                    <td>
+                      <div class="bk-run-var-key-cell">
+                        <code>{{ item.key }}</code>
+                        <span class="bk-run-var-label" :title="item.source">{{ item.source }}</span>
+                      </div>
+                      <div class="bk-run-var-ref">
+                        <code>{{ item.reference }}</code>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="bk-run-var-value" :title="item.value">{{ item.value || '—' }}</span>
+                    </td>
+                    <td>
+                      <el-button
+                        v-if="item.value"
+                        type="primary"
+                        link
+                        size="small"
+                        @click="copyRuntimeVarValue(item.value, $event.currentTarget)"
+                      >
+                        {{ t('pipelineRun.detail.copyValue') }}
+                      </el-button>
+                      <span v-else class="bk-run-var-muted">—</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+          </template>
+        </div>
+        <template #footer>
+          <el-button size="small" type="primary" @click="varsDialogVisible = false">
+            {{ t('pipelineRun.detail.closeDialog') }}
+          </el-button>
+        </template>
+      </el-dialog>
     </div>
   </Teleport>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import { t } from '@/core/i18n'
+import { isHiddenPipelineVariableType } from '@/modules/automation/utils/pipelineVariableVisibility.js'
 import PipelineCanvas from './PipelineCanvas.vue'
+import { copyPipelineText } from './pipelineClipboard.js'
 import {
   ACTIVE_STATUSES,
   containsPipelineVariableRef,
@@ -393,7 +523,11 @@ import {
   TRIGGERS
 } from './pipelineModel.js'
 import { usePipelineTaskLogs } from './usePipelineTaskLogs.js'
-import { getHostEnvironmentLabel } from './usePipelineHostLabels.js'
+import {
+  getHostDisplayLabel,
+  getHostEnvironmentLabel,
+  resolveHostIds
+} from './usePipelineHostLabels.js'
 
 const props = defineProps({
   run: { type: Object, required: true },
@@ -464,6 +598,153 @@ const reviewDialogVisible = ref(false)
 const reviewDialogMode = ref('both') // 'approve' | 'reject' | 'both'
 const reviewComment = ref('')
 const reviewParamDraft = ref([])
+
+const varsDialogVisible = ref(false)
+const varsKeyword = ref('')
+
+const rawRuntimeVars = computed(() => {
+  if (props.run?.vars && typeof props.run.vars === 'object' && Object.keys(props.run.vars).length) {
+    return props.run.vars
+  }
+  if (props.run?.runtimeVars && typeof props.run.runtimeVars === 'object') {
+    return props.run.runtimeVars
+  }
+  return {}
+})
+
+const snapshotVariables = computed(() => {
+  const fromSnapshot = props.run?.snapshot?.variables
+  if (Array.isArray(fromSnapshot) && fromSnapshot.length) return fromSnapshot
+  const fromConfig = props.run?.config?.variables
+  return Array.isArray(fromConfig) ? fromConfig : []
+})
+
+function splitHostIds(raw) {
+  return String(raw ?? '')
+    .replaceAll('，', ',')
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean)
+}
+
+const definedVariableRows = computed(() => {
+  const vars = rawRuntimeVars.value
+  return snapshotVariables.value
+    .filter(v => v && String(v.key || '').trim() && !isHiddenPipelineVariableType(v.type))
+    .map(v => {
+      const key = String(v.key).trim()
+      const secret = Boolean(v.secret)
+      const type = String(v.type || 'string').trim().toLowerCase()
+      const editable = v.isParam !== undefined ? Boolean(v.isParam) : v.editable !== false
+      const hasRuntime = Object.prototype.hasOwnProperty.call(vars, key)
+      const rawVal = hasRuntime ? vars[key] : (v.defaultValue ?? v.value ?? '')
+      let displayValue = '—'
+      let copyValue = ''
+
+      if (secret) {
+        displayValue = '******'
+      } else if (type === 'hosts') {
+        const ids = splitHostIds(rawVal)
+        displayValue = ids.length ? ids.map(id => getHostDisplayLabel(id)).join(', ') : '—'
+        copyValue = ids.length ? displayValue : ''
+      } else if (type === 'boolean') {
+        displayValue = rawVal === true || String(rawVal).trim().toLowerCase() === 'true' ? 'true' : 'false'
+        copyValue = displayValue
+      } else if (type === 'file') {
+        const fileName = String(vars[`${key}.name`] ?? '').trim()
+        const textVal = String(rawVal ?? '').trim()
+        displayValue = fileName ? (textVal && textVal !== fileName ? `${fileName} (${textVal})` : fileName) : (textVal || '—')
+        copyValue = textVal || fileName
+      } else {
+        const textVal = String(rawVal ?? '')
+        displayValue = textVal !== '' ? textVal : '—'
+        copyValue = textVal
+      }
+
+      return {
+        key,
+        label: String(v.label || '').trim(),
+        type,
+        secret,
+        editable,
+        rawValue: rawVal,
+        displayValue,
+        copyValue
+      }
+    })
+})
+
+const stepOutputRows = computed(() => {
+  const stages = Array.isArray(props.run?.stages) && props.run.stages.length
+    ? props.run.stages
+    : (Array.isArray(props.run?.snapshot?.stages) ? props.run.snapshot.stages : [])
+  const rows = []
+  stages.forEach(stage => {
+    ;(stage?.jobs || []).forEach(job => {
+      const jobKey = job?.apiKey || job?.id || ''
+      ;(job?.tasks || []).forEach(task => {
+        const taskKey = task?.apiKey || task?.id || ''
+        const outputs =
+          (task?.outputs && typeof task.outputs === 'object' && Object.keys(task.outputs).length
+            ? task.outputs
+            : props.run?.states?.[task?.id]?.outputs) || {}
+        Object.entries(outputs).forEach(([outKey, outVal]) => {
+          rows.push({
+            id: `${jobKey}.${taskKey}.${outKey}`,
+            key: outKey,
+            reference: `\${${jobKey}.${taskKey}.${outKey}}`,
+            source: [stage?.name, job?.name, task?.name].filter(Boolean).join(' / '),
+            value: String(outVal ?? '')
+          })
+        })
+      })
+    })
+  })
+  return rows
+})
+
+const totalRuntimeVarCount = computed(
+  () => definedVariableRows.value.length + stepOutputRows.value.length
+)
+
+function matchesVarKeyword(parts) {
+  const q = varsKeyword.value.toLowerCase()
+  if (!q) return true
+  return parts.some(part => String(part ?? '').toLowerCase().includes(q))
+}
+
+const filteredDefinedVars = computed(() =>
+  definedVariableRows.value.filter(item =>
+    matchesVarKeyword([item.key, item.label, item.displayValue])
+  )
+)
+
+const filteredStepOutputs = computed(() =>
+  stepOutputRows.value.filter(item =>
+    matchesVarKeyword([item.key, item.reference, item.source, item.value])
+  )
+)
+
+const hasFilteredRuntimeVars = computed(
+  () => filteredDefinedVars.value.length > 0 || filteredStepOutputs.value.length > 0
+)
+
+function openRuntimeVarsDialog() {
+  varsKeyword.value = ''
+  varsDialogVisible.value = true
+  const hostIds = definedVariableRows.value
+    .filter(item => item.type === 'hosts' && !item.secret)
+    .flatMap(item => splitHostIds(item.rawValue))
+  if (hostIds.length) void resolveHostIds(hostIds)
+}
+
+async function copyRuntimeVarValue(value, trigger) {
+  if (await copyPipelineText(value, trigger)) {
+    ElMessage.success(t('pipelineRun.detail.copiedValue'))
+  } else {
+    ElMessage.error(t('automation.file.copyFailed'))
+  }
+}
 
 const reviewDialogTitle = computed(() => {
   const stageName = currentApprovalStage.value?.name || ''
@@ -1389,6 +1670,124 @@ async function downloadLogs() {
 
 .bk-task-host-results {
   border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.bk-run-vars-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+
+.bk-run-vars-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bk-run-vars-summary {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.bk-run-vars-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.bk-run-vars-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bk-run-vars-section__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.bk-run-vars-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+
+  th,
+  td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  th {
+    background: var(--el-fill-color-lighter);
+    color: var(--el-text-color-secondary);
+    font-weight: 600;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+}
+
+.bk-run-var-key-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  code {
+    color: var(--el-color-primary);
+    font-size: 12px;
+  }
+}
+
+.bk-run-var-label {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+.bk-run-var-ref {
+  margin-top: 2px;
+
+  code {
+    font-size: 11px;
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.bk-run-var-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  background: var(--el-fill-color);
+  color: var(--el-text-color-secondary);
+}
+
+.bk-run-var-badge--secret {
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning-dark-2);
+}
+
+.bk-run-var-value {
+  display: block;
+  color: var(--el-text-color-primary);
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+
+.bk-run-var-muted {
+  color: var(--el-text-color-placeholder);
 }
 
 @media (max-width: 900px) {

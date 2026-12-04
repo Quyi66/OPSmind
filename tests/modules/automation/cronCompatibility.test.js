@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, reactive } from 'vue'
 import { flushPromises, shallowMount } from '@vue/test-utils'
+import { t } from '@/core/i18n'
 import { useCronJobForm } from '@/modules/automation/components/job/composables/useCronJobForm'
 import { useCronJobActions } from '@/modules/automation/components/job/composables/useCronJobActions'
 import * as api from '@/modules/automation/api/jao'
@@ -116,7 +117,7 @@ describe('定时任务去除应用展示后的接口兼容', () => {
     })
   })
 
-  it('编辑流水线计划时校验已保存的选项，保留主机 ID 和 false，并忽略不可编辑变量', async () => {
+  it('编辑流水线计划时校验参数，保留隐藏的主机与文件 ID 和 false，并忽略不可编辑变量', async () => {
     const fixture = {
       id: 42,
       jobType: 'pipeline',
@@ -126,6 +127,7 @@ describe('定时任务去除应用展示后的接口兼容', () => {
       jobParam: JSON.stringify({
         env: 'invalid',
         targets: [{ key: 'host-1', value: 'server-1' }],
+        attachment: 'file-1',
         locked: 'stale'
       })
     }
@@ -135,8 +137,8 @@ describe('定时任务去除应用展示后的接口兼容', () => {
       model: { variables: [
         { key: 'env', type: 'select', options: ['qa', 'prod'], required: true },
         { key: 'enabled', type: 'boolean', value: false, required: true },
-        { key: 'targets', type: 'hosts' },
-        { key: 'attachment', type: 'file' },
+        { key: 'targets', type: 'hosts', required: true },
+        { key: 'attachment', type: 'file', required: true },
         { key: 'token', type: 'string', secret: true, value: '******' },
         { key: 'locked', type: 'string', value: 'readonly', editable: false }
       ] }
@@ -147,7 +149,16 @@ describe('定时任务去除应用展示后的接口兼容', () => {
     expect(ElMessage.warning).toHaveBeenCalled()
     expect(api.updateCronJob).not.toHaveBeenCalled()
     form.jobParams.value.find(p => p.name === 'env').defaultValue = 'qa'
-    form.jobParams.value.find(p => p.name === 'attachment').defaultValue = 'file-1'
+    const attachment = form.jobParams.value.find(p => p.name === 'attachment')
+    expect(attachment.defaultValue).toBe('file-1')
+    attachment.defaultValue = ''
+    await form.handleSubmit()
+    expect(ElMessage.warning).toHaveBeenLastCalledWith(
+      t('pipeline.validation.hiddenVariableRequired', { name: 'attachment' })
+    )
+    expect(api.updateCronJob).not.toHaveBeenCalled()
+
+    attachment.defaultValue = 'file-1'
     await form.handleSubmit()
     expect(api.updateCronJob).toHaveBeenCalledWith(expect.objectContaining({
       jobParam: { env: 'qa', enabled: false, targets: ['host-1'], attachment: 'file-1' }

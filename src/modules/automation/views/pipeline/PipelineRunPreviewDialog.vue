@@ -31,9 +31,9 @@
               <el-input v-model.trim="form.note" :placeholder="t('pipeline.preview.noteHint')" />
             </el-form-item>
           </div>
-          <div v-if="paramVariables.length" class="bk-preview-vars-row">
+          <div v-if="visibleParamVariables.length" class="bk-preview-vars-row">
             <el-form-item
-              v-for="v in paramVariables"
+              v-for="v in visibleParamVariables"
               :key="v.key"
               :label="v.label || v.key"
               :required="Boolean(v.required)"
@@ -48,10 +48,17 @@
                     @change="onVarFileUpload($event, v.key)"
                   />
                   <i class="fas fa-upload" aria-hidden="true" />
-                  {{ uploadedFiles[v.key]?.name ? t('pipeline.preview.uploadAgain') : t('pipeline.preview.upload') }}
+                  {{ (uploadedFiles[v.key]?.name || form.customParams[v.key]) ? t('pipeline.preview.uploadAgain') : t('pipeline.preview.upload') }}
                 </label>
                 <span v-if="uploadedFiles[v.key]?.name" class="bk-file-badge" :title="uploadedFiles[v.key].name">
                   {{ uploadedFiles[v.key].name }}
+                </span>
+                <span
+                  v-else-if="form.customParams[v.key]"
+                  class="bk-file-badge"
+                  :title="String(form.customParams[v.key])"
+                >
+                  {{ formatPreviewFileLabel(form.customParams[v.key]) }}
                 </span>
                 <span v-else class="bk-file-placeholder">{{ t('pipeline.preview.noFile') }}</span>
               </div>
@@ -95,10 +102,10 @@
               />
 
               <!-- hosts 类型变量 -->
-              <el-input
+              <PipelineHostsVarInput
                 v-else-if="normalizeVarType(v.type) === 'hosts'"
                 v-model="form.customParams[v.key]"
-                :placeholder="t('pipeline.preview.hostsPlaceholder')"
+                :disabled="interactionLocked"
               />
 
               <!-- string 默认类型 -->
@@ -108,6 +115,32 @@
                 :placeholder="t('pipeline.preview.variable', { name: v.key })"
               />
             </el-form-item>
+          </div>
+          <div v-if="readonlyVariables.length" class="bk-preview-readonly-vars">
+            <button
+              type="button"
+              class="bk-readonly-vars-toggle"
+              :aria-expanded="readonlyVarsExpanded"
+              @click="readonlyVarsExpanded = !readonlyVarsExpanded"
+            >
+              <i
+                class="fas"
+                :class="readonlyVarsExpanded ? 'fa-chevron-down' : 'fa-chevron-right'"
+                aria-hidden="true"
+              />
+              <span>{{ t('pipeline.preview.readonlyVariables', { count: readonlyVariables.length }) }}</span>
+            </button>
+            <div v-if="readonlyVarsExpanded" class="bk-readonly-vars-grid">
+              <div v-for="v in readonlyVariables" :key="v.key" class="bk-readonly-var-item">
+                <span class="bk-readonly-var-name">
+                  <strong>{{ v.label || v.key }}</strong>
+                  <code>{{ v.key }}</code>
+                </span>
+                <span class="bk-readonly-var-value" :title="formatReadonlyVariableValue(v)">
+                  {{ formatReadonlyVariableValue(v) }}
+                </span>
+              </div>
+            </div>
           </div>
         </el-form>
       </section>
@@ -186,6 +219,7 @@ import { t } from '@/core/i18n'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import PipelineCanvas from './PipelineCanvas.vue'
+import PipelineHostsVarInput from './PipelineHostsVarInput.vue'
 import { latestVersion, makeId, normalizeConfig } from './pipelineModel.js'
 import {
   extractPipelineErrorMessage,
@@ -194,6 +228,9 @@ import {
   uploadPipelineFile
 } from '@/modules/automation/api/pipeline'
 import { isPipelineNodeSkipped, pipelineNodePath, toSkipPaths } from './pipelineApiAdapter.js'
+import { getPipelineFileName, rememberPipelineFileMeta } from './pipelineFileMeta.js'
+import { isHiddenPipelineVariableType } from '@/modules/automation/utils/pipelineVariableVisibility.js'
+import { getHostDisplayLabel, resolveHostIds } from './usePipelineHostLabels.js'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -209,11 +246,49 @@ const emit = defineEmits(['update:visible', 'launch'])
 const version = computed(() => (props.pipeline ? latestVersion(props.pipeline) : null))
 const config = computed(() => (version.value ? normalizeConfig(version.value.config) : null))
 const paramVariables = computed(() => (config.value?.variables || []).filter(v => v.isParam))
+const visibleParamVariables = computed(() =>
+  paramVariables.value.filter(v => !isHiddenPipelineVariableType(v.type))
+)
+const readonlyVariables = computed(() =>
+  (config.value?.variables || []).filter(v => !v.isParam && !isHiddenPipelineVariableType(v.type))
+)
+const readonlyVarsExpanded = ref(false)
 const savedSecretKeys = computed(() => new Set(
   props.pipeline?.isRemote
     ? paramVariables.value.filter(v => v.secret && v.defaultValue === '******').map(v => v.key)
     : []
 ))
+
+function formatPreviewFileLabel(fileId) {
+  const id = String(fileId || '').trim()
+  if (!id) return ''
+  return getPipelineFileName(id) || t('pipeline.preview.defaultFileId', { id })
+}
+
+function formatReadonlyVariableValue(variable) {
+  if (!variable) return '—'
+  if (variable.secret) return '******'
+  const varType = normalizeVarType(variable.type)
+  const raw = variable.defaultValue ?? variable.value
+  if (varType === 'boolean') {
+    return raw === true || String(raw).trim().toLowerCase() === 'true' ? 'true' : 'false'
+  }
+  if (varType === 'hosts') {
+    const ids = String(raw ?? '')
+      .replaceAll('，', ',')
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean)
+    if (!ids.length) return '—'
+    return ids.map(id => getHostDisplayLabel(id)).join(', ')
+  }
+  if (varType === 'file') {
+    const id = String(raw ?? '').trim()
+    return id ? formatPreviewFileLabel(id) : '—'
+  }
+  const text = String(raw ?? '').trim()
+  return text || '—'
+}
 
 const skippedTaskPaths = ref([])
 const uploadedFiles = reactive({})
@@ -385,6 +460,7 @@ async function onVarFileUpload(event, key) {
       const fileId = String(meta.id || '')
       if (!fileId) throw new Error(t('pipeline.preview.missingFileId'))
       uploadedFiles[key] = { id: fileId, name: meta.name || file.name, size: meta.size || file.size }
+      rememberPipelineFileMeta(fileId, uploadedFiles[key])
       // 对齐接口文档 3.4：file 变量启动参数直接传上传返回的 id
       form.customParams[key] = fileId
       ElMessage.success(t('pipeline.preview.uploaded', { name: uploadedFiles[key].name }))
@@ -411,7 +487,18 @@ watch(
     if (!open || !config.value) return
     form.note = ''
     skippedTaskPaths.value = []
+    readonlyVarsExpanded.value = false
     restoreDefaults()
+    const readonlyHostIds = readonlyVariables.value
+      .filter(v => normalizeVarType(v.type) === 'hosts' && !v.secret)
+      .flatMap(v =>
+        String(v.defaultValue ?? v.value ?? '')
+          .replaceAll('，', ',')
+          .split(',')
+          .map(item => item.trim())
+          .filter(Boolean)
+      )
+    if (readonlyHostIds.length) void resolveHostIds(readonlyHostIds)
     scheduleRemotePreview()
   },
   { immediate: true }
@@ -461,7 +548,10 @@ async function confirmLaunch() {
   }
   const missingParam = missingRequiredParameter()
   if (missingParam) {
-    ElMessage.warning(t('pipeline.preview.required', { name: missingParam.label || missingParam.key }))
+    const key = isHiddenPipelineVariableType(missingParam.type)
+      ? 'pipeline.validation.hiddenVariableRequired'
+      : 'pipeline.preview.required'
+    ElMessage.warning(t(key, { name: missingParam.label || missingParam.key }))
     return
   }
   confirming.value = true
@@ -590,6 +680,72 @@ async function confirmLaunch() {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px dashed var(--el-border-color-lighter);
+}
+
+.bk-preview-readonly-vars {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--el-border-color-lighter);
+}
+
+.bk-readonly-vars-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--el-color-primary);
+  }
+}
+
+.bk-readonly-vars-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  margin-top: 8px;
+}
+
+.bk-readonly-var-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.bk-readonly-var-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+
+  strong {
+    font-weight: 500;
+    color: var(--el-text-color-primary);
+  }
+
+  code {
+    font-size: 11px;
+    color: var(--el-color-primary);
+  }
+}
+
+.bk-readonly-var-value {
+  color: var(--el-text-color-regular);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bk-preview-file-field {

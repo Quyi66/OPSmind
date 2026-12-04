@@ -32,6 +32,7 @@
         <span v-else-if="param.fileName || param.defaultValue">
           {{
             param.fileName ||
+            getPipelineFileName(param.defaultValue) ||
             t('automation.schedule.pipelineParamFileId', { id: param.defaultValue })
           }}
         </span>
@@ -64,6 +65,10 @@ import {
   unwrapPipelineData,
   uploadPipelineFile
 } from '@/modules/automation/api/pipeline'
+import {
+  getPipelineFileName,
+  rememberPipelineFileMeta
+} from '@/modules/automation/views/pipeline/pipelineFileMeta'
 import {
   hostLabelMap,
   resolveHostIds
@@ -176,6 +181,7 @@ async function uploadFile(param, event) {
     if (!meta?.id) throw new Error(t('automation.schedule.pipelineParamUploadFailed'))
     param.defaultValue = String(meta.id)
     param.fileName = meta.name || file.name
+    rememberPipelineFileMeta(param.defaultValue, { name: param.fileName, size: meta.size || file.size })
   } catch (error) {
     if (props.params.includes(param)) {
       ElMessage.error(

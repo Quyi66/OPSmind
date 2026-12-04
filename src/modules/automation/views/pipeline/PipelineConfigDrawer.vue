@@ -68,6 +68,16 @@
                     </el-select>
                   </el-form-item>
                   <el-form-item :label="t('pipelineEditor.conditionExpression')">
+                    <template #label>
+                      <span class="bk-label-row">
+                        <span>{{ t('pipelineEditor.conditionExpression') }}</span>
+                        <PipelineVariablePicker
+                          :config="config"
+                          :stage-id="stage?.id"
+                          @select="token => (stage.when = appendVariableToken(stage.when, token))"
+                        />
+                      </span>
+                    </template>
                     <el-input v-model.trim="stage.when" :placeholder="t('pipelineEditor.conditionExample', { example: '${env} == prod' })" />
                   </el-form-item>
                 </div>
@@ -106,6 +116,16 @@
                     </el-select>
                   </el-form-item>
                   <el-form-item :label="t('pipelineEditor.reviewInstructions')">
+                    <template #label>
+                      <span class="bk-label-row">
+                        <span>{{ t('pipelineEditor.reviewInstructions') }}</span>
+                        <PipelineVariablePicker
+                          :config="config"
+                          :stage-id="stage?.id"
+                          @select="token => (stage.checkIn.description = appendVariableToken(stage.checkIn.description, token))"
+                        />
+                      </span>
+                    </template>
                     <el-input
                       v-model="stage.checkIn.description"
                       type="textarea"
@@ -170,12 +190,34 @@
                   <span>{{ t('pipelineEditor.chooseJobHostsHint', { reason: currentJobHostReq.reason }) }}</span>
                 </div>
                 <el-form-item :label="t('pipelineEditor.hostReferences')">
+                  <template #label>
+                    <span class="bk-label-row">
+                      <span>{{ t('pipelineEditor.hostReferences') }}</span>
+                      <PipelineVariablePicker
+                        :config="config"
+                        :stage-id="stage?.id"
+                        :job-id="job?.id"
+                        @select="token => (jobHostVarsText = appendVariableToken(jobHostVarsText, token, ','))"
+                      />
+                    </span>
+                  </template>
                   <el-input
                     v-model.trim="jobHostVarsText"
                     :placeholder="t('pipelineEditor.hostReferenceExample', { example: '${hosts}' })"
                   />
                 </el-form-item>
                 <el-form-item :label="t('pipelineEditor.conditionExpression')">
+                  <template #label>
+                    <span class="bk-label-row">
+                      <span>{{ t('pipelineEditor.conditionExpression') }}</span>
+                      <PipelineVariablePicker
+                        :config="config"
+                        :stage-id="stage?.id"
+                        :job-id="job?.id"
+                        @select="token => (job.when = appendVariableToken(job.when, token))"
+                      />
+                    </span>
+                  </template>
                   <el-input v-model.trim="job.when" :placeholder="t('pipelineEditor.conditionExample', { example: '${env} == prod' })" />
                 </el-form-item>
               </el-form>
@@ -309,6 +351,18 @@
                       :key="p.name"
                       :label="p.label || p.name"
                     >
+                      <template #label>
+                        <span class="bk-label-row">
+                          <span>{{ p.label || p.name }}</span>
+                          <PipelineVariablePicker
+                            :config="config"
+                            :stage-id="stage?.id"
+                            :job-id="job?.id"
+                            :task-id="task?.id"
+                            @select="token => (task.params.jobParams[p.name] = appendVariableToken(task.params.jobParams[p.name], token))"
+                          />
+                        </span>
+                      </template>
                       <el-input
                         v-model="task.params.jobParams[p.name]"
                         :type="p.secret ? 'password' : 'text'"
@@ -353,6 +407,18 @@
                       </el-select>
                     </el-form-item>
                     <el-form-item :label="t('pipelineEditor.scriptArguments')">
+                      <template #label>
+                        <span class="bk-label-row">
+                          <span>{{ t('pipelineEditor.scriptArguments') }}</span>
+                          <PipelineVariablePicker
+                            :config="config"
+                            :stage-id="stage?.id"
+                            :job-id="job?.id"
+                            :task-id="task?.id"
+                            @select="token => (task.params.argline = appendVariableToken(task.params.argline, token))"
+                          />
+                        </span>
+                      </template>
                       <el-input v-model="task.params.argline" :placeholder="t('pipelineEditor.scriptArgumentsPlaceholder', { variable: '${key}', output: '${jobKey.taskKey.KEY}' })" />
                     </el-form-item>
                   </div>
@@ -385,11 +451,24 @@
                     </el-select>
                   </el-form-item>
                   <el-form-item :label="t('pipelineEditor.commandBody')" required>
+                    <template #label>
+                      <span class="bk-label-row">
+                        <span>{{ t('pipelineEditor.commandBody') }}</span>
+                        <PipelineVariablePicker
+                          :config="config"
+                          :stage-id="stage?.id"
+                          :job-id="job?.id"
+                          :task-id="task?.id"
+                          @select="insertCommandVariable"
+                        />
+                      </span>
+                    </template>
                     <div class="bk-cmd-editor">
                       <div class="bk-cmd-editor__lines" aria-hidden="true">
                         <span v-for="n in cmdLineCount" :key="n">{{ n }}</span>
                       </div>
                       <textarea
+                        ref="cmdTextareaRef"
                         v-model="cmdContentValue"
                         class="bk-cmd-editor__textarea"
                         spellcheck="false"
@@ -454,6 +533,18 @@
                     :label="t(probeTypeValue === 'http' ? 'pipelineEditor.applicationUrl' : 'pipelineEditor.hostnameOrIp')"
                     required
                   >
+                    <template #label>
+                      <span class="bk-label-row">
+                        <span>{{ t(probeTypeValue === 'http' ? 'pipelineEditor.applicationUrl' : 'pipelineEditor.hostnameOrIp') }}</span>
+                        <PipelineVariablePicker
+                          :config="config"
+                          :stage-id="stage?.id"
+                          :job-id="job?.id"
+                          :task-id="task?.id"
+                          @select="token => (probeTargetValue = appendVariableToken(probeTargetValue, token))"
+                        />
+                      </span>
+                    </template>
                     <el-input
                       v-model.trim="probeTargetValue"
                       clearable
@@ -469,21 +560,41 @@
                   </el-form-item>
                   <div v-if="probeTypeValue === 'tcp'" class="bk-two-col">
                     <el-form-item :label="t('pipelineEditor.tcpPort')" required>
-                      <el-input-number
-                        v-model="probePortValue"
-                        :min="1"
-                        :max="65535"
-                        :step="1"
-                        step-strictly
+                      <template #label>
+                        <span class="bk-label-row">
+                          <span>{{ t('pipelineEditor.tcpPort') }}</span>
+                          <PipelineVariablePicker
+                            :config="config"
+                            :stage-id="stage?.id"
+                            :job-id="job?.id"
+                            :task-id="task?.id"
+                            @select="token => (probePortValue = token)"
+                          />
+                        </span>
+                      </template>
+                      <el-input
+                        v-model.trim="probePortValue"
+                        data-field="probe-port"
+                        :placeholder="t('pipelineEditor.probePortPlaceholder', { variable: '${port}' })"
                       />
                     </el-form-item>
                     <el-form-item :label="t('pipelineEditor.timeoutSeconds')">
-                      <el-input-number
-                        v-model="probeTimeoutValue"
-                        :min="1"
-                        :max="60"
-                        :step="1"
-                        step-strictly
+                      <template #label>
+                        <span class="bk-label-row">
+                          <span>{{ t('pipelineEditor.timeoutSeconds') }}</span>
+                          <PipelineVariablePicker
+                            :config="config"
+                            :stage-id="stage?.id"
+                            :job-id="job?.id"
+                            :task-id="task?.id"
+                            @select="token => (probeTimeoutValue = token)"
+                          />
+                        </span>
+                      </template>
+                      <el-input
+                        v-model.trim="probeTimeoutValue"
+                        data-field="probe-timeout"
+                        :placeholder="t('pipelineEditor.probeTimeoutPlaceholder', { variable: '${timeout}' })"
                       />
                     </el-form-item>
                   </div>
@@ -515,41 +626,81 @@
                       <el-input v-model.trim="probeExpectStatusValue" />
                     </el-form-item>
                     <el-form-item :label="t('pipelineEditor.timeoutSeconds')">
-                      <el-input-number
-                        v-model="probeTimeoutValue"
-                        :min="1"
-                        :max="60"
-                        :step="1"
-                        step-strictly
+                      <template #label>
+                        <span class="bk-label-row">
+                          <span>{{ t('pipelineEditor.timeoutSeconds') }}</span>
+                          <PipelineVariablePicker
+                            :config="config"
+                            :stage-id="stage?.id"
+                            :job-id="job?.id"
+                            :task-id="task?.id"
+                            @select="token => (probeTimeoutValue = token)"
+                          />
+                        </span>
+                      </template>
+                      <el-input
+                        v-model.trim="probeTimeoutValue"
+                        data-field="probe-timeout"
+                        :placeholder="t('pipelineEditor.probeTimeoutPlaceholder', { variable: '${timeout}' })"
                       />
                     </el-form-item>
                   </div>
                   <el-form-item v-else :label="t('pipelineEditor.timeoutSeconds')">
-                    <el-input-number
-                      v-model="probeTimeoutValue"
-                      :min="1"
-                      :max="60"
-                      :step="1"
-                      step-strictly
+                    <template #label>
+                      <span class="bk-label-row">
+                        <span>{{ t('pipelineEditor.timeoutSeconds') }}</span>
+                        <PipelineVariablePicker
+                          :config="config"
+                          :stage-id="stage?.id"
+                          :job-id="job?.id"
+                          :task-id="task?.id"
+                          @select="token => (probeTimeoutValue = token)"
+                        />
+                      </span>
+                    </template>
+                    <el-input
+                      v-model.trim="probeTimeoutValue"
+                      data-field="probe-timeout"
+                      :placeholder="t('pipelineEditor.probeTimeoutPlaceholder', { variable: '${timeout}' })"
                     />
                   </el-form-item>
                   <div class="bk-two-col">
                     <el-form-item :label="t('pipelineEditor.probeRetries')">
-                      <el-input-number
-                        v-model="probeRetriesValue"
-                        :min="0"
-                        :max="100"
-                        :step="1"
-                        step-strictly
+                      <template #label>
+                        <span class="bk-label-row">
+                          <span>{{ t('pipelineEditor.probeRetries') }}</span>
+                          <PipelineVariablePicker
+                            :config="config"
+                            :stage-id="stage?.id"
+                            :job-id="job?.id"
+                            :task-id="task?.id"
+                            @select="token => (probeRetriesValue = token)"
+                          />
+                        </span>
+                      </template>
+                      <el-input
+                        v-model.trim="probeRetriesValue"
+                        data-field="probe-retries"
+                        :placeholder="t('pipelineEditor.probeRetriesPlaceholder', { variable: '${retries}' })"
                       />
                     </el-form-item>
                     <el-form-item :label="t('pipelineEditor.probeInterval')">
-                      <el-input-number
-                        v-model="probeIntervalValue"
-                        :min="1"
-                        :max="300"
-                        :step="1"
-                        step-strictly
+                      <template #label>
+                        <span class="bk-label-row">
+                          <span>{{ t('pipelineEditor.probeInterval') }}</span>
+                          <PipelineVariablePicker
+                            :config="config"
+                            :stage-id="stage?.id"
+                            :job-id="job?.id"
+                            :task-id="task?.id"
+                            @select="token => (probeIntervalValue = token)"
+                          />
+                        </span>
+                      </template>
+                      <el-input
+                        v-model.trim="probeIntervalValue"
+                        data-field="probe-interval"
+                        :placeholder="t('pipelineEditor.probeIntervalPlaceholder', { variable: '${interval}' })"
                       />
                     </el-form-item>
                   </div>
@@ -602,12 +753,22 @@
                     </div>
                   </div>
                   <el-form-item :label="t('pipelineEditor.reconnectTimeout')">
-                    <el-input-number
-                      v-model="patchWaitTimeoutValue"
-                      :min="1"
-                      :max="86400"
-                      :step="30"
-                      step-strictly
+                    <template #label>
+                      <span class="bk-label-row">
+                        <span>{{ t('pipelineEditor.reconnectTimeout') }}</span>
+                        <PipelineVariablePicker
+                          :config="config"
+                          :stage-id="stage?.id"
+                          :job-id="job?.id"
+                          :task-id="task?.id"
+                          @select="token => (patchWaitTimeoutValue = token)"
+                        />
+                      </span>
+                    </template>
+                    <el-input
+                      v-model.trim="patchWaitTimeoutValue"
+                      data-field="patch-wait-timeout"
+                      :placeholder="t('pipelineEditor.reconnectTimeoutPlaceholder', { variable: '${wait_sec}' })"
                     />
                     <p class="bk-field-hint">
                       {{ t('pipelineEditor.patchUpgradeTimeoutHint') }}
@@ -694,6 +855,18 @@
                 </div>
 
                 <el-form-item :label="t('pipelineEditor.conditionExpression')">
+                  <template #label>
+                    <span class="bk-label-row">
+                      <span>{{ t('pipelineEditor.conditionExpression') }}</span>
+                      <PipelineVariablePicker
+                        :config="config"
+                        :stage-id="stage?.id"
+                        :job-id="job?.id"
+                        :task-id="task?.id"
+                        @select="token => (task.when = appendVariableToken(task.when, token))"
+                      />
+                    </span>
+                  </template>
                   <el-input
                     v-model.trim="task.when"
                     :placeholder="t('pipelineEditor.taskConditionPlaceholder', { example: '${env} == prod', or: '||' })"
@@ -850,10 +1023,12 @@ import { getJobDetail } from '@/modules/automation/api/jao'
 import { unwrapPipelineData } from '@/modules/automation/api/pipeline'
 import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
 import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
+import PipelineVariablePicker from './PipelineVariablePicker.vue'
 import { ATOM_MAP, COMMAND_TYPES } from './pipelineConstants.js'
 import { pipelineApiKey } from './pipelineApiAdapter.js'
 import {
   computeRetryWaitSec,
+  containsPipelineVariableRef,
   getEffectiveJobHosts,
   getGfsScriptFileName,
   getGfsScriptPath,
@@ -1374,17 +1549,60 @@ const probeTargetValue = computed({
   }
 })
 
+const cmdTextareaRef = ref(null)
+
+function appendVariableToken(current, token, separator = '') {
+  const base = String(current ?? '')
+  if (!base) return token
+  if (separator) {
+    const trimmed = base.trim()
+    return trimmed.endsWith(separator) ? `${trimmed}${token}` : `${trimmed}${separator}${token}`
+  }
+  return `${base}${token}`
+}
+
+function insertCommandVariable(token) {
+  const textarea = cmdTextareaRef.value
+  const current = String(cmdContentValue.value ?? '')
+  if (textarea && typeof textarea.selectionStart === 'number') {
+    const start = textarea.selectionStart
+    const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : start
+    cmdContentValue.value = `${current.slice(0, start)}${token}${current.slice(end)}`
+    const nextPos = start + token.length
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        textarea.focus?.()
+        textarea.setSelectionRange?.(nextPos, nextPos)
+      })
+    }
+    return
+  }
+  cmdContentValue.value = appendVariableToken(current, token)
+}
+
+function formatNumericOrVariableValue(raw) {
+  return raw === '' || raw === null || raw === undefined ? '' : String(raw)
+}
+
+function parseNumericOrVariableInput(val) {
+  const text = String(val ?? '').trim()
+  if (text === '') return ''
+  if (containsPipelineVariableRef(text)) return text
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text)
+  return text
+}
+
 const probePortValue = computed({
   get() {
-    const raw = props.task?.params?.port ?? props.task?.port
-    const parsed = Number(raw)
-    return raw === '' || raw === null || raw === undefined || !Number.isFinite(parsed) ? undefined : parsed
+    return formatNumericOrVariableValue(props.task?.params?.port ?? props.task?.port)
   },
   set(val) {
     if (!props.task) return
     if (!props.task.params) props.task.params = {}
-    props.task.params.port = val
-    props.task.port = val
+    const parsed = parseNumericOrVariableInput(val)
+    const next = parsed === '' ? undefined : parsed
+    props.task.params.port = next
+    props.task.port = next
   }
 })
 
@@ -1401,15 +1619,12 @@ const probeExpectStatusValue = computed({
 
 const probeTimeoutValue = computed({
   get() {
-    const raw = props.task?.params?.timeout ?? props.task?.timeout
-    const parsed = Number(raw)
-    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 10
+    return formatNumericOrVariableValue(props.task?.params?.timeout ?? props.task?.timeout)
   },
   set(val) {
     if (!props.task) return
     if (!props.task.params) props.task.params = {}
-    const parsed = Number(val)
-    const next = Number.isFinite(parsed) ? Math.min(60, Math.max(1, Math.floor(parsed))) : 10
+    const next = parseNumericOrVariableInput(val)
     props.task.params.timeout = next
     props.task.timeout = next
   }
@@ -1417,29 +1632,23 @@ const probeTimeoutValue = computed({
 
 const probeRetriesValue = computed({
   get() {
-    const raw = props.task?.params?.retries
-    const parsed = Number(raw)
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 2
+    return formatNumericOrVariableValue(props.task?.params?.retries)
   },
   set(val) {
     if (!props.task) return
     if (!props.task.params) props.task.params = {}
-    const parsed = Number(val)
-    props.task.params.retries = Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : 2
+    props.task.params.retries = parseNumericOrVariableInput(val)
   }
 })
 
 const probeIntervalValue = computed({
   get() {
-    const raw = props.task?.params?.interval
-    const parsed = Number(raw)
-    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 10
+    return formatNumericOrVariableValue(props.task?.params?.interval)
   },
   set(val) {
     if (!props.task) return
     if (!props.task.params) props.task.params = {}
-    const parsed = Number(val)
-    props.task.params.interval = Number.isFinite(parsed) ? Math.min(300, Math.max(1, Math.floor(parsed))) : 10
+    props.task.params.interval = parseNumericOrVariableInput(val)
   }
 })
 
@@ -1487,15 +1696,12 @@ function handleProbeDeviceSelected(selectedHosts) {
 
 const patchWaitTimeoutValue = computed({
   get() {
-    const raw = props.task?.params?.waitTimeoutSec
-    const parsed = Number(raw)
-    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 300
+    return formatNumericOrVariableValue(props.task?.params?.waitTimeoutSec)
   },
   set(val) {
     if (!props.task) return
     if (!props.task.params) props.task.params = {}
-    const parsed = Number(val)
-    props.task.params.waitTimeoutSec = Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 300
+    props.task.params.waitTimeoutSec = parseNumericOrVariableInput(val)
   }
 })
 </script>
@@ -2229,6 +2435,18 @@ const patchWaitTimeoutValue = computed({
   background: var(--el-fill-color-lighter);
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+
+.bk-label-row {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+:deep(.el-form--label-top .el-form-item__label) {
+  width: 100%;
 }
 
 .bk-required-alert {

@@ -88,7 +88,22 @@
     "logPipeline": "# Pipeline: {name}",
     "logBuild": "# Build: #{number}  Status: {status}",
     "logEmpty": "(No job logs)",
-    "logMissing": "[WARN] Job log is unavailable for {runId}"
+    "logMissing": "[WARN] Job log is unavailable for {runId}",
+    "runtimeVarsWithCount": "Variables ({count})",
+    "runtimeVarsTitle": "Build runtime variables and step outputs",
+    "searchRuntimeVars": "Search variable name, label, or value...",
+    "runtimeVarsCountSummary": "{count} items",
+    "noRuntimeVars": "No runtime variables available",
+    "pipelineVariablesSection": "Pipeline variables ({count})",
+    "stepOutputsSection": "Step outputs ({count})",
+    "varNameCol": "Variable",
+    "outputKeyCol": "Output / Source",
+    "varValueCol": "Value",
+    "secretBadge": "Secret",
+    "readonlyBadge": "Read-only",
+    "copyValue": "Copy",
+    "copiedValue": "Copied to clipboard",
+    "closeDialog": "Close"
   },
   "canvas": {
     "triggerStage": "Stage 1",

@@ -81,9 +81,9 @@
           </div>
         </el-form-item>
 
-        <template v-if="parameters.length">
+        <template v-if="visibleParameters.length">
           <el-divider content-position="left">{{ t('pipeline.schedule.variables') }}</el-divider>
-          <CronJobParamsSection :params="parameters" pipeline />
+          <CronJobParamsSection :params="visibleParameters" pipeline />
         </template>
       </el-form>
       <template #footer>
@@ -138,6 +138,7 @@ import {
   parseCronJobParams,
   serializePipelineCronParams
 } from '@/modules/automation/utils/pipelineCronParams'
+import { isHiddenPipelineVariableType } from '@/modules/automation/utils/pipelineVariableVisibility.js'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -154,6 +155,9 @@ const formVisible = ref(false)
 const cronGeneratorVisible = ref(false)
 const nextTimeVisible = ref(false)
 const parameters = ref([])
+const visibleParameters = computed(() =>
+  parameters.value.filter(param => !isHiddenPipelineVariableType(param.type))
+)
 
 const form = reactive({
   id: '',

@@ -249,5 +249,20 @@
   "customReuse": "Reusable component · {target}",
   "inUse": "In use",
   "usePlugin": "Use",
-  "issueSeparator": "; "
+  "issueSeparator": "; ",
+  "selectHosts": "Select target hosts",
+  "insertVariable": "Insert pipeline variable or step output",
+  "insertVariableShort": "Var",
+  "searchVariablePlaceholder": "Search variables...",
+  "customVariablesGroup": "Pipeline variables",
+  "upstreamOutputsGroup": "Upstream step outputs",
+  "fileNameSuffix": "original filename",
+  "noAvailableVariables": "No variables available",
+  "noMatchingVariables": "No matching variables",
+  "uploadDefaultFile": "Upload default",
+  "replaceDefaultFile": "Replace",
+  "uploadingDefaultFile": "Uploading…",
+  "clearDefaultFile": "Clear default file",
+  "defaultFileIdLabel": "Default file ({id})",
+  "waitDefaultFileUpload": "Wait for the default file upload to finish before saving"
 }

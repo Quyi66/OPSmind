@@ -88,7 +88,22 @@
     "logPipeline": "# 流水线：{name}",
     "logBuild": "# 构建号：#{number}  状态：{status}",
     "logEmpty": "(无作业日志)",
-    "logMissing": "[WARN] 暂无法拉取作业日志 {runId}"
+    "logMissing": "[WARN] 暂无法拉取作业日志 {runId}",
+    "runtimeVarsWithCount": "运行变量 ({count})",
+    "runtimeVarsTitle": "本次构建运行变量与步骤输出",
+    "searchRuntimeVars": "搜索变量名、标签或值...",
+    "runtimeVarsCountSummary": "共 {count} 项",
+    "noRuntimeVars": "暂无可展示的运行变量",
+    "pipelineVariablesSection": "流水线变量 ({count})",
+    "stepOutputsSection": "步骤输出 ({count})",
+    "varNameCol": "变量名",
+    "outputKeyCol": "输出变量 / 来源",
+    "varValueCol": "值",
+    "secretBadge": "保密",
+    "readonlyBadge": "只读",
+    "copyValue": "复制",
+    "copiedValue": "已复制到剪贴板",
+    "closeDialog": "关闭"
   },
   "canvas": {
     "triggerStage": "阶段 1",

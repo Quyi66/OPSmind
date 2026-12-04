@@ -249,5 +249,20 @@
   "customReuse": "自定义复用 · {target}",
   "inUse": "当前使用",
   "usePlugin": "选用",
-  "issueSeparator": "；"
+  "issueSeparator": "；",
+  "selectHosts": "选择目标主机",
+  "insertVariable": "插入流水线变量或上游输出",
+  "insertVariableShort": "变量",
+  "searchVariablePlaceholder": "搜索变量名或说明...",
+  "customVariablesGroup": "流水线变量",
+  "upstreamOutputsGroup": "上游步骤输出",
+  "fileNameSuffix": "原文件名",
+  "noAvailableVariables": "暂无可插入的变量",
+  "noMatchingVariables": "未找到匹配的变量",
+  "uploadDefaultFile": "上传默认文件",
+  "replaceDefaultFile": "重新上传",
+  "uploadingDefaultFile": "上传中...",
+  "clearDefaultFile": "清除默认文件",
+  "defaultFileIdLabel": "默认文件 ({id})",
+  "waitDefaultFileUpload": "默认文件正在上传中，请等待上传完成后再保存"
 }

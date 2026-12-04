@@ -598,18 +598,6 @@ export const MARKET_ATOM_CATALOG = ATOM_CATALOG.filter(atom =>
   MARKET_VISIBLE_ATOM_CODES.includes(atom.atomCode)
 )
 
-/**
- * 后端内置流水线变量（对应接口文档第 2 节）
- */
-export const PREDEFINED_VARIABLES = [
-  { key: 'PIPELINE_ID', get label() { return t('pipeline.variable.pipelineId') }, example: '${PIPELINE_ID}' },
-  { key: 'PIPELINE_NAME', get label() { return t('pipeline.variable.pipelineName') }, example: '${PIPELINE_NAME}' },
-  { key: 'BUILD_ID', get label() { return t('pipeline.variable.buildId') }, example: '${BUILD_ID}' },
-  { key: 'BUILD_NO', get label() { return t('pipeline.variable.buildNumber') }, example: '${BUILD_NO}' },
-  { key: 'TRIGGER_USER', get label() { return t('pipeline.variable.triggerUser') }, example: '${TRIGGER_USER}' },
-  { key: 'TRIGGER_TYPE', get label() { return t('pipeline.variable.triggerType') }, example: '${TRIGGER_TYPE}' }
-]
-
 export const VARIABLE_TYPES = [
   { value: 'string', get label() { return t('pipeline.variable.string') } },
   { value: 'text', get label() { return t('pipeline.variable.text') } },

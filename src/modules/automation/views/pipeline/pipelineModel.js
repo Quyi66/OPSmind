@@ -70,6 +70,9 @@ export function resolveElapsedMs({ startedAt, endedAt, status } = {}, now = Date
 
 const VARIABLE_REF_RE = /\$\{[^{}]+\}/
 
+export const PROBE_RETRY_LIMIT = 100
+export const PATCH_RECONNECT_TIMEOUT_LIMIT = 86400
+
 export function containsPipelineVariableRef(value) {
   return typeof value === 'string' && VARIABLE_REF_RE.test(value)
 }
@@ -694,8 +697,8 @@ export function getTaskValidationIssues(task) {
     const rawRetries = task.params?.retries
     if (rawRetries !== '' && rawRetries !== null && rawRetries !== undefined && !containsPipelineVariableRef(rawRetries)) {
       const retries = Number(rawRetries)
-      if (!Number.isInteger(retries) || retries < 0) {
-        issues.push(t('pipeline.validation.probeRetries'))
+      if (!Number.isInteger(retries) || retries < 0 || retries > PROBE_RETRY_LIMIT) {
+        issues.push(t('pipeline.validation.probeRetries', { max: PROBE_RETRY_LIMIT }))
       }
     }
     const rawInterval = task.params?.interval
@@ -709,8 +712,8 @@ export function getTaskValidationIssues(task) {
     const rawWait = task.params?.waitTimeoutSec
     if (rawWait !== '' && rawWait !== null && rawWait !== undefined && !containsPipelineVariableRef(rawWait)) {
       const waitTimeoutSec = Number(rawWait)
-      if (!Number.isFinite(waitTimeoutSec) || waitTimeoutSec < 1) {
-        issues.push(t('pipeline.validation.patchWaitTimeout'))
+      if (!Number.isInteger(waitTimeoutSec) || waitTimeoutSec < 1 || waitTimeoutSec > PATCH_RECONNECT_TIMEOUT_LIMIT) {
+        issues.push(t('pipeline.validation.patchWaitTimeout', { max: PATCH_RECONNECT_TIMEOUT_LIMIT }))
       }
     }
   } else if (!BACKEND_SUPPORTED_ATOMS.has(atomCode)) {
@@ -746,7 +749,80 @@ export function getJobValidationIssues(job) {
   return issues
 }
 
+export const PIPELINE_VARIABLE_KEY_RE = /^[A-Za-z][A-Za-z0-9_-]*$/
+
+function normalizeVariableOptionsList(variable) {
+  if (Array.isArray(variable?.options)) {
+    return variable.options.map(item => String(item ?? '').trim()).filter(Boolean)
+  }
+  return String(variable?.optionsText || '')
+    .split(/[,，\n]/)
+    .map(item => item.trim())
+    .filter(Boolean)
+}
+
+export function getVariableValidationIssues(variables = []) {
+  const list = Array.isArray(variables) ? variables : []
+  const issues = []
+  const seenKeys = new Map()
+
+  list.forEach((variable, index) => {
+    const rowNo = index + 1
+    const key = String(variable?.key || '').trim()
+    if (!key) {
+      issues.push({
+        index,
+        key: '',
+        message: t('pipeline.validation.variableKeyRequired', { index: rowNo })
+      })
+      return
+    }
+    if (!PIPELINE_VARIABLE_KEY_RE.test(key)) {
+      issues.push({
+        index,
+        key,
+        message: t('pipeline.validation.variableKeyInvalid', { key })
+      })
+    } else if (seenKeys.has(key)) {
+      issues.push({
+        index,
+        key,
+        message: t('pipeline.validation.variableKeyDuplicate', { key })
+      })
+    } else {
+      seenKeys.set(key, index)
+    }
+
+    const type = String(variable?.type || 'string').trim().toLowerCase()
+    if (type === 'select' || type === 'enum') {
+      const options = normalizeVariableOptionsList(variable)
+      if (!options.length) {
+        issues.push({
+          index,
+          key,
+          message: t('pipeline.validation.variableOptionsRequired', { key })
+        })
+      } else {
+        const rawDefault = variable?.defaultValue ?? variable?.value ?? ''
+        const defaultText = String(rawDefault ?? '').trim()
+        const isMaskedSecret = Boolean(variable?.secret) && defaultText === '******'
+        if (defaultText && !isMaskedSecret && !options.includes(defaultText)) {
+          issues.push({
+            index,
+            key,
+            message: t('pipeline.validation.variableDefaultInvalid', { key, value: defaultText })
+          })
+        }
+      }
+    }
+  })
+
+  return issues
+}
+
 export function validateConfig(config) {
+  const variableIssues = getVariableValidationIssues(config?.variables)
+  if (variableIssues.length) return variableIssues[0].message
   if (!config?.stages?.length) return t('pipeline.validation.oneStage')
   let finallyCount = 0
   for (const stage of config.stages) {

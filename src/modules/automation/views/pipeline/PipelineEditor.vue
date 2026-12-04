@@ -64,7 +64,7 @@
             @click="varsDialogVisible = true"
           >
             <i class="fas fa-sliders-h" style="margin-right: 5px" aria-hidden="true" />
-            {{ t('pipelineEditor.variablesWithCount', { count: (draft.variables || []).length }) }}
+            {{ t('pipelineEditor.variablesWithCount', { count: visibleVariables.length }) }}
           </el-button>
           <el-button
             size="small"
@@ -211,7 +211,7 @@
     <el-dialog
       v-model="varsDialogVisible"
       :title="t('pipelineEditor.globalVariables')"
-      width="870px"
+      width="920px"
       append-to-body
     >
       <div class="bk-vars-dialog">
@@ -224,7 +224,11 @@
             <I18nT keypath="pipelineEditor.scriptVariableUsage" :i18n="i18n.global">
               <template #variable><code v-pre>${key}</code></template>
             </I18nT>
-            <I18nT keypath="pipelineEditor.fileVariableUsage" :i18n="i18n.global">
+            <I18nT
+              v-if="!isHiddenPipelineVariableType('file')"
+              keypath="pipelineEditor.fileVariableUsage"
+              :i18n="i18n.global"
+            >
               <template #type><code>file</code></template>
               <template #variable><code v-pre>${key}</code></template>
               <template #name><code v-pre>${key.name}</code></template>
@@ -239,10 +243,19 @@
             {{ t('pipelineEditor.addVariable') }}
           </el-button>
         </div>
-        <el-table :data="draft.variables || []" size="small" :empty-text="t('pipelineEditor.noVariables')">
-          <el-table-column :label="t('pipelineEditor.variableKey')" width="130">
+        <div v-if="variableValidationIssues.length" class="bk-vars-validation-banner" role="alert">
+          <i class="fas fa-exclamation-circle" aria-hidden="true" />
+          <span>{{ variableValidationIssues[0].message }}</span>
+        </div>
+        <el-table :data="visibleVariables" size="small" :empty-text="t('pipelineEditor.noVariables')">
+          <el-table-column :label="t('pipelineEditor.variableKey')" width="135">
             <template #default="{ row }">
-              <el-input v-model.trim="row.key" size="small" :placeholder="t('pipelineEditor.variableKeyExample')" />
+              <el-input
+                v-model.trim="row.key"
+                size="small"
+                :class="{ 'is-invalid-var-key': invalidVariables.has(row) }"
+                :placeholder="t('pipelineEditor.variableKeyExample')"
+              />
             </template>
           </el-table-column>
           <el-table-column :label="t('pipelineEditor.displayName')" width="110">
@@ -262,15 +275,54 @@
                 <el-option :label="t('pipelineEditor.multiLineText')" value="text" />
                 <el-option :label="t('pipelineEditor.dropdown')" value="select" />
                 <el-option :label="t('pipelineEditor.boolean')" value="boolean" />
-                <el-option :label="t('pipelineEditor.hostList')" value="hosts" />
-                <el-option :label="t('pipelineEditor.fileUpload')" value="file" />
+                <el-option
+                  v-if="!isHiddenPipelineVariableType('hosts')"
+                  :label="t('pipelineEditor.hostList')"
+                  value="hosts"
+                />
+                <el-option
+                  v-if="!isHiddenPipelineVariableType('file')"
+                  :label="t('pipelineEditor.fileUpload')"
+                  value="file"
+                />
               </el-select>
             </template>
           </el-table-column>
-          <el-table-column :label="t('pipelineEditor.defaultOrOptions')" min-width="170">
+          <el-table-column :label="t('pipelineEditor.defaultOrOptions')" min-width="200">
             <template #default="{ row }">
               <template v-if="getVariableType(row.type) === 'file'">
-                <span class="bk-var-file-tip">{{ t('pipelineEditor.uploadAtLaunch') }}</span>
+                <div class="bk-var-file-default">
+                  <label class="bk-var-file-pick" :class="{ 'is-disabled': isVariableFileUploading(row) }">
+                    <input
+                      type="file"
+                      class="bk-var-file-native"
+                      :disabled="isVariableFileUploading(row)"
+                      @change="onVariableDefaultFileUpload(row, $event)"
+                    />
+                    <i class="fas fa-upload" aria-hidden="true" />
+                    {{
+                      isVariableFileUploading(row)
+                        ? t('pipelineEditor.uploadingDefaultFile')
+                        : (row.defaultValue ? t('pipelineEditor.replaceDefaultFile') : t('pipelineEditor.uploadDefaultFile'))
+                    }}
+                  </label>
+                  <span
+                    v-if="row.defaultValue"
+                    class="bk-var-file-badge"
+                    :title="String(row.defaultValue)"
+                  >
+                    <span class="bk-var-file-badge__text">{{ formatDefaultFileLabel(row.defaultValue) }}</span>
+                    <button
+                      type="button"
+                      class="bk-var-file-clear"
+                      :title="t('pipelineEditor.clearDefaultFile')"
+                      @click="setVariableDefault(row, '')"
+                    >
+                      <i class="fas fa-times" aria-hidden="true" />
+                    </button>
+                  </span>
+                  <span v-else class="bk-var-file-tip">{{ t('pipelineEditor.uploadAtLaunch') }}</span>
+                </div>
               </template>
               <template v-else-if="getVariableType(row.type) === 'select' || row.type === 'ENUM'">
                 <el-input
@@ -306,6 +358,11 @@
                   ******
                 </span>
               </template>
+              <PipelineHostsVarInput
+                v-else-if="getVariableType(row.type) === 'hosts' && !row.secret"
+                :model-value="row.defaultValue"
+                @update:model-value="value => setVariableDefault(row, value)"
+              />
               <el-input
                 v-else
                 :model-value="row.defaultValue"
@@ -332,8 +389,8 @@
             </template>
           </el-table-column>
           <el-table-column :label="t('pipelineEditor.actions')" width="60" align="center">
-            <template #default="{ $index }">
-              <el-button type="danger" link size="small" @click="draft.variables.splice($index, 1)">
+            <template #default="{ row }">
+              <el-button type="danger" link size="small" @click="removeVariable(row)">
                 {{ t('pipelineEditor.delete') }}
               </el-button>
             </template>
@@ -362,17 +419,22 @@ import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
 import PipelineAtomMarketDrawer from './PipelineAtomMarketDrawer.vue'
 import PipelineCronDrawer from './PipelineCronDrawer.vue'
+import PipelineHostsVarInput from './PipelineHostsVarInput.vue'
+import { isHiddenPipelineVariableType } from '@/modules/automation/utils/pipelineVariableVisibility.js'
 import { ATOM_MAP } from './pipelineConstants.js'
 import {
   extractPipelineErrorMessage,
   fetchPipelineComponentDetail,
   fetchPipelineVersionModel,
-  unwrapPipelineData
+  unwrapPipelineData,
+  uploadPipelineFile
 } from '@/modules/automation/api/pipeline'
+import { getPipelineFileName, rememberPipelineFileMeta } from './pipelineFileMeta.js'
 import { cloneComponentWithFreshKeys, fromApiComponent, fromApiModel } from './pipelineApiAdapter.js'
 import {
   clone,
   formatTime,
+  getVariableValidationIssues,
   latestVersion,
   makeId,
   makeJob,
@@ -420,6 +482,7 @@ const loadedVersion = ref(currentVersion.value)
 const savedConfig = ref(normalizeConfig(latestVersion(props.pipeline)?.config || {}))
 const draft = ref(clone(savedConfig.value))
 const variableDefaultSources = new WeakMap()
+const uploadingVarFiles = reactive(new Map())
 const versionPending = computed(() => selectedVersion.value !== loadedVersion.value)
 let versionRequestId = 0
 const validationMessage = ref('')
@@ -848,10 +911,23 @@ function removeSelectedEntity() {
   }
 }
 
+const visibleVariables = computed(() =>
+  draft.value.variables.filter(variable => variable && !isHiddenPipelineVariableType(variable.type))
+)
+const variableValidationIssues = computed(() =>
+  getVariableValidationIssues(draft.value?.variables || [])
+)
+const invalidVariables = computed(
+  () => new Set(variableValidationIssues.value.map(item => draft.value.variables[item.index]))
+)
+
 function addVariable() {
+  const existingKeys = new Set((draft.value.variables || []).map(v => String(v?.key || '').trim()))
+  let idx = (draft.value.variables || []).length + 1
+  while (existingKeys.has(`var_${idx}`)) idx += 1
   draft.value.variables.push({
-    key: `var_${draft.value.variables.length + 1}`,
-    label: t('pipelineEditor.defaultVariableLabel', { number: draft.value.variables.length + 1 }),
+    key: `var_${idx}`,
+    label: t('pipelineEditor.defaultVariableLabel', { number: idx }),
     type: 'string',
     options: [],
     defaultValue: '',
@@ -863,10 +939,60 @@ function addVariable() {
   })
 }
 
+function removeVariable(variable) {
+  const index = draft.value.variables.indexOf(variable)
+  if (index !== -1) draft.value.variables.splice(index, 1)
+}
+
 function getVariableType(type) {
   return String(type || 'string')
     .trim()
     .toLowerCase()
+}
+
+function isVariableFileUploading(variable) {
+  return uploadingVarFiles.has(variable)
+}
+
+function formatDefaultFileLabel(fileId) {
+  const id = String(fileId || '').trim()
+  if (!id) return ''
+  return getPipelineFileName(id) || t('pipelineEditor.defaultFileIdLabel', { id })
+}
+
+async function onVariableDefaultFileUpload(variable, event) {
+  const input = event.target
+  const file = input.files?.[0]
+  if (!file || uploadingVarFiles.has(variable)) return
+  input.value = ''
+
+  if (props.pipeline?.isRemote) {
+    const token = Symbol()
+    uploadingVarFiles.set(variable, token)
+    try {
+      const res = await uploadPipelineFile(file)
+      if (uploadingVarFiles.get(variable) !== token) return
+      const meta = unwrapPipelineData(res) || {}
+      const fileId = String(meta.id || '').trim()
+      if (!fileId) throw new Error(t('pipeline.preview.missingFileId'))
+      const fileName = meta.name || file.name
+      rememberPipelineFileMeta(fileId, { name: fileName, size: meta.size || file.size })
+      setVariableDefault(variable, fileId)
+      ElMessage.success(t('pipeline.preview.uploaded', { name: fileName }))
+    } catch (err) {
+      if (uploadingVarFiles.get(variable) === token) {
+        ElMessage.error(extractPipelineErrorMessage(err, t('pipeline.preview.uploadFailed')))
+      }
+    } finally {
+      if (uploadingVarFiles.get(variable) === token) uploadingVarFiles.delete(variable)
+    }
+    return
+  }
+
+  const fileId = makeId('file')
+  rememberPipelineFileMeta(fileId, { name: file.name, size: file.size })
+  setVariableDefault(variable, fileId)
+  ElMessage.success(t('pipeline.preview.uploaded', { name: file.name }))
 }
 
 function setVariableDefault(variable, value) {
@@ -977,6 +1103,10 @@ async function confirmRollbackVersion() {
 
 function saveDraft(silent = false) {
   if (versionPending.value) return false
+  if (uploadingVarFiles.size > 0) {
+    ElMessage.warning(t('pipelineEditor.waitDefaultFileUpload'))
+    return false
+  }
   validationMessage.value = validateConfig(draft.value)
   if (validationMessage.value) return false
   if (dirty.value) emit('save', clone(draft.value))
@@ -986,6 +1116,10 @@ function saveDraft(silent = false) {
 
 function saveAndExecute() {
   if (!canSaveAndExecute.value) return
+  if (uploadingVarFiles.size > 0) {
+    ElMessage.warning(t('pipelineEditor.waitDefaultFileUpload'))
+    return
+  }
   validationMessage.value = validateConfig(draft.value)
   if (validationMessage.value) return
   if (draft.value.settings?.disabled) {
@@ -1423,40 +1557,98 @@ async function handleSaveAsPlugin(payload) {
   }
 }
 
-.bk-predefined-vars {
-  padding-top: 10px;
-  border-top: 1px dashed var(--el-border-color);
-
-  h4 {
-    margin: 0 0 8px;
-    font-size: 13px;
-    color: var(--el-text-color-primary);
-  }
-}
-
-.bk-predefined-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 8px;
-}
-
-.bk-predefined-item {
-  padding: 8px 10px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
-  background: var(--el-fill-color-lighter);
+.bk-var-file-default {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 
-  code {
-    font-size: 11px;
-    color: var(--el-color-primary);
+.bk-var-file-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover:not(.is-disabled) {
+    background: var(--el-color-primary);
+    color: #ffffff;
   }
 
-  span {
-    font-size: 11px;
-    color: var(--el-text-color-regular);
+  &.is-disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.bk-var-file-native {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: inherit;
+}
+
+.bk-var-file-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 150px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--el-border-color-light);
+  background: var(--el-fill-color-lighter);
+  color: var(--el-text-color-regular);
+  font-size: 11px;
+}
+
+.bk-var-file-badge__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-var-file-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  cursor: pointer;
+  font-size: 11px;
+
+  &:hover {
+    color: var(--el-color-danger);
+  }
+}
+
+.bk-vars-validation-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--el-color-danger-light-5);
+  background: var(--el-color-danger-light-9);
+  color: var(--el-color-danger);
+  font-size: 12px;
+}
+
+.is-invalid-var-key {
+  :deep(.el-input__wrapper) {
+    box-shadow: 0 0 0 1px var(--el-color-danger) inset;
   }
 }
 

@@ -1,5 +1,6 @@
 import { t } from '@/core/i18n'
 import { normalizeAcmDeviceSelection } from '../components/job/schedule/components/acmDeviceSelector.utils.js'
+import { isHiddenPipelineVariableType } from './pipelineVariableVisibility.js'
 
 export function parseCronJobParams(raw) {
   if (typeof raw === 'string') {
@@ -52,7 +53,10 @@ export function serializePipelineCronParams(parameters) {
       ? value.length === 0
       : value == null || String(value).trim() === ''
     if (param.required && empty) {
-      return { error: t('automation.schedule.pipelineParamRequired', { name: param.label }) }
+      const errorKey = isHiddenPipelineVariableType(param.type)
+        ? 'pipeline.validation.hiddenVariableRequired'
+        : 'automation.schedule.pipelineParamRequired'
+      return { error: t(errorKey, { name: param.label }) }
     }
     if (param.type === 'select' && !empty && !param.options.includes(value)) {
       return { error: t('automation.schedule.pipelineParamInvalidOption', { name: param.label }) }
