@@ -57,6 +57,7 @@
     "errorSeparator": ", ",
     "actions": "Actions",
     "viewLogs": "View logs",
+    "viewingLogs": "Viewing",
     "approvalDescription": "Approval instructions",
     "rejectionReason": "Reason for rejection",
     "approvalComment": "Approval comment",

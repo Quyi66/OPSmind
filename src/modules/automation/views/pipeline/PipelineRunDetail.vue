@@ -218,7 +218,13 @@
           <pre v-else class="bk-json-view">{{ JSON.stringify(run.snapshot, null, 2) }}</pre>
 
           <!-- 终端风格分步日志查看面板 -->
-          <div v-if="selectedTask" class="bk-log-panel">
+          <div
+            v-if="selectedTask"
+            ref="logPanelRef"
+            class="bk-log-panel"
+            :class="{ 'is-highlighted': logPanelHighlighted }"
+            :style="lockedLogPanelMinHeight ? { minHeight: `${lockedLogPanelMinHeight}px` } : undefined"
+          >
             <header class="bk-log-panel__head">
               <div class="bk-log-panel__title">
                 <span class="bk-log-dot" :style="{ background: statusMeta(taskStatus(run, selectedTask)).color }" />
@@ -283,7 +289,7 @@
                 <el-table-column prop="message" :label="t('pipelineRun.detail.executionSummary')" min-width="200" show-overflow-tooltip />
               </el-table>
             </div>
-            <div class="bk-log-terminal">
+            <div ref="logTerminalRef" class="bk-log-terminal">
               <div
                 v-for="(line, lIdx) in filteredLogLines"
                 :key="lIdx"
@@ -311,6 +317,7 @@
               :data="errors"
               size="small"
               row-key="id"
+              :row-class-name="errorRowClassName"
               @row-click="focusErrorTask"
             >
               <el-table-column prop="name" :label="t('pipelineRun.detail.errorLocation')" width="240" show-overflow-tooltip />
@@ -321,7 +328,11 @@
               </el-table-column>
               <el-table-column :label="t('pipelineRun.detail.actions')" width="100" align="center" header-align="center">
                 <template #default="{ row }">
+                  <span v-if="selectedTaskId === row.id" class="bk-err-viewing">
+                    {{ t('pipelineRun.detail.viewingLogs') }}
+                  </span>
                   <el-button
+                    v-else
                     type="primary"
                     link
                     size="small"
@@ -499,7 +510,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { t } from '@/core/i18n'
 import { isHiddenPipelineVariableType } from '@/modules/automation/utils/pipelineVariableVisibility.js'
@@ -585,6 +596,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
+  if (logHighlightTimer) clearTimeout(logHighlightTimer)
+  if (logHeightLockTimer) clearTimeout(logHeightLockTimer)
   if (isFullscreen.value) setBodyOverflow(false)
 })
 
@@ -595,6 +608,12 @@ const errorsCollapsed = ref(false)
 const selectedTaskId = ref('')
 const focusedErrorTaskId = ref('')
 const logKeyword = ref('')
+const logPanelRef = ref(null)
+const logTerminalRef = ref(null)
+const logPanelHighlighted = ref(false)
+const lockedLogPanelMinHeight = ref(0)
+let logHighlightTimer = null
+let logHeightLockTimer = null
 
 const reviewDialogVisible = ref(false)
 const reviewDialogMode = ref('both') // 'approve' | 'reject' | 'both'
@@ -978,13 +997,90 @@ watch(
   { immediate: true }
 )
 
+function releaseLogPanelHeightLock() {
+  if (logHeightLockTimer) {
+    clearTimeout(logHeightLockTimer)
+    logHeightLockTimer = null
+  }
+  lockedLogPanelMinHeight.value = 0
+}
+
+function preserveLogPanelHeight() {
+  const currentHeight = logPanelRef.value?.offsetHeight || 0
+  if (currentHeight <= 0) return
+  if (logHeightLockTimer) clearTimeout(logHeightLockTimer)
+  // 切换未缓存日志期间保持原面板高度，避免异步拉取返回前的瞬时塌缩造成视口跳动
+  lockedLogPanelMinHeight.value = currentHeight
+  logHeightLockTimer = setTimeout(() => {
+    lockedLogPanelMinHeight.value = 0
+    logHeightLockTimer = null
+  }, 800)
+}
+
+function isLogPanelVisibleInViewport() {
+  const el = logPanelRef.value
+  if (!el || typeof el.getBoundingClientRect !== 'function') return false
+  const rect = el.getBoundingClientRect()
+  const viewHeight = window.innerHeight || document.documentElement?.clientHeight || 0
+  if (viewHeight <= 0) return false
+  return rect.top >= 0 && rect.bottom <= viewHeight
+}
+
+watch(
+  () => selectedTaskHostResults.value.length,
+  len => {
+    if (len > 0 && lockedLogPanelMinHeight.value > 0) {
+      nextTick(releaseLogPanelHeightLock)
+    }
+  }
+)
+
+watch(selectedTaskId, (nextId, prevId) => {
+  if (!nextId) {
+    releaseLogPanelHeightLock()
+    return
+  }
+  if (nextId !== prevId) {
+    nextTick(() => {
+      if (logTerminalRef.value) logTerminalRef.value.scrollTop = 0
+    })
+  }
+})
+
 function onSelectRunTask({ taskId }) {
+  if (selectedTaskId.value && taskId && selectedTaskId.value !== taskId) {
+    preserveLogPanelHeight()
+  }
   selectedTaskId.value = taskId
 }
 
+function errorRowClassName({ row }) {
+  return row?.id && row.id === selectedTaskId.value ? 'is-viewing-error-row' : ''
+}
+
+function pulseLogPanel() {
+  if (logHighlightTimer) clearTimeout(logHighlightTimer)
+  logPanelHighlighted.value = true
+  logHighlightTimer = setTimeout(() => {
+    logPanelHighlighted.value = false
+    logHighlightTimer = null
+  }, 700)
+}
+
 function focusErrorTask(task) {
+  const wasOpen = Boolean(selectedTaskId.value)
+  const alreadyVisible = wasOpen && isLogPanelVisibleInViewport()
+  if (wasOpen && selectedTaskId.value !== task.id) {
+    preserveLogPanelHeight()
+  }
   focusedErrorTaskId.value = task.id
   selectedTaskId.value = task.id
+  nextTick(() => {
+    if (!alreadyVisible) {
+      logPanelRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+    }
+    pulseLogPanel()
+  })
 }
 
 function openReviewDialog(mode = 'both') {
@@ -1392,6 +1488,12 @@ async function downloadLogs() {
   border-radius: 8px;
   overflow: hidden;
   background: var(--el-bg-color);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+
+  &.is-highlighted {
+    border-color: var(--el-color-primary);
+    box-shadow: 0 0 0 2px var(--el-color-primary-light-8);
+  }
 }
 
 .bk-log-panel__head {
@@ -1435,7 +1537,7 @@ async function downloadLogs() {
   font-size: 13px;
   line-height: 1.6;
   padding: 8px 0;
-  max-height: 300px;
+  height: 300px;
   overflow-y: auto;
 }
 
@@ -1518,6 +1620,16 @@ async function downloadLogs() {
 
 .bk-err-msg {
   color: var(--el-color-danger);
+}
+
+.bk-err-viewing {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  cursor: default;
+}
+
+.bk-errors-drawer :deep(.is-viewing-error-row td.el-table__cell) {
+  background: var(--el-fill-color-lighter);
 }
 
 .bk-err-ops {

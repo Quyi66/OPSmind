@@ -57,6 +57,7 @@
     "errorSeparator": "，",
     "actions": "操作",
     "viewLogs": "查看日志",
+    "viewingLogs": "当前查看",
     "approvalDescription": "审核说明",
     "rejectionReason": "驳回原因",
     "approvalComment": "审批意见",

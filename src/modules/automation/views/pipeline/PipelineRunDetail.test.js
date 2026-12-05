@@ -584,4 +584,34 @@ describe('pipeline task logs', () => {
       { host: '192.0.2.4', status: t('pipelineRun.detail.failed'), message: 'HTTP 200 · HTTP probe · Expected 204' }
     ])
   })
+
+  it('shows viewing state instead of viewLogs button when an error task log is already open', async () => {
+    const failedTask = {
+      ...makeTask('failed-step', ['run-fail'], 'failed'),
+      error: '{"FailedTask":1}'
+    }
+    const run = makeRun([failedTask])
+    run.states[failedTask.id] = { status: 'failed', error: '{"FailedTask":1}' }
+    fetchPipelineRunLogText.mockResolvedValue({ data: 'error output' })
+
+    openRun([failedTask], { run })
+    await flushPromises()
+
+    const errorsDrawer = wrapper.get('.bk-errors-drawer')
+    // 默认已展开首条报错日志，操作列应显示「当前查看」而非可点击的「查看日志」
+    expect(errorsDrawer.text()).toContain(t('pipelineRun.detail.viewingLogs'))
+    expect(errorsDrawer.text()).not.toContain(t('pipelineRun.detail.viewLogs'))
+
+    // 收起日志后，恢复为可点击的「查看日志」按钮
+    await wrapper.get('.bk-log-panel__actions button').trigger('click')
+    await flushPromises()
+    expect(errorsDrawer.text()).toContain(t('pipelineRun.detail.viewLogs'))
+    expect(errorsDrawer.text()).not.toContain(t('pipelineRun.detail.viewingLogs'))
+
+    // 点击「查看日志」重新展开并切回「当前查看」
+    await errorsDrawer.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.bk-log-panel').exists()).toBe(true)
+    expect(errorsDrawer.text()).toContain(t('pipelineRun.detail.viewingLogs'))
+  })
 })
