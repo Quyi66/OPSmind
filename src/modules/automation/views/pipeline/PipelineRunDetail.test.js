@@ -495,4 +495,93 @@ describe('pipeline task logs', () => {
     expect(dialogText).not.toContain('package.zip')
     expect(dialogText).not.toContain('BUILD_NO')
   })
+
+  it('maps non-string Ansible status fields (systemd object / uri numeric code) via ansibleHostStatus instead of [object Object]', async () => {
+    const task = makeTask('t-svc', ['run-svc'], 'failed')
+    fetchPipelineRunLogText.mockResolvedValue({ data: '' })
+    fetchPipelineRunLogResult.mockResolvedValue({
+      data: [
+        {
+          output: JSON.stringify({
+            plays: [
+              {
+                tasks: [
+                  {
+                    task: { name: 'Restart service sshd' },
+                    hosts: {
+                      '192.168.1.97': {
+                        changed: true,
+                        status: { ActiveState: 'active', SubState: 'running' }
+                      }
+                    }
+                  },
+                  {
+                    task: { name: 'HTTP probe http://192.168.1.97/health' },
+                    hosts: {
+                      '192.168.1.97': {
+                        failed: true,
+                        status: -1,
+                        msg: 'Connection refused'
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          })
+        }
+      ]
+    })
+
+    openRun([task])
+    await selectTask('t-svc')
+
+    const rows = wrapper.vm.$.setupState.selectedTaskHostResults
+    expect(rows).toEqual([
+      {
+        host: '192.168.1.97',
+        status: t('pipelineRun.detail.changed'),
+        message: 'Restart service sshd · —'
+      },
+      {
+        host: '192.168.1.97',
+        status: t('pipelineRun.detail.failed'),
+        message: 'HTTP probe http://192.168.1.97/health · Connection refused'
+      }
+    ])
+  })
+
+  it('shows Ansible URI outcomes and keeps the HTTP code in host details', async () => {
+    const task = makeTask('http-check', ['run-http-check'], 'failed')
+    fetchPipelineRunLogText.mockResolvedValue({ data: '' })
+    fetchPipelineRunLogResult.mockResolvedValue({
+      data: [
+        { host: '192.0.2.1', status: 'COMPLETED', message: 'Job result' },
+        {
+          output: JSON.stringify({
+            plays: [{
+              tasks: [{
+                task: { name: 'HTTP probe' },
+                hosts: {
+                  '192.0.2.2': { status: 200, changed: false, msg: 'OK' },
+                  '192.0.2.3': { action: 'ansible.builtin.uri', status: 404, changed: false, msg: 'Expected response' },
+                  '192.0.2.4': { action: 'uri', status: 200, changed: false, failed: true, result: 'OK', msg: 'Expected 204' }
+                }
+              }]
+            }]
+          })
+        }
+      ]
+    })
+
+    openRun([task])
+    await selectTask(task.id)
+
+    expect(wrapper.vm.$.setupState.selectedTaskHostResults).toEqual([
+      { host: '192.0.2.1', status: 'COMPLETED', message: 'Job result' },
+      { host: '192.0.2.2', status: t('pipelineRun.detail.success'), message: 'HTTP 200 · HTTP probe · OK' },
+      { host: '192.0.2.3', status: t('pipelineRun.detail.success'), message: 'HTTP 404 · HTTP probe · Expected response' },
+      { host: '192.0.2.4', status: t('pipelineRun.detail.failed'), message: 'HTTP 200 · HTTP probe · Expected 204' }
+    ])
+  })
 })

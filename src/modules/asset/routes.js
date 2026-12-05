@@ -50,6 +50,15 @@ export const ACM_ROUTE_DEFS = [
     component: () => import('./views/DataManagePage.vue')
   },
   {
+    key: 'business',
+    path: 'business',
+    name: 'acm-business',
+    title: '业务管理',
+    navLabel: '业务管理',
+    icon: 'fad fa-fw fa-briefcase',
+    component: () => import('./views/BusinessManagePage.vue')
+  },
+  {
     key: 'automation',
     path: 'automation',
     name: 'acm-automation',

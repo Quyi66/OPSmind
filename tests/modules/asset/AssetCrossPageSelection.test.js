@@ -17,6 +17,11 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/modules/asset/api', () => ({
   assetApi: api,
+  businessApi: {
+    listBusinesses: vi.fn().mockResolvedValue([]),
+    getAssetBusinesses: vi.fn().mockResolvedValue({ businesses: [] }),
+    assignAssetBusinesses: vi.fn().mockResolvedValue({ updated: 0 })
+  },
   dataManageApi: { getCurrentTenantId: vi.fn().mockResolvedValue('tenant') }
 }))
 vi.mock('@/core/api', () => ({ apiService: { post: api.post } }))

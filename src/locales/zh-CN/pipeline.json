@@ -118,7 +118,9 @@
     "parallelJob": "并行作业 {number}",
     "step": "步骤",
     "customPlugin": "自定义插件",
-    "waitingToRun": "等待执行"
+    "waitingToRun": "等待执行",
+    "businessProbeWithRestart": "重启并探活",
+    "businessProbeRestartVar": "重启: {value}"
   },
   "validation": {
     "hostsForScript": "包含 GFS 脚本步骤，需选择目标主机",
@@ -131,6 +133,7 @@
     "selectJao": "未选择 JAO 运维工具",
     "selectScript": "未选择 GFS 脚本路径",
     "enterCommand": "未填写临时命令内容",
+    "selectProbeBusiness": "请选择或输入所属业务",
     "enterProbeTarget": "未填写探活目标地址",
     "probePort": "TCP 探活端口须为 1~65535 的整数",
     "probeTimeout": "探活超时须为 1~60 秒",

@@ -56,6 +56,7 @@
   "upload": "[UPLOAD] Script file: {file} {'|'} Interpreter: {interpreter}",
   "command": "[CMD] Running script snippet:",
   "probe": "[PROBE] Mode: {mode} {'|'} Timeout: {seconds}s {'|'} Target: {target}",
+  "businessProbe": "[PROBE] Business: {business} {'|'} Restart: {restart}",
   "retryWait": ", waited {seconds}s before retrying",
   "retrySucceeded": "[RETRY] Automatic retry succeeded (attempt {attempt}{wait})",
   "retrying": "[RETRY] Automatic retry after failure (attempt {attempt}{wait})",

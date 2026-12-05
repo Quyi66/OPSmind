@@ -205,6 +205,49 @@ export function inferAtomCode(task = {}) {
   return task.toolId ? 'jao-job' : 'cmd-exec'
 }
 
+export function isBusinessProbeTask(task) {
+  if (!task) return false
+  const atomCode = task.atomCode || inferAtomCode(task)
+  if (atomCode !== 'service-probe') return false
+  if (task.params?.probeScope === 'business') return true
+  if (task.params?.probeScope === 'single') return false
+  return Boolean(String(task.params?.business ?? '').trim())
+}
+
+export function normalizeBusinessRestartValue(raw) {
+  if (containsPipelineVariableRef(raw)) return String(raw).trim()
+  return raw === true || String(raw ?? '').trim().toLowerCase() === 'true'
+}
+
+export function getLiteralRestartBusiness(task) {
+  if (task?.flowControl?.enabled === false || !isBusinessProbeTask(task)) return ''
+  if (normalizeBusinessRestartValue(task.params?.restart) !== true) return ''
+  const name = String(task.params?.business ?? '').trim()
+  return containsPipelineVariableRef(name) ? '' : name
+}
+
+export function findProbeBusiness(businesses, name) {
+  const key = name.trim().toLowerCase()
+  return key ? businesses.find(item => String(item.business || '').trim().toLowerCase() === key) : undefined
+}
+
+export function businessHasNoRestart(business) {
+  return business?.restart === null || business?.restart?.type === 'none'
+}
+
+export function formatBusinessProbeTarget(params = {}) {
+  const business = String(params?.business ?? '').trim()
+  if (!business) return ''
+  const rawRestart = params?.restart
+  if (containsPipelineVariableRef(rawRestart)) {
+    return `${business} (${t('pipeline.defaults.businessProbeRestartVar', { value: String(rawRestart).trim() })})`
+  }
+  const withRestart = normalizeBusinessRestartValue(rawRestart)
+  return withRestart
+    ? `${business} (${t('pipeline.defaults.businessProbeWithRestart')})`
+    : business
+}
+
 export function makeTask(typeOrAtom = 'cmd-exec', name, target, extra = {}) {
   const atom = ATOM_MAP[typeOrAtom]
   const legacyType = atom ? atom.legacyType : TOOLS[typeOrAtom] ? typeOrAtom : 'command'
@@ -219,9 +262,21 @@ export function makeTask(typeOrAtom = 'cmd-exec', name, target, extra = {}) {
           : 'cmd-exec'
   const resolvedAtom = ATOM_MAP[atomCode]
   const resolvedName = name || (atom ? atom.name : TOOLS[legacyType].label)
-  const resolvedTarget = target || (atom ? atom.defaultTarget : TOOLS[legacyType].target)
-  const baseParams = resolvedAtom ? clone(resolvedAtom.defaultParams) : {}
-  if (atomCode === 'service-probe') {
+  const isBusinessProbe =
+    atomCode === 'service-probe' &&
+    (extra.params?.probeScope === 'business' ||
+      (extra.params?.probeScope !== 'single' && Boolean(String(extra.params?.business ?? '').trim())))
+  const resolvedTarget = isBusinessProbe
+    ? (target || formatBusinessProbeTarget(extra.params))
+    : (target || (atom ? atom.defaultTarget : TOOLS[legacyType].target))
+  const baseParams = isBusinessProbe
+    ? {
+        probeScope: 'business',
+        business: String(extra.params?.business ?? '').trim(),
+        restart: normalizeBusinessRestartValue(extra.params?.restart)
+      }
+    : (resolvedAtom ? clone(resolvedAtom.defaultParams) : {})
+  if (atomCode === 'service-probe' && !isBusinessProbe) {
     if (extra.patchType) baseParams.probeType = extra.patchType
     if (resolvedTarget && extra.params?.target === undefined) baseParams.target = resolvedTarget
   }
@@ -234,7 +289,7 @@ export function makeTask(typeOrAtom = 'cmd-exec', name, target, extra = {}) {
     namespace: '',
     name: resolvedName,
     target: resolvedTarget,
-    params: { ...baseParams, ...(extra.params || {}) },
+    params: isBusinessProbe ? baseParams : { ...baseParams, ...(extra.params || {}) },
     postAction: extra.postAction ?? '',
     flowControl: {
       enabled: true,
@@ -257,8 +312,9 @@ export function normalizeTask(raw = {}) {
   const atomCode = inferAtomCode(raw)
   const atom = ATOM_MAP[atomCode] || ATOM_MAP['cmd-exec']
   const legacyType = TOOLS[raw.type] ? raw.type : atom.legacyType
-  const defaultParams = clone(atom.defaultParams || {})
-  if (atomCode === 'service-probe') {
+  const businessProbe = atomCode === 'service-probe' && isBusinessProbeTask(raw)
+  const defaultParams = businessProbe ? {} : clone(atom.defaultParams || {})
+  if (atomCode === 'service-probe' && !businessProbe) {
     defaultParams.probeType = raw.params?.probeType || raw.patchType || 'http'
     defaultParams.target = raw.params?.target ?? raw.target ?? defaultParams.target
     if (raw.port != null && raw.params?.port == null) defaultParams.port = raw.port
@@ -268,7 +324,13 @@ export function normalizeTask(raw = {}) {
     defaultParams.toolId = raw.toolId
     defaultParams.toolName = raw.target || ''
   }
-  const params = { ...defaultParams, ...raw.params }
+  const params = businessProbe
+    ? {
+        probeScope: 'business',
+        business: String(raw.params?.business ?? '').trim(),
+        restart: normalizeBusinessRestartValue(raw.params?.restart)
+      }
+    : { ...defaultParams, ...raw.params }
   if (atomCode === 'cmd-exec') {
     params.command = raw.params?.command ?? raw.params?.script ?? defaultParams.command
   }
@@ -287,7 +349,7 @@ export function normalizeTask(raw = {}) {
     version: raw.version || atom.version || '1.latest',
     namespace: raw.namespace || '',
     name: raw.name || atom.name,
-    target: raw.target || atom.defaultTarget,
+    target: businessProbe ? (formatBusinessProbeTarget(params) || raw.target || '') : (raw.target || atom.defaultTarget),
     params,
     postAction: raw.postAction ?? '',
     flowControl: {
@@ -629,7 +691,7 @@ export function jobRequiresHosts(job) {
   if (enabledTasks.some(t => t.atomCode === 'cmd-exec')) {
     return { required: true, reason: t('pipeline.validation.hostsForCommand') }
   }
-  if (enabledTasks.some(t => t.atomCode === 'service-probe')) {
+  if (enabledTasks.some(t => t.atomCode === 'service-probe' && !isBusinessProbeTask(t))) {
     return { required: true, reason: t('pipeline.validation.hostsForProbe') }
   }
   if (enabledTasks.some(t => t.atomCode === 'patch-upgrade-bundle')) {
@@ -649,7 +711,7 @@ export function getGfsScriptFileName(path) {
   return path.split('/').pop() || path
 }
 
-export function getTaskValidationIssues(task) {
+export function getTaskValidationIssues(task, businesses = []) {
   if (!task) return [t('pipeline.validation.invalidStep')]
   const issues = []
   if (!String(task.name || '').trim()) {
@@ -673,39 +735,48 @@ export function getTaskValidationIssues(task) {
       issues.push(t('pipeline.validation.waitSeconds'))
     }
   } else if (atomCode === 'service-probe') {
-    const probeType = String(task.params?.probeType || task.patchType || 'http').trim().toLowerCase()
-    const target = String(task.params?.target ?? task.target ?? '').trim()
-    if (!target) {
-      issues.push(t('pipeline.validation.enterProbeTarget'))
-    }
-    if (probeType === 'tcp') {
-      const rawPort = task.params?.port ?? task.port
-      if (!containsPipelineVariableRef(rawPort)) {
-        const port = Number(rawPort)
-        if (rawPort === '' || rawPort === null || rawPort === undefined || !Number.isInteger(port) || port < 1 || port > 65535) {
-          issues.push(t('pipeline.validation.probePort'))
+    if (isBusinessProbeTask(task)) {
+      const business = String(task.params?.business ?? '').trim()
+      if (!business) {
+        issues.push(t('pipeline.validation.selectProbeBusiness'))
+      } else if (businessHasNoRestart(findProbeBusiness(businesses, getLiteralRestartBusiness(task)))) {
+        issues.push(t('pipelineEditor.probeBusinessRestartUnavailable', { business }))
+      }
+    } else {
+      const probeType = String(task.params?.probeType || task.patchType || 'http').trim().toLowerCase()
+      const target = String(task.params?.target ?? task.target ?? '').trim()
+      if (!target) {
+        issues.push(t('pipeline.validation.enterProbeTarget'))
+      }
+      if (probeType === 'tcp') {
+        const rawPort = task.params?.port ?? task.port
+        if (!containsPipelineVariableRef(rawPort)) {
+          const port = Number(rawPort)
+          if (rawPort === '' || rawPort === null || rawPort === undefined || !Number.isInteger(port) || port < 1 || port > 65535) {
+            issues.push(t('pipeline.validation.probePort'))
+          }
         }
       }
-    }
-    const rawTimeout = task.params?.timeout ?? task.timeout
-    if (rawTimeout !== '' && rawTimeout !== null && rawTimeout !== undefined && !containsPipelineVariableRef(rawTimeout)) {
-      const timeout = Number(rawTimeout)
-      if (!Number.isFinite(timeout) || timeout < 1 || timeout > 60) {
-        issues.push(t('pipeline.validation.probeTimeout'))
+      const rawTimeout = task.params?.timeout ?? task.timeout
+      if (rawTimeout !== '' && rawTimeout !== null && rawTimeout !== undefined && !containsPipelineVariableRef(rawTimeout)) {
+        const timeout = Number(rawTimeout)
+        if (!Number.isFinite(timeout) || timeout < 1 || timeout > 60) {
+          issues.push(t('pipeline.validation.probeTimeout'))
+        }
       }
-    }
-    const rawRetries = task.params?.retries
-    if (rawRetries !== '' && rawRetries !== null && rawRetries !== undefined && !containsPipelineVariableRef(rawRetries)) {
-      const retries = Number(rawRetries)
-      if (!Number.isInteger(retries) || retries < 0 || retries > PROBE_RETRY_LIMIT) {
-        issues.push(t('pipeline.validation.probeRetries', { max: PROBE_RETRY_LIMIT }))
+      const rawRetries = task.params?.retries
+      if (rawRetries !== '' && rawRetries !== null && rawRetries !== undefined && !containsPipelineVariableRef(rawRetries)) {
+        const retries = Number(rawRetries)
+        if (!Number.isInteger(retries) || retries < 0 || retries > PROBE_RETRY_LIMIT) {
+          issues.push(t('pipeline.validation.probeRetries', { max: PROBE_RETRY_LIMIT }))
+        }
       }
-    }
-    const rawInterval = task.params?.interval
-    if (rawInterval !== '' && rawInterval !== null && rawInterval !== undefined && !containsPipelineVariableRef(rawInterval)) {
-      const interval = Number(rawInterval)
-      if (!Number.isFinite(interval) || interval < 1 || interval > 300) {
-        issues.push(t('pipeline.validation.probeInterval'))
+      const rawInterval = task.params?.interval
+      if (rawInterval !== '' && rawInterval !== null && rawInterval !== undefined && !containsPipelineVariableRef(rawInterval)) {
+        const interval = Number(rawInterval)
+        if (!Number.isFinite(interval) || interval < 1 || interval > 300) {
+          issues.push(t('pipeline.validation.probeInterval'))
+        }
       }
     }
   } else if (atomCode === 'patch-upgrade-bundle') {
@@ -820,7 +891,7 @@ export function getVariableValidationIssues(variables = []) {
   return issues
 }
 
-export function validateConfig(config) {
+export function validateConfig(config, businesses = []) {
   const variableIssues = getVariableValidationIssues(config?.variables)
   if (variableIssues.length) return variableIssues[0].message
   if (!config?.stages?.length) return t('pipeline.validation.oneStage')
@@ -837,7 +908,7 @@ export function validateConfig(config) {
         return t('pipeline.validation.jobIssue', { stage: stage.name, job: job.name || t('pipeline.defaults.untitledJob'), issue: jobIssues[0] })
       }
       for (const task of job.tasks) {
-        const taskIssues = getTaskValidationIssues(task)
+        const taskIssues = getTaskValidationIssues(task, businesses)
         if (taskIssues.length) {
           return t('pipeline.validation.stepIssue', { stage: stage.name, job: job.name, step: task.name || t('pipeline.defaults.untitledStep'), issue: taskIssues[0] })
         }
@@ -1643,9 +1714,16 @@ export function taskLog(run, task) {
     task.params.script.split('\n').slice(0, 6).forEach(l => lines.push(`  $ ${interpolatePipelineText(l, run)}`))
   }
   if (task.atomCode === 'service-probe') {
-    lines.push(t('pipelineModelLog.probe', {
-      mode: (task.params?.probeType || 'http').toUpperCase(), seconds: task.params?.timeout || 10, target
-    }))
+    if (isBusinessProbeTask(task)) {
+      lines.push(t('pipelineModelLog.businessProbe', {
+        business: interpolatePipelineText(task.params?.business || target, run),
+        restart: String(task.params?.restart ?? false)
+      }))
+    } else {
+      lines.push(t('pipelineModelLog.probe', {
+        mode: (task.params?.probeType || 'http').toUpperCase(), seconds: task.params?.timeout || 10, target
+      }))
+    }
   }
   if (state.attempt > 1) {
     const wait = state.lastRetryWaitSec ? t('pipelineModelLog.retryWait', { seconds: state.lastRetryWaitSec }) : ''

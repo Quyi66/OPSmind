@@ -39,6 +39,7 @@
       "info": "裝置清單",
       "exception": "連線巡檢",
       "data": "群組與標籤",
+      "business": "業務管理",
       "automation": "連線憑證",
       "log": "操作記錄",
       "permission": "存取控制",

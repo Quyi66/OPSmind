@@ -56,7 +56,7 @@
               </el-button>
             </header>
             <div class="bk-collapse-body">
-              <el-form label-position="top" size="small" require-asterisk-position="right">
+              <el-form label-position="top" size="small" require-asterisk-position="right" @submit.prevent>
                 <el-form-item :label="t('pipelineEditor.stageName')" required>
                   <el-input v-model.trim="stage.name" maxlength="40" />
                 </el-form-item>
@@ -93,7 +93,7 @@
               </el-tag>
             </header>
             <div class="bk-collapse-body">
-              <el-form label-position="top" size="small" require-asterisk-position="right">
+              <el-form label-position="top" size="small" require-asterisk-position="right" @submit.prevent>
                 <el-form-item :label="t('pipelineEditor.approvalMode')">
                   <el-radio-group v-model="stage.checkIn.mode" @change="syncStageApproval">
                     <el-radio value="auto">{{ t('pipelineEditor.autoApprove') }}</el-radio>
@@ -171,7 +171,7 @@
               </el-button>
             </header>
             <div class="bk-collapse-body">
-              <el-form label-position="top" size="small" require-asterisk-position="right">
+              <el-form label-position="top" size="small" require-asterisk-position="right" @submit.prevent>
                 <el-form-item :label="t('pipelineEditor.jobName')" required>
                   <el-input v-model.trim="job.name" maxlength="50" />
                 </el-form-item>
@@ -265,7 +265,7 @@
                 <span>{{ t('pipelineEditor.requiredFieldsMissing', { issues: currentTaskIssues.join(t('pipelineEditor.issueSeparator')) }) }}</span>
               </div>
 
-              <el-form label-position="top" size="small" require-asterisk-position="right" style="margin-top: 12px">
+              <el-form label-position="top" size="small" require-asterisk-position="right" style="margin-top: 12px" @submit.prevent>
                 <el-form-item v-if="isPatchBusinessJob" :label="t('pipelineEditor.runPosition')">
                   <el-select
                     :model-value="inferredTaskPosition"
@@ -519,6 +519,227 @@
                 </template>
 
                 <template v-else-if="task.atomCode === 'service-probe'">
+                  <el-form-item :label="t('pipelineEditor.probeScope')" required>
+                    <el-radio-group v-model="probeScopeValue" data-field="probe-scope">
+                      <el-radio value="single">{{ t('pipelineEditor.probeScopeSingle') }}</el-radio>
+                      <el-radio value="business">{{ t('pipelineEditor.probeScopeBusiness') }}</el-radio>
+                    </el-radio-group>
+                  </el-form-item>
+
+                  <template v-if="probeScopeValue === 'business'">
+                    <el-form-item :label="t('pipelineEditor.probeBusiness')" required>
+                      <template #label>
+                        <span class="bk-label-row">
+                          <span>{{ t('pipelineEditor.probeBusiness') }}</span>
+                          <PipelineVariablePicker
+                            :config="config"
+                            :stage-id="stage?.id"
+                            :job-id="job?.id"
+                            :task-id="task?.id"
+                            @select="token => (probeBusinessValue = token)"
+                          />
+                        </span>
+                      </template>
+                      <div class="bk-biz-select-row">
+                        <el-select
+                          v-model="probeBusinessValue"
+                          data-field="probe-business"
+                          filterable
+                          allow-create
+                          default-first-option
+                          clearable
+                          :loading="businessListLoading"
+                          :placeholder="t('pipelineEditor.probeBusinessPlaceholder', { variable: '${business}' })"
+                          style="flex: 1"
+                          @change="handleProbeBusinessChange"
+                        >
+                          <el-option
+                            v-for="item in businessList"
+                            :key="item.business"
+                            :label="item.business"
+                            :value="item.business"
+                          >
+                            <div class="bk-biz-option">
+                              <span>{{ item.business }}</span>
+                              <span class="bk-biz-option-meta">
+                                {{ t('asset.hostCount', { count: item.assetCount ?? 0 }) }}
+                                <template v-if="!item.configured"> · {{ t('asset.businessUnconfigured') }}</template>
+                                <template v-else-if="!item.probe"> · {{ t('asset.businessNoProbe') }}</template>
+                                <template v-else-if="!item.restart || item.restart.type === 'none'"> · {{ t('asset.businessNoRestart') }}</template>
+                              </span>
+                            </div>
+                          </el-option>
+                        </el-select>
+                        <el-button
+                          :loading="businessListLoading"
+                          :title="t('common.refresh')"
+                          @click="loadBusinessList(true)"
+                        >
+                          <i class="fas fa-sync-alt" aria-hidden="true" />
+                        </el-button>
+                      </div>
+                    </el-form-item>
+
+                    <el-form-item :label="t('pipelineEditor.probeBusinessRestart')">
+                      <template #label>
+                        <span class="bk-label-row">
+                          <span>{{ t('pipelineEditor.probeBusinessRestart') }}</span>
+                          <PipelineVariablePicker
+                            data-field="probe-restart-var-picker"
+                            :config="config"
+                            :stage-id="stage?.id"
+                            :job-id="job?.id"
+                            :task-id="task?.id"
+                            :disabled="selectedBusinessCannotRestart"
+                            @select="token => { if (!selectedBusinessCannotRestart) probeBusinessRestartValue = token }"
+                          />
+                        </span>
+                      </template>
+                      <div v-if="isProbeRestartVar" class="bk-biz-restart-var-row">
+                        <el-input
+                          v-model.trim="probeBusinessRestartValue"
+                          data-field="probe-restart-var"
+                          :disabled="selectedBusinessCannotRestart"
+                          :placeholder="t('pipelineEditor.probeRestartVarPlaceholder', { variable: '${restart}' })"
+                          style="flex: 1"
+                        />
+                        <el-button size="small" @click="probeBusinessRestartValue = false">
+                          {{ t('pipelineEditor.probeRestartUseSwitch') }}
+                        </el-button>
+                      </div>
+                      <div v-else class="bk-biz-restart-switch-row">
+                        <el-switch
+                          v-model="probeBusinessRestartBool"
+                          data-field="probe-restart-switch"
+                          :disabled="selectedBusinessCannotRestart && !probeBusinessRestartBool"
+                          :active-text="t('pipelineEditor.probeRestartOn')"
+                          :inactive-text="t('pipelineEditor.probeRestartOff')"
+                        />
+                      </div>
+                      <p v-if="selectedBusinessCapabilityHint" class="bk-field-hint">
+                        {{ selectedBusinessCapabilityHint }}
+                      </p>
+                    </el-form-item>
+
+                    <p class="bk-script-variable-hint">
+                      {{ t('pipelineEditor.probeBusinessDynamicHint') }}
+                    </p>
+
+                    <!-- 业务展开预览（只读，不写入编排） -->
+                    <div class="bk-biz-preview-box">
+                      <div class="bk-biz-preview-header">
+                        <span class="bk-biz-preview-title">
+                          {{ t('pipelineEditor.probeBusinessPreviewTitle') }}
+                        </span>
+                        <el-button
+                          v-if="canPreviewBusiness"
+                          link
+                          type="primary"
+                          size="small"
+                          :loading="businessPreviewLoading"
+                          @click="loadBusinessPreview"
+                        >
+                          {{ t('pipelineEditor.probeBusinessRefreshPreview') }}
+                        </el-button>
+                      </div>
+
+                      <div v-if="!probeBusinessValue" class="bk-biz-preview-empty">
+                        {{ t('pipelineEditor.probeBusinessSelectForPreview') }}
+                      </div>
+                      <el-alert
+                        v-else-if="hasBusinessVariableRef"
+                        type="info"
+                        :closable="false"
+                        show-icon
+                        :title="t('pipelineEditor.probeBusinessVarPreviewHint')"
+                      />
+                      <div v-else-if="businessPreviewLoading" class="bk-biz-preview-loading">
+                        {{ t('pipelineEditor.probeBusinessPreviewLoading') }}
+                      </div>
+                      <el-alert
+                        v-else-if="businessPreviewError"
+                        type="error"
+                        :closable="false"
+                        show-icon
+                        :title="businessPreviewError"
+                      />
+                      <template v-else-if="businessPreview">
+                        <div class="bk-biz-preview-meta">
+                          <div class="bk-biz-preview-meta-row">
+                            <span class="bk-biz-preview-meta-label">{{ t('pipelineEditor.probeBusinessPreviewProbe') }}</span>
+                            <span class="bk-biz-preview-meta-value">
+                              {{ businessPreview.probe ? formatProbeSummary(businessPreview.probe) : t('pipelineEditor.probeBusinessRestartOnly') }}
+                            </span>
+                          </div>
+                          <div class="bk-biz-preview-meta-row">
+                            <span class="bk-biz-preview-meta-label">{{ t('pipelineEditor.probeBusinessPreviewRestart') }}</span>
+                            <span class="bk-biz-preview-meta-value">
+                              {{ businessPreview.withRestart ? formatRestartSummary(businessPreview.restart) : t('asset.businessNoRestart') }}
+                            </span>
+                          </div>
+                          <div class="bk-biz-preview-meta-row">
+                            <span class="bk-biz-preview-meta-label">{{ t('pipelineEditor.probeBusinessPreviewAssets') }}</span>
+                            <span class="bk-biz-preview-meta-value">
+                              {{ t('pipelineEditor.probeBusinessPreviewAssetCounts', {
+                                executable: businessPreview.count ?? (businessPreview.items?.length || 0),
+                                skipped: businessPreview.skipped?.length || 0
+                              }) }}
+                            </span>
+                          </div>
+                        </div>
+
+                        <p v-if="businessPreviewTimeoutHint" class="bk-biz-preview-timeout-hint">
+                          {{ businessPreviewTimeoutHint }}
+                        </p>
+
+                        <div v-if="businessPreview.items?.length" class="bk-biz-preview-section">
+                          <div class="bk-biz-preview-subtitle">
+                            {{ t('pipelineEditor.probeBusinessExecutableList', { count: businessPreview.items.length }) }}
+                          </div>
+                          <div class="bk-biz-preview-list">
+                            <div
+                              v-for="(item, idx) in businessPreview.items"
+                              :key="item.ciId || `${item.ip}-${idx}`"
+                              class="bk-biz-preview-item"
+                            >
+                              <div class="bk-biz-preview-item-main">
+                                <span class="bk-biz-preview-seq">#{{ idx + 1 }}</span>
+                                <span class="bk-biz-preview-ip">{{ item.ip }}</span>
+                                <span class="bk-biz-preview-name">{{ item.name }}</span>
+                                <el-tag size="small" type="info" effect="plain">{{ item.ciType }}</el-tag>
+                              </div>
+                              <div v-if="item.target || item.port" class="bk-biz-preview-item-target">
+                                {{ item.target || `:${item.port}` }}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div v-if="businessPreview.skipped?.length" class="bk-biz-preview-section">
+                          <div class="bk-biz-preview-subtitle bk-biz-preview-subtitle--skipped">
+                            {{ t('pipelineEditor.probeBusinessSkippedList', { count: businessPreview.skipped.length }) }}
+                          </div>
+                          <div class="bk-biz-preview-list">
+                            <div
+                              v-for="(item, idx) in businessPreview.skipped"
+                              :key="item.ciId || `skip-${idx}`"
+                              class="bk-biz-preview-item bk-biz-preview-item--skipped"
+                            >
+                              <div class="bk-biz-preview-item-main">
+                                <span class="bk-biz-preview-ip">{{ item.ip || item.ciId || '-' }}</span>
+                                <span v-if="item.name" class="bk-biz-preview-name">{{ item.name }}</span>
+                              </div>
+                              <div class="bk-biz-preview-skip-reason">
+                                {{ item.reason }}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+
+                  <template v-else>
                   <el-form-item :label="t('pipelineEditor.probeMode')" required>
                     <el-radio-group v-model="probeTypeValue">
                       <el-radio value="http">HTTP / HTTPS</el-radio>
@@ -715,6 +936,7 @@
                     <i class="fas fa-exclamation-triangle" aria-hidden="true" />
                     <span>{{ t('pipelineEditor.missingProbeTargets') }}</span>
                   </div>
+                  </template>
                 </template>
 
                 <template v-else-if="task.atomCode === 'rest-webhook'">
@@ -835,7 +1057,7 @@
               <span>{{ t('pipelineEditor.executionControl') }}</span>
             </header>
             <div class="bk-collapse-body">
-              <el-form label-position="top" size="small" require-asterisk-position="right">
+              <el-form label-position="top" size="small" require-asterisk-position="right" @submit.prevent>
                 <div class="bk-two-col">
                   <el-form-item :label="t('pipelineEditor.runWhen')">
                     <el-select v-model="taskRunIf" style="width: 100%">
@@ -1021,20 +1243,31 @@ import { I18nT } from 'vue-i18n'
 import { i18n, t } from '@/core/i18n'
 import { getJobDetail } from '@/modules/automation/api/jao'
 import { unwrapPipelineData } from '@/modules/automation/api/pipeline'
+import { businessApi } from '@/modules/asset/api'
+import {
+  extractBusinessErrorMessage,
+  formatProbeSummary,
+  formatRestartSummary
+} from '@/modules/asset/utils/businessRules'
 import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
 import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
 import PipelineVariablePicker from './PipelineVariablePicker.vue'
 import { ATOM_MAP, COMMAND_TYPES } from './pipelineConstants.js'
 import { pipelineApiKey } from './pipelineApiAdapter.js'
 import {
+  businessHasNoRestart,
   computeRetryWaitSec,
   containsPipelineVariableRef,
+  findProbeBusiness,
+  formatBusinessProbeTarget,
   getEffectiveJobHosts,
   getGfsScriptFileName,
   getGfsScriptPath,
   getStageReviewerNames,
   getTaskValidationIssues,
+  isBusinessProbeTask,
   jobRequiresHosts,
+  normalizeBusinessRestartValue,
   stageRunsAfterFailure
 } from './pipelineModel.js'
 import {
@@ -1075,7 +1308,8 @@ const emit = defineEmits([
   'change-task-position',
   'copy-job',
   'remove-selected',
-  'save-as-plugin'
+  'save-as-plugin',
+  'business-list-loaded'
 ])
 
 const shellBindProps = computed(() =>
@@ -1517,6 +1751,240 @@ const jobHostVarsText = computed({
     syncJobEnvironmentSummary(props.job)
   }
 })
+
+const probeScopeValue = computed({
+  get() {
+    return isBusinessProbeTask(props.task) ? 'business' : 'single'
+  },
+  set(scope) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    if (scope === 'business') {
+      // 从单目标切到按业务时清掉单目标参数，避免无效字段残留
+      delete props.task.params.probeType
+      delete props.task.params.target
+      delete props.task.params.port
+      delete props.task.params.expectStatus
+      delete props.task.params.timeout
+      delete props.task.params.retries
+      delete props.task.params.interval
+      delete props.task.patchType
+      delete props.task.port
+      delete props.task.timeout
+      props.task.params.probeScope = 'business'
+      props.task.params.business = String(props.task.params.business ?? '').trim()
+      props.task.params.restart = normalizeBusinessRestartValue(props.task.params.restart)
+      props.task.target = formatBusinessProbeTarget(props.task.params)
+    } else {
+      delete props.task.params.business
+      delete props.task.params.restart
+      props.task.params.probeScope = 'single'
+      props.task.params.probeType = 'http'
+      props.task.params.target = ''
+      props.task.params.port = 443
+      props.task.params.expectStatus = ''
+      props.task.params.timeout = 10
+      props.task.params.retries = 2
+      props.task.params.interval = 10
+      props.task.target = ''
+    }
+  }
+})
+
+const probeBusinessValue = computed({
+  get() {
+    return String(props.task?.params?.business ?? '')
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    const text = String(val ?? '').trim()
+    props.task.params.probeScope = 'business'
+    props.task.params.business = text
+    props.task.target = formatBusinessProbeTarget(props.task.params)
+  }
+})
+
+const probeBusinessRestartValue = computed({
+  get() {
+    return normalizeBusinessRestartValue(props.task?.params?.restart)
+  },
+  set(val) {
+    if (!props.task) return
+    if (!props.task.params) props.task.params = {}
+    props.task.params.probeScope = 'business'
+    props.task.params.restart = normalizeBusinessRestartValue(val)
+    props.task.target = formatBusinessProbeTarget(props.task.params)
+  }
+})
+
+const isProbeRestartVar = computed(() => containsPipelineVariableRef(probeBusinessRestartValue.value))
+
+const probeBusinessRestartBool = computed({
+  get() {
+    return probeBusinessRestartValue.value === true
+  },
+  set(val) {
+    if (val && selectedBusinessCannotRestart.value) return
+    probeBusinessRestartValue.value = Boolean(val)
+  }
+})
+
+const businessList = ref([])
+const businessListLoaded = ref(false)
+const businessListLoading = ref(false)
+const businessPreview = ref(null)
+const businessPreviewLoading = ref(false)
+const businessPreviewError = ref('')
+let businessPreviewRequestId = 0
+
+async function loadBusinessList(force = false) {
+  if (businessListLoading.value) return
+  if (businessListLoaded.value && !force) return
+  businessListLoading.value = true
+  try {
+    const list = await businessApi.listBusinesses()
+    businessList.value = Array.isArray(list) ? list : []
+    businessListLoaded.value = true
+    emit('business-list-loaded', businessList.value)
+  } catch (error) {
+    console.error('加载业务列表失败:', error)
+  } finally {
+    businessListLoading.value = false
+  }
+}
+
+const selectedBusinessRecord = computed(() => findProbeBusiness(businessList.value, probeBusinessValue.value))
+const selectedBusinessCannotRestart = computed(() => businessHasNoRestart(selectedBusinessRecord.value))
+
+function handleProbeBusinessChange() {
+  // 仅向更安全方向收敛：切到明确未配置重启方式的业务时自动关闭重启，绝不自动开启重启
+  if (selectedBusinessCannotRestart.value && probeBusinessRestartValue.value === true) {
+    probeBusinessRestartValue.value = false
+  }
+}
+
+const selectedBusinessCapabilityHint = computed(() => {
+  const biz = selectedBusinessRecord.value
+  if (!biz) return ''
+  const hasProbe = Boolean(biz.probe && biz.probe.type)
+  if (selectedBusinessCannotRestart.value) {
+    return t(hasProbe ? 'pipelineEditor.probeBusinessOnlyProbeHint' : 'pipelineEditor.probeBusinessNoProbeNoRestartHint')
+  }
+  if (!hasProbe && biz.restart?.type) return t('pipelineEditor.probeBusinessOnlyRestartHint')
+  return ''
+})
+
+const hasBusinessVariableRef = computed(
+  () => containsPipelineVariableRef(probeBusinessValue.value) || isProbeRestartVar.value
+)
+
+const canPreviewBusiness = computed(
+  () =>
+    props.visible &&
+    props.selectionType === 'task' &&
+    props.task?.atomCode === 'service-probe' &&
+    probeScopeValue.value === 'business' &&
+    Boolean(probeBusinessValue.value.trim()) &&
+    !hasBusinessVariableRef.value
+)
+
+const businessPreviewTimeoutHint = computed(() => {
+  const preview = businessPreview.value
+  if (!preview) return ''
+  const count = Number(preview.count ?? preview.items?.length ?? 0)
+  if (count <= 0) return ''
+  const withRestart = Boolean(preview.withRestart)
+  const batchSize = Math.max(1, Number(preview.restart?.batchSize ?? 1) || 1)
+  // 仅探活（restart=false）按文档从执行机逐台探活，按 count 台累加；重启按 batchSize 滚动分批
+  const batches = withRestart ? Math.ceil(count / batchSize) : count
+  const probeSec = preview.probe
+    ? (() => {
+        const timeout = Math.max(1, Number(preview.probe.timeout ?? 10) || 10)
+        const retries = Math.max(0, Number(preview.probe.retries ?? 2) || 0)
+        const interval = Math.max(1, Number(preview.probe.interval ?? 10) || 10)
+        return (retries + 1) * timeout + retries * interval
+      })()
+    : 0
+  const configuredTimeout = Number(props.task?.flowControl?.timeoutMinutes ?? 30)
+  if (withRestart && preview.restart?.type !== 'reboot') {
+    const restartHint = t('pipelineEditor.probeBusinessRestartDurationUnknown')
+    if (!probeSec) return restartHint
+    const estimated = Math.ceil((batches * probeSec) / 60)
+    const budgetKey = configuredTimeout > 0 && configuredTimeout <= estimated
+      ? 'pipelineEditor.probeBusinessProbeBudgetWarning'
+      : 'pipelineEditor.probeBusinessProbeBudget'
+    return `${t(budgetKey, { estimated, current: configuredTimeout })} ${restartHint}`
+  }
+  const restartSec = withRestart ? (Number(preview.restart?.rebootTimeout ?? 600) || 600) : 0
+  const estimatedMinutes = Math.max(1, Math.ceil((batches * (restartSec + probeSec)) / 60))
+  if (configuredTimeout > 0 && configuredTimeout < estimatedMinutes) {
+    return t('pipelineEditor.probeBusinessTimeoutWarning', {
+      estimated: estimatedMinutes,
+      current: configuredTimeout
+    })
+  }
+  if (withRestart) {
+    return t('pipelineEditor.probeBusinessTimeoutAdvice', { estimated: estimatedMinutes })
+  }
+  return ''
+})
+
+async function loadBusinessPreview() {
+  if (!canPreviewBusiness.value) {
+    businessPreviewRequestId += 1
+    businessPreview.value = null
+    businessPreviewError.value = ''
+    businessPreviewLoading.value = false
+    return
+  }
+
+  const reqId = ++businessPreviewRequestId
+  businessPreviewLoading.value = true
+  businessPreviewError.value = ''
+  try {
+    const data = await businessApi.getBusinessTemplate({
+      business: probeBusinessValue.value.trim(),
+      restart: probeBusinessRestartValue.value === true
+    })
+    if (reqId !== businessPreviewRequestId) return
+    businessPreview.value = data || null
+  } catch (error) {
+    if (reqId !== businessPreviewRequestId) return
+    businessPreview.value = null
+    businessPreviewError.value = extractBusinessErrorMessage(
+      error,
+      t('pipelineEditor.probeBusinessPreviewFailed')
+    )
+  } finally {
+    if (reqId === businessPreviewRequestId) {
+      businessPreviewLoading.value = false
+    }
+  }
+}
+
+watch(
+  [
+    () => props.visible,
+    () => props.selectionType,
+    () => props.task?.atomCode,
+    probeScopeValue
+  ],
+  ([visible, selectionType, atomCode, scope]) => {
+    if (visible && selectionType === 'task' && atomCode === 'service-probe' && scope === 'business') {
+      loadBusinessList()
+    }
+  },
+  { immediate: true }
+)
+
+watch(
+  [canPreviewBusiness, probeBusinessValue, probeBusinessRestartValue],
+  () => {
+    loadBusinessPreview()
+  },
+  { immediate: true }
+)
 
 const probeTypeValue = computed({
   get() {
@@ -2489,5 +2957,159 @@ const patchWaitTimeoutValue = computed({
     margin-top: 2px;
     flex-shrink: 0;
   }
+}
+
+.bk-biz-select-row,
+.bk-biz-restart-var-row,
+.bk-biz-restart-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.bk-biz-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bk-biz-option-meta {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.bk-biz-preview-box {
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+}
+
+.bk-biz-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.bk-biz-preview-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.bk-biz-preview-empty,
+.bk-biz-preview-loading {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  padding: 6px 0;
+}
+
+.bk-biz-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.bk-biz-preview-meta-row {
+  display: flex;
+  gap: 8px;
+  line-height: 1.5;
+}
+
+.bk-biz-preview-meta-label {
+  flex: none;
+  color: var(--el-text-color-secondary);
+  min-width: 64px;
+}
+
+.bk-biz-preview-meta-value {
+  color: var(--el-text-color-primary);
+  word-break: break-all;
+}
+
+.bk-biz-preview-timeout-hint {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-color-warning-dark-2, #b88230);
+}
+
+.bk-biz-preview-section {
+  margin-top: 8px;
+}
+
+.bk-biz-preview-subtitle {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--el-text-color-regular);
+  margin-bottom: 6px;
+
+  &--skipped {
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.bk-biz-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.bk-biz-preview-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-extra-light);
+  font-size: 12px;
+
+  &--skipped {
+    background: var(--el-fill-color-light);
+    color: var(--el-text-color-secondary);
+    opacity: 0.85;
+  }
+}
+
+.bk-biz-preview-item-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bk-biz-preview-seq {
+  color: var(--el-text-color-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.bk-biz-preview-ip {
+  font-weight: 500;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.bk-biz-preview-name {
+  color: var(--el-text-color-secondary);
+}
+
+.bk-biz-preview-item-target {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  word-break: break-all;
+}
+
+.bk-biz-preview-skip-reason {
+  font-size: 11px;
+  color: var(--el-text-color-placeholder);
 }
 </style>

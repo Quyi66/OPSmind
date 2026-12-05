@@ -15,6 +15,11 @@ const api = vi.hoisted(() => ({
 vi.mock('@/core/api', () => ({ apiService: { post: api.post } }))
 vi.mock('@/modules/asset/api', () => ({
   assetApi: api,
+  businessApi: {
+    listBusinesses: vi.fn().mockResolvedValue([]),
+    getAssetBusinesses: vi.fn().mockResolvedValue({ businesses: [] }),
+    assignAssetBusinesses: vi.fn().mockResolvedValue({ updated: 0 })
+  },
   dataManageApi: { getCurrentTenantId: vi.fn().mockResolvedValue('tenant') }
 }))
 vi.mock('@/composables/useJobPolling', () => ({ pollJobStatus: vi.fn() }))
@@ -31,6 +36,7 @@ vi.mock('@/modules/asset/components/asset-info/DeleteAssetImportDialog.vue', () 
 vi.mock('@/modules/asset/components/asset-info/BatchEditDialog.vue', () => ({ default: {} }))
 vi.mock('@/modules/asset/components/asset-info/AddTagDialog.vue', () => ({ default: {} }))
 vi.mock('@/modules/asset/components/asset-info/AddGroupDialog.vue', () => ({ default: {} }))
+vi.mock('@/modules/asset/components/asset-info/AssignBusinessDialog.vue', () => ({ default: {} }))
 
 // Keep the real page and both real read-only dialogs; omit UI layout and charts.
 const Layer = defineComponent({

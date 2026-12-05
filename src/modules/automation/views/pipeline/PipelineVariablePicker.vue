@@ -16,6 +16,7 @@
           ref="triggerRef"
           type="button"
           class="bk-var-picker__btn"
+          :disabled="disabled"
           :title="t('pipelineEditor.insertVariable')"
           @click.stop.prevent="toggleOpen"
           @keydown.esc="handleEscape"
@@ -74,7 +75,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElPopover } from 'element-plus'
 import 'element-plus/theme-chalk/el-popover.css'
 import { t } from '@/core/i18n'
@@ -88,7 +89,8 @@ const props = defineProps({
   stageId: { type: String, default: '' },
   jobId: { type: String, default: '' },
   taskId: { type: String, default: '' },
-  includeFileName: { type: Boolean, default: true }
+  includeFileName: { type: Boolean, default: true },
+  disabled: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['select'])
@@ -169,6 +171,7 @@ const hasFilteredItems = computed(
 )
 
 function toggleOpen() {
+  if (props.disabled) return
   open.value = !open.value
   if (open.value) keyword.value = ''
 }
@@ -183,9 +186,17 @@ function closeAndFocusTrigger() {
 }
 
 function selectToken(token) {
+  if (props.disabled) return
   closeAndFocusTrigger()
   emit('select', token)
 }
+
+watch(
+  () => props.disabled,
+  disabled => {
+    if (disabled) open.value = false
+  }
+)
 
 function handleDocumentClick(event) {
   if (!open.value) return
@@ -231,10 +242,15 @@ onBeforeUnmount(() => {
   cursor: pointer;
   pointer-events: auto;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--el-color-primary);
     border-color: var(--el-color-primary);
     color: #ffffff;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
   }
 }
 

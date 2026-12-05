@@ -42,6 +42,7 @@
       "info": "设备清单",
       "exception": "连通巡检",
       "data": "分组与标签",
+      "business": "业务管理",
       "automation": "连接凭据",
       "log": "操作日志",
       "permission": "访问控制",

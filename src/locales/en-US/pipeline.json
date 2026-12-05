@@ -118,7 +118,9 @@
     "parallelJob": "Parallel job {number}",
     "step": "Step",
     "customPlugin": "Custom plugin",
-    "waitingToRun": "Waiting to run"
+    "waitingToRun": "Waiting to run",
+    "businessProbeWithRestart": "restart & probe",
+    "businessProbeRestartVar": "restart: {value}"
   },
   "validation": {
     "hostsForScript": "Select target hosts for the GFS script steps",
@@ -131,6 +133,7 @@
     "selectJao": "Select a JAO operations tool",
     "selectScript": "Select a GFS script path",
     "enterCommand": "Enter the ad hoc command",
+    "selectProbeBusiness": "Select or enter a business",
     "enterProbeTarget": "Enter a probe target",
     "probePort": "TCP port must be an integer between 1 and 65535",
     "probeTimeout": "Probe timeout must be between 1 and 60 seconds",

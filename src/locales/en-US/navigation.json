@@ -42,6 +42,7 @@
       "info": "Device inventory",
       "exception": "Connectivity inspection",
       "data": "Groups & tags",
+      "business": "Business management",
       "automation": "Connection credentials",
       "log": "Operation logs",
       "permission": "Access control",

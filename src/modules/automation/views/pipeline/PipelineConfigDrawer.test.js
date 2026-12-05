@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { setLocale } from '@/core/i18n'
 import { getJobDetail } from '@/modules/automation/api/jao'
+import { businessApi } from '@/modules/asset/api'
 import CreateJobDialog from '@/modules/automation/components/job/JobListView/CreateJobDialog.vue'
 import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
 import AcmDeviceSelectorDialog from '@/modules/automation/components/job/schedule/components/AcmDeviceSelectorDialog.vue'
@@ -12,6 +13,12 @@ import { normalizeConfig } from './pipelineModel.js'
 
 vi.mock('@/modules/automation/api/jao', () => ({ getJobDetail: vi.fn() }))
 vi.mock('@/modules/automation/api/pipeline', () => ({ unwrapPipelineData: response => response.data }))
+vi.mock('@/modules/asset/api', () => ({
+  businessApi: {
+    listBusinesses: vi.fn().mockResolvedValue([]),
+    getBusinessTemplate: vi.fn()
+  }
+}))
 vi.mock('@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue', () => ({
   default: { template: '<div />' }
 }))
@@ -497,5 +504,252 @@ it('inserts visible pipeline variables and upstream step outputs via the variabl
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()
+  }
+})
+
+it('switches service-probe to business mode, clears single-target params, and renders read-only preview', async () => {
+  businessApi.listBusinesses.mockResolvedValueOnce([
+    {
+      business: '示例业务',
+      tagName: '集群_示例业务',
+      assetCount: 2,
+      configured: true,
+      probe: { type: 'http', port: 8080, path: '/health', expectStatus: '200', timeout: null, retries: 6, interval: null },
+      restart: { type: 'service', service: 'tomcat', command: null, rebootTimeout: null, batchSize: 1 }
+    }
+  ])
+  businessApi.getBusinessTemplate.mockResolvedValueOnce({
+    business: '示例业务',
+    withRestart: true,
+    probe: { type: 'http', port: 8080, path: '/health', expectStatus: '200', timeout: 10, retries: 6, interval: 10 },
+    restart: { type: 'service', service: 'tomcat', command: null, rebootTimeout: null, batchSize: 1 },
+    count: 1,
+    hosts: ['IMmtvf'],
+    items: [
+      { ciId: 'IMmtvf', ip: '192.168.1.144', name: 'web-01', ciType: 'linux', target: 'http://192.168.1.144:8080/health', port: 8080 }
+    ],
+    skipped: [
+      { ciId: 'SKIP01', ip: '192.168.1.145', name: 'web-02', reason: '资产已下线' }
+    ]
+  })
+
+  const probeTask = reactive({
+    id: 'probe-biz',
+    atomCode: 'service-probe',
+    name: '业务健康探活',
+    target: 'https://old.example/health',
+    params: { probeType: 'http', target: 'https://old.example/health', port: 443, expectStatus: '200', timeout: 10, retries: 2, interval: 10 },
+    flowControl: { timeoutMinutes: 30 }
+  })
+  const job = reactive({ id: 'job-biz', name: '业务组', hosts: [], tasks: [probeTask] })
+  const Slot = { template: '<div><slot /></div>' }
+  const SelectStub = {
+    props: ['modelValue'],
+    emits: ['update:modelValue', 'change'],
+    template: '<div><select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value); $emit(\'change\', $event.target.value)"><slot /></select></div>'
+  }
+  const OptionStub = {
+    props: ['label', 'value'],
+    template: '<option :value="value">{{ label }}</option>'
+  }
+  const SwitchStub = {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />'
+  }
+
+  const wrapper = mount(PipelineConfigDrawer, {
+    props: {
+      visible: true,
+      inline: true,
+      config: {},
+      selectionType: 'task',
+      job,
+      task: probeTask,
+      systemTools: []
+    },
+    global: {
+      stubs: {
+        'el-alert': { props: ['title'], template: '<div role="alert">{{ title }}</div>' },
+        'el-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+        'el-form': Slot,
+        'el-form-item': { props: ['label'], template: '<div><label><slot name="label">{{ label }}</slot></label><slot /></div>' },
+        'el-select': SelectStub,
+        'el-option': OptionStub,
+        'el-switch': SwitchStub,
+        'el-input': Input,
+        'el-radio': { props: ['value'], template: '<label><slot /></label>' },
+        'el-radio-group': {
+          props: ['modelValue'],
+          emits: ['update:modelValue'],
+          template: '<div><slot /></div>'
+        },
+        'el-tag': { template: '<span><slot /></span>' }
+      }
+    }
+  })
+
+  try {
+    // 切换到按业务模式，清掉单目标参数
+    wrapper.vm.$.setupState.probeScopeValue = 'business'
+    await flushPromises()
+    expect(probeTask.params.probeType).toBeUndefined()
+    expect(probeTask.params.target).toBeUndefined()
+    expect(probeTask.params.port).toBeUndefined()
+    expect(businessApi.listBusinesses).toHaveBeenCalled()
+
+    // 选中业务并开启重启
+    wrapper.vm.$.setupState.probeBusinessValue = '示例业务'
+    wrapper.vm.$.setupState.probeBusinessRestartValue = true
+    await flushPromises()
+
+    expect(businessApi.getBusinessTemplate).toHaveBeenLastCalledWith({
+      business: '示例业务',
+      restart: true
+    })
+    expect(wrapper.text()).toContain('192.168.1.144')
+    expect(wrapper.text()).toContain('http://192.168.1.144:8080/health')
+    expect(wrapper.text()).toContain('资产已下线')
+    expect(wrapper.text()).toContain('探活部分预计最多约 3 分钟')
+    expect(wrapper.text()).toContain('预览无法确定重启耗时')
+    // 预览结果不会写入 task.params
+    expect(probeTask.params.items).toBeUndefined()
+    expect(probeTask.params.hosts).toBeUndefined()
+    expect(probeTask.params).toEqual({
+      probeScope: 'business',
+      business: '示例业务',
+      restart: true
+    })
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('handles business selection, clearing, and sequential probe timeouts', async () => {
+  businessApi.listBusinesses.mockResolvedValueOnce([
+    {
+      business: '仅重启业务',
+      tagName: '集群_仅重启业务',
+      assetCount: 1,
+      configured: true,
+      probe: null,
+      restart: { type: 'service', service: 'tomcat', command: null, rebootTimeout: null, batchSize: 1 }
+    },
+    {
+      business: '仅探活十台业务',
+      tagName: '集群_仅探活十台业务',
+      assetCount: 10,
+      configured: true,
+      probe: { type: 'http', port: 8080, path: '/health', expectStatus: '200', timeout: 60, retries: 0, interval: 10 },
+      restart: { type: 'none', service: null, command: null, rebootTimeout: null, batchSize: null }
+    }
+  ])
+  businessApi.getBusinessTemplate
+    .mockRejectedValueOnce({
+      response: { data: { message: '业务「仅重启业务」没有配置探活参数' } }
+    })
+    .mockResolvedValueOnce({
+      business: '仅探活十台业务',
+      withRestart: false,
+      probe: { type: 'http', port: 8080, path: '/health', expectStatus: '200', timeout: 60, retries: 0, interval: 10 },
+      restart: { type: 'none', service: null, command: null, rebootTimeout: null, batchSize: null },
+      count: 10,
+      hosts: Array.from({ length: 10 }, (_, i) => `ci-${i}`),
+      items: Array.from({ length: 10 }, (_, i) => ({
+        ciId: `ci-${i}`,
+        ip: `10.0.0.${i + 1}`,
+        name: `node-${i + 1}`,
+        ciType: 'linux',
+        target: `http://10.0.0.${i + 1}:8080/health`,
+        port: 8080
+      })),
+      skipped: []
+    })
+
+  const probeTask = reactive({
+    id: 'probe-biz-2',
+    atomCode: 'service-probe',
+    name: '按业务探活',
+    target: '',
+    params: { probeScope: 'business', business: '', restart: false },
+    flowControl: { timeoutMinutes: 5 }
+  })
+  const job = reactive({ id: 'job-biz-2', name: '业务组', hosts: [], tasks: [probeTask] })
+  const Slot = { template: '<div><slot /></div>' }
+
+  const wrapper = mount(PipelineConfigDrawer, {
+    props: {
+      visible: true,
+      inline: true,
+      config: {},
+      selectionType: 'task',
+      job,
+      task: probeTask,
+      systemTools: []
+    },
+    global: {
+      stubs: {
+        'el-alert': { props: ['title'], template: '<div role="alert">{{ title }}</div>' },
+        'el-button': { template: '<button><slot /></button>' },
+        'el-form': Slot,
+        'el-form-item': { props: ['label'], template: '<div><label><slot name="label">{{ label }}</slot></label><slot /></div>' },
+        'el-select': Slot,
+        'el-option': true,
+        'el-input': Input,
+        'el-radio': { props: ['value'], template: '<label><slot /></label>' },
+        'el-radio-group': Slot,
+        'el-switch': {
+          props: ['disabled', 'modelValue'],
+          emits: ['update:modelValue'],
+          template: '<button :disabled="disabled" @click="$emit(\'update:modelValue\', !modelValue)" />'
+        },
+        'el-tag': { template: '<span><slot /></span>' }
+      }
+    }
+  })
+
+  try {
+    await flushPromises()
+    const businessSelect = wrapper.getComponent('[data-field="probe-business"]')
+    function selectBusiness(value) {
+      businessSelect.vm.$emit('update:modelValue', value)
+      businessSelect.vm.$emit('change', value)
+      return flushPromises()
+    }
+
+    // 选中仅配置重启的业务时，不自动把 restart 改成 true，而是通过后端预览 400 提示引导用户主动开启
+    await selectBusiness('仅重启业务')
+    expect(probeTask.params.restart).toBe(false)
+    expect(wrapper.text()).toContain('没有配置探活参数')
+
+    // 切到 10 台资产、单次超时 60s 不重试的仅探活业务，应按逐台 10 分钟估算并提示超出 5 分钟步骤超时
+    probeTask.params.restart = true
+    await selectBusiness('仅探活十台业务')
+    expect(probeTask.params.restart).toBe(false)
+    expect(businessApi.getBusinessTemplate).toHaveBeenLastCalledWith({
+      business: '仅探活十台业务',
+      restart: false
+    })
+    expect(wrapper.text()).toContain('10 分钟')
+    expect(wrapper.text()).toContain('5 分钟')
+    const restartSwitch = wrapper.get('[data-field="probe-restart-switch"]')
+    expect(restartSwitch.attributes('disabled')).toBeDefined()
+    const restartPickerBtn = wrapper.get('[data-field="probe-restart-var-picker"] .bk-var-picker__btn')
+    expect(restartPickerBtn.attributes('disabled')).toBeDefined()
+    await restartPickerBtn.trigger('click')
+    expect(probeTask.params.restart).toBe(false)
+
+    probeTask.params.restart = true
+    await flushPromises()
+    expect(restartSwitch.attributes('disabled')).toBeUndefined()
+    await restartSwitch.trigger('click')
+    expect(probeTask.params.restart).toBe(false)
+
+    const previewCalls = businessApi.getBusinessTemplate.mock.calls.length
+    await selectBusiness(undefined)
+    expect(probeTask.params.business).toBe('')
+    expect(businessApi.getBusinessTemplate).toHaveBeenCalledTimes(previewCalls)
+  } finally {
+    wrapper.unmount()
   }
 })

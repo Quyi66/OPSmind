@@ -56,6 +56,7 @@
   "upload": "[UPLOAD] 上传脚本文件：{file} {'|'} 解释器：{interpreter}",
   "command": "[CMD] 执行脚本片段：",
   "probe": "[PROBE] 模式: {mode} {'|'} 超时: {seconds}s {'|'} 目标: {target}",
+  "businessProbe": "[PROBE] 按业务展开: {business} {'|'} 重启: {restart}",
   "retryWait": "，重试前等待 {seconds}s",
   "retrySucceeded": "[RETRY] 失败自动重试成功（第 {attempt} 次尝试{wait}）",
   "retrying": "[RETRY] 失败自动重试（第 {attempt} 次尝试{wait}）",

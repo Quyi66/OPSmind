@@ -69,6 +69,21 @@
                 <JobUpgradeOverview v-if="isAnsibleJob" :ansible-contents="ansibleContents" />
 
                 <div
+                  v-if="summary.resultMessage"
+                  class="result-message"
+                  :class="{ 'is-warning': summary.resultMessageHasWarning }"
+                >
+                  <i
+                    :class="
+                      summary.resultMessageHasWarning
+                        ? 'fa fa-exclamation-triangle result-message-icon'
+                        : 'fa fa-info-circle result-message-icon'
+                    "
+                  />
+                  <div class="result-message-text">{{ summary.resultMessage }}</div>
+                </div>
+
+                <div
                   v-if="
                     summary.errorTitle ||
                     summary.errorDetails ||
@@ -542,6 +557,7 @@ const props = defineProps({
   runId: { type: String, default: '' },
   jobTitle: { type: String, default: '' },
   jobId: { type: [String, Number], default: '' },
+  loadResult: { type: Function, default: null },
   zIndex: { type: Number, default: undefined }
 })
 
@@ -572,6 +588,7 @@ const executionChannelInfo = ref({})
 let executionChannelRequestSequence = 0
 const pollTimer = ref()
 const hasObservedActiveRun = ref(false)
+let resultRequestSequence = 0
 // 任务处于活跃状态时会持续轮询，用于在弹窗顶部提示数据正在实时刷新
 const isLiveRefreshing = computed(
   () => props.visible && isActiveRunStatus(normalizeRunStatus(result.value?.status))
@@ -696,14 +713,12 @@ const visibleTabs = computed(() => {
 watch(
   () => [props.visible, props.runId],
   ([visible, runId]) => {
+    stopResultPolling()
     if (visible && runId) {
       activeTab.value = 'overview'
       hasObservedActiveRun.value = false
       fetchResult()
-      return
     }
-
-    stopResultPolling()
   },
   { immediate: true }
 )
@@ -812,6 +827,8 @@ function handleClose() {
 }
 
 function resetState() {
+  resultRequestSequence += 1
+  loading.value = false
   activeTab.value = 'overview'
   visitedTabs.value = { overview: true }
   result.value = null
@@ -833,18 +850,26 @@ function resetState() {
 }
 
 async function fetchResult() {
-  if (!props.runId) return
+  const runId = props.runId
+  if (!props.visible || !runId) return
+  const requestId = ++resultRequestSequence
+  const isCurrentRequest = () =>
+    requestId === resultRequestSequence && props.visible && props.runId === runId
   loading.value = true
   try {
-    const response = await jaoApi.getExecuteResult(props.runId)
-    result.value = response?.data ?? response ?? null
+    const data = props.loadResult
+      ? await props.loadResult(runId)
+      : await jaoApi.getExecuteResult(runId).then(response => response?.data ?? response ?? null)
+    if (!isCurrentRequest()) return
+    result.value = data
     void refreshExecutionChannelInfo(result.value)
     syncResultPolling(result.value)
   } catch (error) {
+    if (!isCurrentRequest()) return
     stopResultPolling()
     ElMessage.error(error?.message || t('execution.ui.fetchFailed'))
   } finally {
-    loading.value = false
+    if (isCurrentRequest()) loading.value = false
   }
 }
 
@@ -857,7 +882,7 @@ function syncResultPolling(data) {
   }
 
   stopResultPolling()
-  if (hasObservedActiveRun.value && props.runId) {
+  if ((hasObservedActiveRun.value || props.loadResult) && status && props.runId) {
     emit('settled', {
       runId: props.runId,
       status
@@ -1261,6 +1286,21 @@ const summary = computed(() => {
   const end = data.endTime || data.end_time
   const status = data.status || ''
   const parsedError = parseJobExecutionError(data.error || '', ansibleContents.value, status)
+  const rawMessage =
+    typeof data.message === 'string'
+      ? data.message.trim()
+      : typeof data.detail?.message === 'string'
+        ? data.detail.message.trim()
+        : ''
+  const duplicateErrorMessage =
+    rawMessage &&
+    (rawMessage === parsedError.title ||
+      (Array.isArray(parsedError.list) && parsedError.list.includes(rawMessage)))
+  const resultMessage = duplicateErrorMessage ? '' : rawMessage
+  const resultMessageHasWarning =
+    Boolean(resultMessage) &&
+    (/不存在|失败|错误|跳过|error|failed/i.test(resultMessage) ||
+      ['ERROR', 'FAILED'].includes(String(status).toUpperCase()))
   const connectionType = executionChannelInfo.value.connectionType || ''
   const isAgentConnection = connectionType === 'koreops_agent'
   return {
@@ -1281,6 +1321,8 @@ const summary = computed(() => {
             ? 'SSH'
             : t('execution.taskStatus.unknown'),
     agentVersion: executionChannelInfo.value.agentVersion || '',
+    resultMessage,
+    resultMessageHasWarning,
     errorTitle: parsedError.title,
     errorList: parsedError.list,
     errorDetails: parsedError.details
@@ -1842,6 +1884,7 @@ function safeJsonParse(input, fallback = {}) {
 }
 
 onBeforeUnmount(() => {
+  resultRequestSequence += 1
   stopResultPolling()
 })
 </script>
@@ -2011,6 +2054,38 @@ onBeforeUnmount(() => {
 .meta-value {
   font-weight: 600;
   color: var(--el-text-color-primary);
+}
+
+.result-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--el-color-info-light-5, #c8c9cc);
+  background: var(--el-color-info-light-9, #f4f4f5);
+  color: var(--el-text-color-primary);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-top: 16px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+
+  &.is-warning {
+    border-color: var(--el-color-warning-light-5, #f3d19e);
+    background: var(--el-color-warning-light-9, #fdf6ec);
+    color: var(--el-color-warning-dark-2, #b88230);
+  }
+}
+
+.result-message-icon {
+  margin-top: 3px;
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+.result-message-text {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .result-error {

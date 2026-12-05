@@ -13,12 +13,14 @@
         <div class="import-step-label">{{ t('asset.importStepDownload') }}</div>
         <el-button
           @click="handleDownloadTemplate"
-          :disabled="!tenantId"
           :loading="downloadingTemplate"
         >
           <i class="fa fa-download" style="margin-right: 4px"></i>
           {{ t('asset.downloadAssetTemplate') }}
         </el-button>
+        <div class="import-template-tip">
+          {{ t('asset.importBusinessTemplateHint') }}
+        </div>
       </div>
 
       <!-- 第二步：上传文件 -->
@@ -63,6 +65,7 @@
     v-model:visible="resultDialogVisible"
     :run-id="currentRunId"
     :job-title="t('asset.assetImportJob')"
+    :load-result="loadImportResult"
     @settled="handleExecuteResultSettled"
     @close="handleExecuteResultClose"
   />
@@ -74,7 +77,8 @@ import { t } from '@/core/i18n'
 import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { apiService } from '@/core/api'
-import { assetApi } from '../../api'
+import { assetApi, operationLogApi } from '../../api'
+import { getExecuteResult } from '@/modules/automation/api/jao'
 import ExecuteResultDialog from '@/modules/automation/components/job/JobListView/ExecuteResultDialog.vue'
 import { isSuccessfulRunStatus } from '@/utils/taskStatus'
 
@@ -126,20 +130,16 @@ const handleFileRemove = () => {
   selectedFile.value = null
 }
 
-// 下载导入模板
+// 下载导入模板（需登录态，带业务下拉）
 const handleDownloadTemplate = async () => {
   if (downloadingTemplate.value) return
-  if (!props.tenantId) {
-    ElMessage.warning(t('asset.tenantRequiredTemplate'))
-    return
-  }
 
   downloadingTemplate.value = true
   try {
     await assetApi.downloadImportTemplate(props.tenantId)
   } catch (error) {
     console.error('下载导入模板失败:', error)
-    ElMessage.error(t('asset.downloadTemplateFailed'))
+    ElMessage.error(error?.response?.data?.message || t('asset.downloadTemplateFailed'))
   } finally {
     downloadingTemplate.value = false
   }
@@ -163,7 +163,7 @@ const handleUpload = async () => {
     formData.append('file', selectedFile.value)
     const runId = createImportRunId()
 
-    await apiService.post('/cmdb/api/cmdb/ci/import2', formData, {
+    const response = await apiService.post('/cmdb/api/cmdb/ci/import2', formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
         'X-Run-Id': runId,
@@ -171,19 +171,55 @@ const handleUpload = async () => {
       }
     })
 
+    const resultMessage = typeof response?.data?.message === 'string' ? response.data.message.trim() : ''
     currentRunId.value = runId
     savedRunId.value = ''
     uploading.value = false
     visible.value = false
     resultDialogVisible.value = true
-    ElMessage.success(t('asset.importSubmittedRun', { id: runId }))
+    if (resultMessage) {
+      const hasPartialOrError = /不存在|失败|错误|error|failed/i.test(resultMessage)
+      const notify = hasPartialOrError ? ElMessage.warning : ElMessage.success
+      notify({ message: resultMessage, duration: 6000, showClose: true })
+    } else {
+      ElMessage.success(t('asset.importSubmittedRun', { id: runId }))
+    }
   } catch (error) {
     console.error('导入失败:', error)
     ElMessage.error(
-      t('asset.importFailedReason', { message: error.response?.data?.error || error.response?.data?.message || error.message })
+      t('asset.importFailedReason', { message: error.response?.data?.message || error.response?.data?.error || error.message })
     )
   } finally {
     uploading.value = false
+  }
+}
+
+async function loadRunResult(runId) {
+  const response = await getExecuteResult(runId)
+  return response?.data ?? response ?? null
+}
+
+async function loadImportResult(runId) {
+  const logs = await operationLogApi
+    .getOperationLogs({
+      module: 'cmdb',
+      action: 'asset_import,#{acm.job.import_assert}',
+      status: 'all',
+      day: 2
+    })
+    .catch(() => null)
+  if (!logs) return loadRunResult(runId)
+
+  const audit = logs.records.find(record => record.run_id === runId)
+  if (audit && !audit.run_record) return audit
+
+  const detail = await loadRunResult(runId).catch(() => null)
+  if (!audit) return detail?.status ? detail : { status: 'PENDING' }
+  return {
+    ...audit,
+    ...detail,
+    status: audit.status || detail?.status,
+    message: audit.message || detail?.message
   }
 }
 
@@ -223,6 +259,13 @@ const handleClosed = () => {
     font-size: 13px;
     color: var(--el-text-color-secondary);
     margin-bottom: 10px;
+  }
+
+  .import-template-tip {
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--el-text-color-secondary);
   }
 }
 </style>

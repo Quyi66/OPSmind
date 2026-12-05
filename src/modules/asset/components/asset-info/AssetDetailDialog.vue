@@ -32,6 +32,25 @@
         <!-- 扁平属性表格列表 -->
         <el-descriptions :column="2" border class="detail-descriptions mt-3">
           <el-descriptions-item
+            :label="t('asset.belongBusiness')"
+            :span="2"
+            label-class-name="desc-label"
+            class-name="desc-value"
+          >
+            <div v-if="assetBusinesses.length > 0" class="business-tag-list">
+              <el-tag
+                v-for="biz in assetBusinesses"
+                :key="biz"
+                size="small"
+                type="primary"
+                effect="plain"
+              >
+                {{ biz }}
+              </el-tag>
+            </div>
+            <span v-else class="detail-value">-</span>
+          </el-descriptions-item>
+          <el-descriptions-item
             v-for="attr in visibleAttrs"
             :key="attr.code"
             :label="attr.title"
@@ -76,7 +95,7 @@ import { t } from '@/core/i18n'
 
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { assetApi } from '../../api'
+import { assetApi, businessApi } from '../../api'
 
 const props = defineProps({
   modelValue: {
@@ -99,6 +118,7 @@ const visible = computed({
 const loading = ref(false)
 const assetType = ref(null)
 const attrValues = ref({})
+const assetBusinesses = ref([])
 
 const visibleAttrs = computed(() => {
   if (!assetType.value?.attrs) return []
@@ -139,13 +159,15 @@ const loadAssetDetail = async () => {
 
   loading.value = true
   try {
-    const [attrs, typeInfo] = await Promise.all([
+    const [attrs, typeInfo, bizInfo] = await Promise.all([
       assetApi.getAssetAttrs(props.assetId),
-      assetApi.getAssetTypeByAssetId(props.assetId)
+      assetApi.getAssetTypeByAssetId(props.assetId),
+      businessApi.getAssetBusinesses(props.assetId).catch(() => ({ businesses: [] }))
     ])
 
     attrValues.value = attrs || {}
     assetType.value = typeInfo
+    assetBusinesses.value = Array.isArray(bizInfo?.businesses) ? bizInfo.businesses : []
   } catch (error) {
     console.error('加载资产详情失败:', error)
     ElMessage.error(t('asset.assetDetailFailed'))
@@ -159,6 +181,7 @@ const handleClose = () => {
   visible.value = false
   attrValues.value = {}
   assetType.value = null
+  assetBusinesses.value = []
 }
 
 // 监听弹窗打开
@@ -219,5 +242,11 @@ watch(visible, val => {
   font-size: 13px;
   line-height: 1.5;
   word-break: break-all;
+}
+
+.business-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 </style>

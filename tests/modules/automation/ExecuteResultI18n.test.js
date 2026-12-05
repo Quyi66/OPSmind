@@ -101,14 +101,15 @@ function body(status = 'COMPLETED') {
     ])
   })
 }
-async function open(status = 'COMPLETED') {
+async function open(status = 'COMPLETED', overrides = {}) {
   api.result.mockResolvedValue({ data: body(status) })
   const wrapper = mount(ExecuteResultDialog, {
     props: {
       visible: true,
       runId: 'real-run-17',
       jobId: 'M1x855',
-      jobTitle: '【ACM】设备连通性检测'
+      jobTitle: '【ACM】设备连通性检测',
+      ...overrides
     },
     global: { stubs, directives: { loading: () => {} } }
   })
@@ -121,6 +122,24 @@ beforeEach(async () => {
   api.channels.mockReset()
   await setLocale('en-US', { persist: false })
   await setLocale('zh-CN', { persist: false })
+})
+
+it('polls a supplied result loader and displays an audit message on completion', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const message = '本次导入资产1个；sheet[Linux服务器] 第2行所属业务不存在'
+  const loadResult = vi
+    .fn()
+    .mockResolvedValueOnce({ status: 'PENDING' })
+    .mockResolvedValueOnce({ status: 'COMPLETED', message })
+  const wrapper = await open('COMPLETED', { loadResult })
+  expect(wrapper.emitted('settled')).toBeUndefined()
+
+  await vi.advanceTimersByTimeAsync(3000)
+  await flushPromises()
+  expect(api.result).not.toHaveBeenCalled()
+  expect(loadResult.mock.calls).toEqual([['real-run-17'], ['real-run-17']])
+  expect(wrapper.get('.result-message.is-warning').text()).toContain(message)
+  expect(wrapper.emitted('settled')).toEqual([[{ runId: 'real-run-17', status: 'COMPLETED' }]])
 })
 afterEach(async () => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())

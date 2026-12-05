@@ -210,6 +210,16 @@
                 {{ t('asset.addTag') }}
               </el-button>
               <el-button
+                v-if="canManageAssetBusiness"
+                size="small"
+                :disabled="selectionBusy"
+                :loading="selectAllLoading"
+                @click="handleAssignBusiness"
+              >
+                <i class="fa fa-briefcase" style="margin-right: 4px"></i>
+                {{ t('asset.assignBusiness') }}
+              </el-button>
+              <el-button
                 size="small"
                 :disabled="selectionBusy"
                 :loading="selectAllLoading"
@@ -611,6 +621,12 @@
       @saved="handleAddTagSaved"
     />
 
+    <AssignBusinessDialog
+      v-model="assignBusinessDialogVisible"
+      :ci-ids="businessTargetIds"
+      @saved="handleAssignBusinessSaved"
+    />
+
     <AddGroupDialog
       v-model="addGroupDialogVisible"
       :ci-ids="groupTargetIds"
@@ -656,6 +672,8 @@ import DeleteAssetImportDialog from '../components/asset-info/DeleteAssetImportD
 import BatchEditDialog from '../components/asset-info/BatchEditDialog.vue'
 import AddTagDialog from '../components/asset-info/AddTagDialog.vue'
 import AddGroupDialog from '../components/asset-info/AddGroupDialog.vue'
+import AssignBusinessDialog from '../components/asset-info/AssignBusinessDialog.vue'
+import { canWriteBusiness } from '../utils/businessRules'
 import { formatDateTime } from '../utils/helpers'
 import { getAssetDisplayName } from '@/utils/workspacePresentation'
 
@@ -672,6 +690,9 @@ const deleteImportDialogVisible = ref(false)
 const batchEditDialogVisible = ref(false)
 const addTagDialogVisible = ref(false)
 const addGroupDialogVisible = ref(false)
+const assignBusinessDialogVisible = ref(false)
+const businessTargetIds = ref([])
+const canManageAssetBusiness = computed(() => canWriteBusiness())
 const groupTargetIds = ref([])
 const groupTargetType = ref('')
 const currentAssetId = ref('')
@@ -1115,6 +1136,7 @@ const handleEditRow = row => {
 
 const handleEditSaved = () => {
   loadAssetList()
+  loadTagList()
 }
 
 const handleHistory = row => {
@@ -1384,6 +1406,18 @@ const handleAddTag = async () => {
 }
 
 const handleAddTagSaved = () => {
+  loadAssetList()
+  loadTagList()
+}
+
+const handleAssignBusiness = async () => {
+  const rows = await resolveSelectedRowsForAction(t('asset.selectAssetsBusiness'))
+  if (!rows?.length) return
+  businessTargetIds.value = rows.map(row => row.id).filter(Boolean)
+  assignBusinessDialogVisible.value = true
+}
+
+const handleAssignBusinessSaved = () => {
   loadAssetList()
   loadTagList()
 }

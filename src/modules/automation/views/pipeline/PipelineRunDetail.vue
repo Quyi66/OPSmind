@@ -508,12 +508,14 @@ import { copyPipelineText } from './pipelineClipboard.js'
 import {
   ACTIVE_STATUSES,
   containsPipelineVariableRef,
+  formatBusinessProbeTarget,
   formatDuration,
   formatFullTime,
   formatTaskErrorMessage,
   formatTime,
   getApprovalTimeoutMs,
   getRunErrors,
+  isBusinessProbeTask,
   resolveElapsedMs,
   runTasks,
   statusMeta,
@@ -841,6 +843,9 @@ const selectedTaskTarget = computed(() => {
     return seconds == null ? task.target : t('pipeline.defaults.waitTarget', { seconds })
   }
   if (task.atomCode === 'service-probe') {
+    if (isBusinessProbeTask(task)) {
+      return formatBusinessProbeTarget(task.params)
+    }
     const mode = String(task.params?.probeType || 'http').trim().toUpperCase()
     const target = String(task.params?.target || task.target || '').trim()
     if (!target) return ''
@@ -874,26 +879,41 @@ const {
 } = usePipelineTaskLogs(selectedRemoteTask, active)
 const selectedTaskHostResults = computed(() => remoteResults.value.flatMap(extractHostResultRows))
 
-function ansibleHostStatus(host) {
+function ansibleHostStatus(host, hasHttpStatus = false) {
   if (host.unreachable) return t('pipelineRun.detail.unreachable')
   if (host.ignored) return t('pipelineRun.detail.ignored')
   if (host.failed || (typeof host.rc === 'number' && host.rc !== 0)) return t('pipelineRun.detail.failed')
   if (host.skipped || host.skipping) return t('pipelineRun.detail.skipped')
   if (host.changed) return t('pipelineRun.detail.changed')
   if (host.ok || host.rc === 0) return t('pipelineRun.detail.success')
-  return host.running ? t('pipelineRun.detail.running') : '—'
+  if (host.running) return t('pipelineRun.detail.running')
+  // The Ansible JSON callback reports successful URI requests as unchanged without an `ok` flag.
+  return hasHttpStatus && host.changed === false ? t('pipelineRun.detail.success') : '—'
 }
 
-function hostResultRow(item, taskName = '') {
+function hostResultRow(item, taskName = '', isAnsible = false) {
   const name = item?.hostKey || item?.host || item?.ip || item?.target || item?.name
   if (!name) return null
   const output = [item.message, item.msg, item.stdout, item.stderr, item.output].find(
     value => typeof value === 'string' && value.trim()
   )
+  // Ansible systemd/service 模块的 status 是对象、uri 模块的 status 是 HTTP 数字码，不能直接 String() 当执行状态
+  const rawStatus = [item.status, item.result].find(
+    value => typeof value === 'string' && value.trim()
+  )
+  const hasHttpStatus =
+    isAnsible &&
+    Number.isInteger(item.status) &&
+    item.status >= 100 &&
+    item.status <= 599 &&
+    (!item.action || /(?:^|\.)(?:win_)?uri$/.test(item.action))
   return {
     host: String(name),
-    status: String(item.status ?? item.result ?? ansibleHostStatus(item)),
-    message: `${taskName ? `${taskName} · ` : ''}${output || '—'}`.slice(0, 180)
+    status: rawStatus && !hasHttpStatus ? rawStatus.trim() : ansibleHostStatus(item, hasHttpStatus),
+    message: [hasHttpStatus ? `HTTP ${item.status}` : '', taskName, output || '—']
+      .filter(Boolean)
+      .join(' · ')
+      .slice(0, 180)
   }
 }
 
@@ -915,7 +935,7 @@ function extractHostResultRows(raw) {
         const hosts = Array.isArray(task?.hosts)
           ? task.hosts
           : Object.entries(task?.hosts || {}).map(([hostKey, host]) => ({ ...host, hostKey }))
-        return hosts.map(host => hostResultRow(host, task?.task?.name)).filter(Boolean)
+        return hosts.map(host => hostResultRow(host, task?.task?.name, true)).filter(Boolean)
       })
     })
   })
@@ -1022,7 +1042,7 @@ async function downloadLogs() {
         for (const job of stage.jobs || []) {
           for (const task of job.tasks || []) {
             const lines = [`=== [${stage.name} / ${job.name} / ${task.name}] (${statusMeta(task.status).label}) ===`]
-            if (task.error) lines.push(`[ERROR] ${task.error}`)
+            if (task.error) lines.push(`[ERROR] ${formatTaskErrorMessage(task.error)}`)
             if (task.outputs && Object.keys(task.outputs).length) {
               Object.keys(task.outputs).forEach(k => lines.push(`[OUTPUT] ${k}=${task.outputs[k]}`))
             }

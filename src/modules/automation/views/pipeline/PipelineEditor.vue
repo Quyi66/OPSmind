@@ -86,10 +86,10 @@
             />
             {{ t(isFullscreen ? 'pipelineEditor.exitFullscreen' : 'pipelineEditor.fullscreen') }}
           </el-button>
-          <el-button size="small" :disabled="versionPending || !dirty" @click="saveDraft(false)">
+          <el-button size="small" :disabled="versionPending || checkingBusinessRestart || !dirty" @click="saveDraft()">
             {{ t('pipelineEditor.save') }}
           </el-button>
-          <el-button type="primary" size="small" :disabled="!canSaveAndExecute" @click="saveAndExecute">
+          <el-button type="primary" size="small" :disabled="!canSaveAndExecute" @click="saveDraft({ execute: true })">
             <i class="fas fa-play" style="margin-right: 5px" aria-hidden="true" />
             {{ t('pipelineEditor.saveAndRun') }}
           </el-button>
@@ -203,6 +203,7 @@
           @copy-job="handleCopyJob"
           @remove-selected="removeSelectedEntity"
           @save-as-plugin="handleSaveAsPlugin"
+          @business-list-loaded="rememberBusinessList"
         />
       </div>
     </section>
@@ -415,6 +416,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { I18nT } from 'vue-i18n'
 import { i18n, t } from '@/core/i18n'
+import { businessApi } from '@/modules/asset/api'
 import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
 import PipelineAtomMarketDrawer from './PipelineAtomMarketDrawer.vue'
@@ -434,6 +436,7 @@ import { cloneComponentWithFreshKeys, fromApiComponent, fromApiModel } from './p
 import {
   clone,
   formatTime,
+  getLiteralRestartBusiness,
   getVariableValidationIssues,
   latestVersion,
   makeId,
@@ -486,6 +489,8 @@ const uploadingVarFiles = reactive(new Map())
 const versionPending = computed(() => selectedVersion.value !== loadedVersion.value)
 let versionRequestId = 0
 const validationMessage = ref('')
+const checkingBusinessRestart = ref(false)
+let knownBusinesses = []
 
 const drawerVisible = ref(false)
 const atomMarketVisible = ref(false)
@@ -570,7 +575,7 @@ const activeVersionMeta = computed(() =>
 
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(savedConfig.value))
 const canSaveAndExecute = computed(
-  () => !versionPending.value && (loadedVersion.value === currentVersion.value || dirty.value)
+  () => !versionPending.value && !checkingBusinessRestart.value && (loadedVersion.value === currentVersion.value || dirty.value)
 )
 
 const selectedStage = computed(() =>
@@ -590,8 +595,9 @@ const selectedEntityId = computed(() => {
   return ''
 })
 
-watch([() => props.pipeline.id, currentVersion], () => {
+watch([() => props.pipeline.id, currentVersion], ([pipelineId], [previousPipelineId]) => {
   versionRequestId += 1
+  if (pipelineId !== previousPipelineId) knownBusinesses = []
   selectedVersion.value = currentVersion.value
   applyLoadedVersion(currentVersion.value, latestVersion(props.pipeline)?.config)
 })
@@ -1101,27 +1107,45 @@ async function confirmRollbackVersion() {
   }
 }
 
-function saveDraft(silent = false) {
-  if (versionPending.value) return false
-  if (uploadingVarFiles.size > 0) {
-    ElMessage.warning(t('pipelineEditor.waitDefaultFileUpload'))
-    return false
-  }
-  validationMessage.value = validateConfig(draft.value)
-  if (validationMessage.value) return false
-  if (dirty.value) emit('save', clone(draft.value))
-  else if (!silent) ElMessage.info(t('pipelineEditor.noUnsavedChanges'))
-  return true
+function rememberBusinessList(list) {
+  if (Array.isArray(list)) knownBusinesses = list
 }
 
-function saveAndExecute() {
-  if (!canSaveAndExecute.value) return
+async function saveDraft({ execute = false } = {}) {
+  if (versionPending.value || checkingBusinessRestart.value || (execute && !canSaveAndExecute.value)) return
   if (uploadingVarFiles.size > 0) {
     ElMessage.warning(t('pipelineEditor.waitDefaultFileUpload'))
     return
   }
   validationMessage.value = validateConfig(draft.value)
   if (validationMessage.value) return
+
+  if (draft.value.stages.some(stage => stage.jobs.some(job => job.tasks.some(getLiteralRestartBusiness)))) {
+    const requestId = versionRequestId
+    checkingBusinessRestart.value = true
+    try {
+      const businesses = await businessApi.listBusinesses()
+      if (requestId === versionRequestId) rememberBusinessList(businesses)
+    } catch {
+      // If the refresh fails, only reject configurations contradicted by the last successful list.
+    } finally {
+      checkingBusinessRestart.value = false
+    }
+    if (versionPending.value || requestId !== versionRequestId) return
+    if (uploadingVarFiles.size > 0) {
+      ElMessage.warning(t('pipelineEditor.waitDefaultFileUpload'))
+      return
+    }
+    validationMessage.value = validateConfig(draft.value, knownBusinesses)
+    if (validationMessage.value) return
+  }
+
+  if (!execute) {
+    if (dirty.value) emit('save', clone(draft.value))
+    else ElMessage.info(t('pipelineEditor.noUnsavedChanges'))
+    return
+  }
+  if (!canSaveAndExecute.value) return
   if (draft.value.settings?.disabled) {
     ElMessage.warning(t('pipelineEditor.pipelineDisabled'))
     return

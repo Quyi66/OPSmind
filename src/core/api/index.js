@@ -262,8 +262,9 @@ class ApiService {
   /**
    * 下载文件
    */
-  async download(url, filename = null) {
+  async download(url, filename = null, config = {}) {
     const response = await this.client.get(url, {
+      ...config,
       responseType: 'blob'
     })
 

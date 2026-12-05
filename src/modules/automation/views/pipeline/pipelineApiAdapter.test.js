@@ -429,6 +429,81 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     expect(restored.stages[0].jobs[0].tasks[1].flowControl.timeoutMinutes).toBe(60)
   })
 
+  it('serializes, deserializes, and validates business-mode service-probe without requiring job hosts', () => {
+    const bizProbe = makeTask('service-probe', '手机银行探活重启', '', {
+      apiKey: 'biz_probe',
+      params: { probeScope: 'business', business: '手机银行', restart: true }
+    })
+    const bizVarProbe = makeTask('service-probe', '变量业务探活', '', {
+      apiKey: 'biz_var_probe',
+      params: { probeScope: 'business', business: '${target_biz}', restart: '${do_restart}' }
+    })
+    const emptyBizProbe = makeTask('service-probe', '空业务探活', '', {
+      params: { probeScope: 'business', business: '', restart: false }
+    })
+
+    expect(getTaskValidationIssues(bizProbe)).toEqual([])
+    expect(getTaskValidationIssues(bizVarProbe)).toEqual([])
+    expect(getTaskValidationIssues(emptyBizProbe)).toContain('请选择或输入所属业务')
+
+    const jobNoHosts = makeJob('按业务探活作业', [bizProbe, bizVarProbe], '未指定主机', { hosts: [] })
+    const cfg = makeConfig([makeStage('验证阶段', [jobNoHosts])])
+    expect(validateConfig(cfg)).toBe('')
+
+    const apiModel = toApiModel(cfg)
+    expect(apiModel.stages[0].jobs[0].tasks[0]).toMatchObject({
+      plugin: 'service-probe',
+      inputs: { business: '手机银行', restart: true }
+    })
+    expect(Object.keys(apiModel.stages[0].jobs[0].tasks[0].inputs).sort()).toEqual(['business', 'restart'])
+    expect(apiModel.stages[0].jobs[0].tasks[1].inputs).toEqual({
+      business: '${target_biz}',
+      restart: '${do_restart}'
+    })
+
+    const restored = fromApiModel(apiModel)
+    expect(restored.stages[0].jobs[0].tasks[0].params).toEqual({
+      probeScope: 'business',
+      business: '手机银行',
+      restart: true
+    })
+    expect(restored.stages[0].jobs[0].tasks[1].params).toEqual({
+      probeScope: 'business',
+      business: '${target_biz}',
+      restart: '${do_restart}'
+    })
+    expect(validateConfig(restored)).toBe('')
+
+    // 验证对象形式的 task error 不会在 logs 中退化为 [object Object]
+    const buildDetail = fromApiBuildDetail({
+      id: 'build-1',
+      status: 'FAILED',
+      model: apiModel,
+      state: {
+        stages: [
+          {
+            key: apiModel.stages[0].key,
+            status: 'FAILED',
+            jobs: [
+              {
+                key: apiModel.stages[0].jobs[0].key,
+                status: 'FAILED',
+                tasks: [
+                  {
+                    key: apiModel.stages[0].jobs[0].tasks[0].key,
+                    status: 'FAILED',
+                    error: { FailedTask: 1 }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    })
+    expect(buildDetail.stages[0].jobs[0].tasks[0].logs[0]).toBe('[ERROR] {"FailedTask":1}')
+  })
+
   it('computes elapsed duration strictly from endTime or in-flight status and formats structured task errors', () => {
     const start = 1700000000000
     const end = start + 3601000 // 60:01

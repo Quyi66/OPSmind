@@ -3,12 +3,26 @@ import { t } from '@/core/i18n'
  * 资产管理模块 API
  */
 import { apiService, getJaoOperationLogs } from '@/core/api'
+import { authService } from '@/core/auth'
 
 // ACM API 基础路径
 const ACM_BASE = '/cmdb/api/cmdb'
 const ACM_DASHBOARD_BASE = `${ACM_BASE}/dashboard`
 const SYS_DASHBOARD_BASE = '/dashboard/api/sys/dashboard'
 const JAO_DASHBOARD_BASE = '/workflow/api/workflow/dashboard'
+
+function resolveBusinessTenantId(explicitTenantId = '') {
+  const direct = String(explicitTenantId || '').trim()
+  if (direct) return direct
+  const userTenant = String(authService?.getCurrentUser?.()?.tenantId || '').trim()
+  if (userTenant) return userTenant
+  return String(authService?.getTenantId?.() || '').trim()
+}
+
+function buildBusinessHeaders(explicitTenantId = '') {
+  const tenantId = resolveBusinessTenantId(explicitTenantId)
+  return tenantId ? { 'Tenant-Id': tenantId } : {}
+}
 
 
 const unwrapApiData = (response) => {
@@ -211,13 +225,14 @@ export const assetApi = {
   },
 
   /**
-   * 下载当前租户的资产导入模板
-   * GET /cmdb/api/cmdb/cit/template2/{tenantId}
+   * 下载带业务下拉的资产导入模板（需登录态 + Tenant-Id）
+   * GET /cmdb/api/cmdb/business/import-template
    */
-  downloadImportTemplate(tenantId) {
+  downloadImportTemplate(tenantId = '') {
     return apiService.download(
-      `${ACM_BASE}/cit/template2/${encodeURIComponent(tenantId)}`,
-      t('asset.importTemplateName')
+      `${ACM_BASE}/business/import-template`,
+      t('asset.importTemplateName'),
+      { headers: buildBusinessHeaders(tenantId) }
     )
   },
 
@@ -689,9 +704,131 @@ export function getAgentErrorMessage(error, fallback = 'Agent 操作失败') {
   return AGENT_ERROR_MESSAGES[code] || data.message || data.error || error?.message || fallback
 }
 
+/**
+ * 业务探活与重启 API
+ * 基础前缀：/cmdb/api/cmdb/business（apiService 自动附加 /sjxy-console）
+ */
+const ACM_BUSINESS_BASE = `${ACM_BASE}/business`
+
+export const businessApi = {
+  /**
+   * 获取业务列表（按名称排序）
+   * GET /cmdb/api/cmdb/business
+   */
+  async listBusinesses() {
+    const res = await apiService.get(ACM_BUSINESS_BASE, {
+      headers: buildBusinessHeaders()
+    })
+    const data = unwrapApiData(res)
+    return Array.isArray(data) ? data : Array.isArray(data?.records) ? data.records : []
+  },
+
+  /**
+   * 获取集群标签前缀参数（secops.rolling_tag_prefix）
+   * GET /api/params/secops/rolling_tag_prefix
+   */
+  async getRollingTagPrefix() {
+    try {
+      const result = await apiService.getParam?.('secops', 'rolling_tag_prefix')
+      if (typeof result === 'string' && result.trim()) return result
+      if (typeof result?.value === 'string' && result.value.trim()) return result.value
+      if (typeof result?.data === 'string' && result.data.trim()) return result.data
+      if (typeof result?.data?.value === 'string' && result.data.value.trim()) return result.data.value
+      return ''
+    } catch {
+      return ''
+    }
+  },
+
+  /**
+   * 新建 / 修改业务（传 originalName 表示修改或改名）
+   * POST /cmdb/api/cmdb/business/save
+   */
+  async saveBusiness(payload) {
+    const res = await apiService.post(`${ACM_BUSINESS_BASE}/save`, payload, {
+      headers: buildBusinessHeaders()
+    })
+    return unwrapApiData(res)
+  },
+
+  /**
+   * 删除业务（联动删除集群标签，资产本身不动）
+   * POST /cmdb/api/cmdb/business/delete
+   */
+  async deleteBusiness(business) {
+    const res = await apiService.post(
+      `${ACM_BUSINESS_BASE}/delete`,
+      { business },
+      { headers: buildBusinessHeaders() }
+    )
+    return unwrapApiData(res)
+  },
+
+  /**
+   * 查询单台资产所属业务
+   * GET /cmdb/api/cmdb/business/ci/{ciId}
+   */
+  async getAssetBusinesses(ciId) {
+    const res = await apiService.get(`${ACM_BUSINESS_BASE}/ci/${encodeURIComponent(ciId)}`, {
+      headers: buildBusinessHeaders()
+    })
+    const data = unwrapApiData(res)
+    return {
+      ciId: data?.ciId || ciId,
+      businesses: Array.isArray(data?.businesses) ? data.businesses : []
+    }
+  },
+
+  /**
+   * 设置 / 追加 / 移除资产所属业务
+   * POST /cmdb/api/cmdb/business/assign
+   * @param {{ ciIds: string[], businesses: string[], mode?: 'replace'|'add'|'remove' }} payload
+   */
+  async assignAssetBusinesses({ ciIds = [], businesses = [], mode = 'replace' } = {}) {
+    const res = await apiService.post(
+      `${ACM_BUSINESS_BASE}/assign`,
+      {
+        ciIds,
+        businesses,
+        mode
+      },
+      { headers: buildBusinessHeaders() }
+    )
+    return unwrapApiData(res)
+  },
+
+  /**
+   * 下载带业务下拉的资产导入模板（需登录态 + Tenant-Id）
+   * GET /cmdb/api/cmdb/business/import-template
+   */
+  downloadImportTemplate(tenantId = '') {
+    return apiService.download(
+      `${ACM_BUSINESS_BASE}/import-template`,
+      t('asset.importTemplateName'),
+      { headers: buildBusinessHeaders(tenantId) }
+    )
+  },
+
+  /**
+   * 流水线按业务探活/重启预览
+   * GET /cmdb/api/cmdb/business/template?business=...&restart=...
+   */
+  async getBusinessTemplate({ business, restart = false } = {}) {
+    const res = await apiService.get(`${ACM_BUSINESS_BASE}/template`, {
+      headers: buildBusinessHeaders(),
+      params: {
+        business,
+        restart: Boolean(restart)
+      }
+    })
+    return unwrapApiData(res)
+  }
+}
+
 export default {
   overviewApi,
   assetApi,
+  businessApi,
   dataManageApi,
   modelApi,
   exceptionApi,

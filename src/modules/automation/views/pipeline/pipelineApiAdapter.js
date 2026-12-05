@@ -7,14 +7,17 @@ import { t } from '@/core/i18n'
 import {
   clone,
   containsPipelineVariableRef,
+  formatBusinessProbeTarget,
   getStageReviewerNames,
   inferAtomCode,
+  isBusinessProbeTask,
   makeCheckIn,
   makeConfig,
   makeId,
   makeJob,
   makeStage,
   makeTask,
+  normalizeBusinessRestartValue,
   normalizeConfig,
   normalizePipeline,
   PATCH_RECONNECT_TIMEOUT_LIMIT,
@@ -188,25 +191,34 @@ function mapUiTaskToApi(task, usedTaskKeys) {
     }
   } else if (atomCode === 'service-probe') {
     plugin = 'service-probe'
-    const rawProbeType = String(task.params?.probeType || task.patchType || 'http').trim().toLowerCase()
-    const probeType = ['http', 'tcp', 'host'].includes(rawProbeType) ? rawProbeType : 'http'
-    const target = String(task.params?.target ?? task.target ?? '').trim()
-    const rawPort = task.params?.port ?? task.port
-    const portValue = containsPipelineVariableRef(rawPort)
-      ? String(rawPort).trim()
-      : resolveNumericOrVar(rawPort, { defaultValue: undefined, min: 1, max: 65535 })
-    const expectStatus = String(task.params?.expectStatus ?? '').trim()
-    const timeout = resolveNumericOrVar(task.params?.timeout ?? task.timeout, { defaultValue: 10, min: 1, max: 60 })
-    const retries = resolveNumericOrVar(task.params?.retries, { defaultValue: 2, min: 0, max: PROBE_RETRY_LIMIT })
-    const interval = resolveNumericOrVar(task.params?.interval, { defaultValue: 10, min: 1, max: 300 })
-    inputs = {
-      probeType,
-      target,
-      ...(probeType === 'tcp' && portValue !== undefined ? { port: portValue } : {}),
-      ...(probeType === 'http' && expectStatus ? { expectStatus } : {}),
-      timeout,
-      retries,
-      interval
+    if (isBusinessProbeTask(task)) {
+      const business = String(task.params?.business ?? '').trim()
+      const restart = normalizeBusinessRestartValue(task.params?.restart)
+      inputs = {
+        business,
+        restart
+      }
+    } else {
+      const rawProbeType = String(task.params?.probeType || task.patchType || 'http').trim().toLowerCase()
+      const probeType = ['http', 'tcp', 'host'].includes(rawProbeType) ? rawProbeType : 'http'
+      const target = String(task.params?.target ?? task.target ?? '').trim()
+      const rawPort = task.params?.port ?? task.port
+      const portValue = containsPipelineVariableRef(rawPort)
+        ? String(rawPort).trim()
+        : resolveNumericOrVar(rawPort, { defaultValue: undefined, min: 1, max: 65535 })
+      const expectStatus = String(task.params?.expectStatus ?? '').trim()
+      const timeout = resolveNumericOrVar(task.params?.timeout ?? task.timeout, { defaultValue: 10, min: 1, max: 60 })
+      const retries = resolveNumericOrVar(task.params?.retries, { defaultValue: 2, min: 0, max: PROBE_RETRY_LIMIT })
+      const interval = resolveNumericOrVar(task.params?.interval, { defaultValue: 10, min: 1, max: 300 })
+      inputs = {
+        probeType,
+        target,
+        ...(probeType === 'tcp' && portValue !== undefined ? { port: portValue } : {}),
+        ...(probeType === 'http' && expectStatus ? { expectStatus } : {}),
+        timeout,
+        retries,
+        interval
+      }
     }
   } else if (atomCode === 'patch-upgrade-bundle') {
     plugin = 'patch-upgrade-bundle'
@@ -442,17 +454,26 @@ export function fromApiTask(apiTask = {}, idx = 0, jobPath = '') {
     params.commandType = commandType
   } else if (plugin === 'service-probe') {
     atomCode = 'service-probe'
-    const rawProbeType = String(inputs.probeType || 'http').trim().toLowerCase()
-    const probeType = ['http', 'tcp', 'host'].includes(rawProbeType) ? rawProbeType : 'http'
-    const probeTarget = String(inputs.target ?? '').trim()
-    target = probeTarget
-    params.probeType = probeType
-    params.target = probeTarget
-    params.port = resolveNumericOrVar(inputs.port, { defaultValue: 443, min: 1, max: 65535 })
-    params.expectStatus = String(inputs.expectStatus ?? '').trim()
-    params.timeout = resolveNumericOrVar(inputs.timeout, { defaultValue: 10, min: 1, max: 60 })
-    params.retries = resolveNumericOrVar(inputs.retries, { defaultValue: 2, min: 0 })
-    params.interval = resolveNumericOrVar(inputs.interval, { defaultValue: 10, min: 1, max: 300 })
+    const rawBusiness = String(inputs.business ?? '').trim()
+    if (rawBusiness) {
+      params.probeScope = 'business'
+      params.business = rawBusiness
+      params.restart = normalizeBusinessRestartValue(inputs.restart)
+      target = formatBusinessProbeTarget(params)
+    } else {
+      const rawProbeType = String(inputs.probeType || 'http').trim().toLowerCase()
+      const probeType = ['http', 'tcp', 'host'].includes(rawProbeType) ? rawProbeType : 'http'
+      const probeTarget = String(inputs.target ?? '').trim()
+      target = probeTarget
+      params.probeScope = 'single'
+      params.probeType = probeType
+      params.target = probeTarget
+      params.port = resolveNumericOrVar(inputs.port, { defaultValue: 443, min: 1, max: 65535 })
+      params.expectStatus = String(inputs.expectStatus ?? '').trim()
+      params.timeout = resolveNumericOrVar(inputs.timeout, { defaultValue: 10, min: 1, max: 60 })
+      params.retries = resolveNumericOrVar(inputs.retries, { defaultValue: 2, min: 0 })
+      params.interval = resolveNumericOrVar(inputs.interval, { defaultValue: 10, min: 1, max: 300 })
+    }
   } else if (plugin === 'patch-upgrade-bundle') {
     atomCode = 'patch-upgrade-bundle'
     target = 'yum -y update + reboot'
@@ -731,7 +752,8 @@ export function fromApiBuildDetail(build = {}, fallbackPipeline = {}) {
         const runIds = Array.isArray(tt.runIds) ? tt.runIds : []
         const logs = []
         if (tt.error) {
-          logs.push(`[ERROR] ${tt.error}`)
+          const errorText = typeof tt.error === 'string' ? tt.error : JSON.stringify(tt.error)
+          logs.push(`[ERROR] ${errorText}`)
         }
         Object.keys(outputs).forEach(k => {
           logs.push(`[OUTPUT] ${k}=${outputs[k]}`)

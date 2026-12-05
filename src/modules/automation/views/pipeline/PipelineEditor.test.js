@@ -1,8 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { ElMessage } from 'element-plus'
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import { t } from '@/core/i18n'
+import { businessApi } from '@/modules/asset/api'
 import { fetchPipelineComponentDetail } from '@/modules/automation/api/pipeline'
 import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
@@ -82,7 +83,7 @@ function mountEditorWithConfig(config, { customPlugins = [], stubAtomMarket = tr
         PipelineConfigDrawer: true,
         PipelineAtomMarketDrawer: stubAtomMarket,
         PipelineCronDrawer: true,
-        'el-alert': true,
+        'el-alert': { props: ['title'], template: '<div role="alert">{{ title }}</div>' },
         'el-button': { template: '<button><slot /></button>' },
         'el-checkbox': true,
         'el-dialog': {
@@ -116,6 +117,42 @@ function mountEditorWithConfig(config, { customPlugins = [], stubAtomMarket = tr
 function button(text) {
   return wrapper.findAll('button').find(candidate => candidate.text() === text)
 }
+
+it('blocks saving or running unsupported literal business restarts while accepting variable refs', async () => {
+  const listBusinesses = vi.spyOn(businessApi, 'listBusinesses').mockResolvedValue([
+    { business: 'Payments', restart: { type: 'none' } }
+  ])
+  const config = fromApiModel({
+    variables: [{ key: 'do_restart', type: 'boolean', value: false }],
+    stages: [{ name: 'Health', jobs: [{ name: 'Probe', tasks: [{
+      name: 'Payments check',
+      plugin: 'service-probe',
+      inputs: { business: 'payments', restart: true }
+    }] }] }]
+  })
+  mountEditorWithConfig(config)
+
+  const task = wrapper.vm.$.setupState.draft.stages[0].jobs[0].tasks[0]
+  task.name = 'Updated payments check'
+  await nextTick()
+  await button(t('pipelineEditor.save')).trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('save')).toBeUndefined()
+  expect(wrapper.text()).toContain(t('pipelineEditor.probeBusinessRestartUnavailable', { business: 'payments' }))
+
+  await button(t('pipelineEditor.saveAndRun')).trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('try-trigger')).toBeUndefined()
+  expect(listBusinesses).toHaveBeenCalledTimes(2)
+
+  task.params.restart = '${do_restart}'
+  await button(t('pipelineEditor.save')).trigger('click')
+  expect(toApiModel(wrapper.emitted('save')[0][0]).stages[0].jobs[0].tasks[0].inputs).toEqual({
+    business: 'payments',
+    restart: '${do_restart}'
+  })
+  expect(listBusinesses).toHaveBeenCalledTimes(2)
+})
 
 async function saveVariable() {
   await button(t('pipelineEditor.done')).trigger('click')

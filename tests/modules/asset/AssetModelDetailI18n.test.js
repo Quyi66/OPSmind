@@ -27,6 +27,11 @@ vi.mock('@/modules/asset/api', () => ({
     getAssetAttrs: api.attrs,
     getAssetTypeByAssetId: api.model,
     updateAssetAttrs: api.update
+  },
+  businessApi: {
+    listBusinesses: vi.fn().mockResolvedValue([]),
+    getAssetBusinesses: vi.fn().mockResolvedValue({ businesses: [] }),
+    assignAssetBusinesses: vi.fn().mockResolvedValue({ updated: 0 })
   }
 }))
 vi.mock('@/composables/useTheme', () => ({ useTheme: () => ({ isDark: ref(false) }) }))
