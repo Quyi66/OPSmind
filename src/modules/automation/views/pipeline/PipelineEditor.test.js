@@ -1,10 +1,20 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { ElMessage } from 'element-plus'
 import { computed } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import { t } from '@/core/i18n'
+import { fetchPipelineComponentDetail } from '@/modules/automation/api/pipeline'
+import PipelineCanvas from './PipelineCanvas.vue'
+import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
 import PipelineEditor from './PipelineEditor.vue'
-import { fromApiModel, toApiModel } from './pipelineApiAdapter.js'
+import { fromApiComponent, fromApiModel, toApiModel } from './pipelineApiAdapter.js'
+import { ATOM_MAP } from './pipelineConstants.js'
 import { validateConfig } from './pipelineModel.js'
+
+vi.mock('@/modules/automation/api/pipeline', async importOriginal => ({
+  ...(await importOriginal()),
+  fetchPipelineComponentDetail: vi.fn()
+}))
 
 vi.mock('@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue', () => ({
   default: {
@@ -37,7 +47,10 @@ const TableColumn = {
 
 let wrapper
 
-afterEach(() => wrapper?.unmount())
+afterEach(() => {
+  wrapper?.unmount()
+  vi.restoreAllMocks()
+})
 
 function mountEditor(variable, precedingVariables = []) {
   const config = fromApiModel({
@@ -56,15 +69,20 @@ function mountEditor(variable, precedingVariables = []) {
       }
     ]
   })
+  mountEditorWithConfig(config)
+}
+
+function mountEditorWithConfig(config, { customPlugins = [], stubAtomMarket = true } = {}) {
   wrapper = mount(PipelineEditor, {
-    props: { pipeline: { id: 'pipeline', versions: [{ number: 1, config }] } },
+    props: { pipeline: { id: 'pipeline', versions: [{ number: 1, config }] }, customPlugins },
     global: {
       stubs: {
         Teleport: true,
         PipelineCanvas: true,
         PipelineConfigDrawer: true,
-        PipelineAtomMarketDrawer: true,
+        PipelineAtomMarketDrawer: stubAtomMarket,
         PipelineCronDrawer: true,
+        'el-alert': true,
         'el-button': { template: '<button><slot /></button>' },
         'el-checkbox': true,
         'el-dialog': {
@@ -72,8 +90,11 @@ function mountEditor(variable, precedingVariables = []) {
           template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>'
         },
         'el-dropdown': true,
+        'el-dropdown-item': true,
+        'el-dropdown-menu': true,
+        'el-empty': true,
         'el-input': {
-          props: ['modelValue'],
+          props: ['modelValue', 'size'],
           emits: ['update:modelValue'],
           template:
             '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
@@ -85,7 +106,8 @@ function mountEditor(variable, precedingVariables = []) {
         'el-select': Select,
         'el-switch': true,
         'el-table': Table,
-        'el-table-column': TableColumn
+        'el-table-column': TableColumn,
+        'el-tag': true
       }
     }
   })
@@ -99,6 +121,67 @@ async function saveVariable() {
   await button(t('pipelineEditor.done')).trigger('click')
   await button(t('pipelineEditor.save')).trigger('click')
   return toApiModel(wrapper.emitted('save')[0][0]).variables[0]
+}
+
+function mountOrchestrationEditor(customPlugins = []) {
+  const config = fromApiModel({
+    stages: [
+      {
+        key: 'source',
+        name: 'Source stage',
+        jobs: [
+          {
+            key: 'job-a',
+            name: 'Job A',
+            tasks: [{ key: 'initial', name: 'Step A', plugin: 'wait' }]
+          },
+          {
+            key: 'job-b',
+            name: 'Job B',
+            tasks: [{ key: 'initial', name: 'Step B', plugin: 'wait' }]
+          }
+        ]
+      },
+      {
+        key: 'destination',
+        name: 'Destination stage',
+        jobs: [
+          {
+            key: 'job-c',
+            name: 'Job C',
+            tasks: [{ key: 'initial', name: 'Step C', plugin: 'wait' }]
+          }
+        ]
+      }
+    ]
+  })
+  mountEditorWithConfig(config, { customPlugins, stubAtomMarket: false })
+  const [source, destination] = config.stages
+  const [jobA, jobB] = source.jobs
+  return { source, destination, jobA, jobB }
+}
+
+function canvasJob(stageId, jobId) {
+  const { stages } = wrapper.getComponent(PipelineCanvas).props('config')
+  return stages.find(stage => stage.id === stageId).jobs.find(job => job.id === jobId)
+}
+
+async function emitCanvas(event, payload) {
+  wrapper.getComponent(PipelineCanvas).vm.$emit(event, payload)
+  await flushPromises()
+}
+
+async function selectPlugin(name) {
+  const card = wrapper
+    .get('.bk-atom-inline-panel')
+    .findAll('.bk-atom-item')
+    .find(item => item.get('strong').text() === name)
+  expect(card).toBeDefined()
+  await card
+    .findAll('button')
+    .find(item => item.text() === t('pipelineEditor.usePlugin'))
+    .trigger('click')
+  await flushPromises()
 }
 
 it.each([
@@ -179,4 +262,89 @@ it('hides host and file types while preserving saved values when a visible row i
   await button(t('pipelineEditor.done')).trigger('click')
   await button(t('pipelineEditor.save')).trigger('click')
   expect(toApiModel(wrapper.emitted('save')[0][0]).variables).toMatchObject(hiddenVariables)
+})
+
+it('replaces the original step after dropping a plugin into another job in drag mode', async () => {
+  const success = vi.spyOn(ElMessage, 'success').mockImplementation(() => {})
+  const { source, jobA, jobB } = mountOrchestrationEditor()
+  const bundle = ATOM_MAP['patch-upgrade-bundle']
+  await emitCanvas('select-task', { stageId: source.id, jobId: jobA.id, taskId: jobA.tasks[0].id })
+  const drawer = wrapper.getComponent(PipelineConfigDrawer)
+  drawer.vm.$emit('reselect-atom', drawer.props('task'))
+  await flushPromises()
+  expect(wrapper.find('.bk-atom-inline-panel').exists()).toBe(true)
+
+  await emitCanvas('drop-atom', {
+    atom: ATOM_MAP['wait-window'],
+    stageId: source.id,
+    jobId: jobB.id
+  })
+  expect(canvasJob(source.id, jobB.id).tasks).toHaveLength(2)
+  await selectPlugin(bundle.name)
+
+  const tasks = canvasJob(source.id, jobA.id).tasks
+  expect(tasks.map(task => task.atomCode)).toEqual(['patch-upgrade-bundle'])
+  expect(tasks[0].id).not.toBe(jobA.tasks[0].id)
+  const replacementDrawer = wrapper.getComponent(PipelineConfigDrawer)
+  expect(replacementDrawer.props('visible')).toBe(true)
+  expect(replacementDrawer.props('job').id).toBe(jobA.id)
+  expect(replacementDrawer.props('task').id).toBe(tasks[0].id)
+  expect(success).toHaveBeenCalledWith(
+    t('pipelineEditor.replacedComponent', {
+      name: bundle.name,
+      preview: bundle.bundlePreview
+    })
+  )
+})
+
+it('adds the selected step to a job moved to a different stage while its picker is open', async () => {
+  const { source, destination, jobA } = mountOrchestrationEditor()
+  await emitCanvas('add-task', { stageId: source.id, jobId: jobA.id })
+  await emitCanvas('drop-node', {
+    kind: 'job',
+    fromStageId: source.id,
+    fromJobId: jobA.id,
+    toStageId: destination.id
+  })
+  expect(canvasJob(source.id, jobA.id)).toBeUndefined()
+
+  await selectPlugin(t('pipeline.atom.command'))
+
+  const tasks = canvasJob(destination.id, jobA.id).tasks
+  expect(tasks.map(task => task.atomCode)).toEqual(['wait-window', 'cmd-exec'])
+  const drawer = wrapper.getComponent(PipelineConfigDrawer)
+  expect(drawer.props('visible')).toBe(true)
+  expect(drawer.props('stage').id).toBe(destination.id)
+  expect(drawer.props('job').id).toBe(jobA.id)
+  expect(drawer.props('task').id).toBe(tasks[1].id)
+})
+
+it('applies a delayed remote choice to its original job and keeps the newer picker open', async () => {
+  const component = { id: 'remote-step', type: 'task', name: 'Remote waiting step' }
+  const detail = Promise.withResolvers()
+  vi.mocked(fetchPipelineComponentDetail).mockReturnValueOnce(detail.promise)
+  const { source, jobA, jobB } = mountOrchestrationEditor([fromApiComponent(component)])
+  await emitCanvas('add-task', { stageId: source.id, jobId: jobA.id })
+  await selectPlugin(component.name)
+  expect(fetchPipelineComponentDetail).toHaveBeenCalledWith(component.id)
+
+  await emitCanvas('add-task', { stageId: source.id, jobId: jobB.id })
+  detail.resolve({
+    data: { ...component, content: { key: 'remote-wait', name: component.name, plugin: 'wait' } }
+  })
+  await flushPromises()
+
+  expect(canvasJob(source.id, jobA.id).tasks.map(task => task.name)).toEqual([
+    'Step A',
+    component.name
+  ])
+  expect(canvasJob(source.id, jobB.id).tasks.map(task => task.name)).toEqual(['Step B'])
+  expect(wrapper.find('.bk-atom-inline-panel').exists()).toBe(true)
+
+  await selectPlugin(t('pipeline.atom.command'))
+  expect(canvasJob(source.id, jobB.id).tasks.map(task => task.atomCode)).toEqual([
+    'wait-window',
+    'cmd-exec'
+  ])
+  expect(wrapper.getComponent(PipelineConfigDrawer).props('job').id).toBe(jobB.id)
 })

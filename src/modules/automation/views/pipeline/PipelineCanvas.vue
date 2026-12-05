@@ -378,9 +378,6 @@
                       <span v-if="mode === 'run' && getJobDuration(job)" class="bk-job-duration">
                         {{ getJobDuration(job) }}
                       </span>
-                      <span v-if="mode !== 'preview'" class="bk-job-env-icon" :title="envLabel(job)">
-                        <i :class="envIcon(job)" aria-hidden="true" />
-                      </span>
                     </span>
                   </div>
 
@@ -1277,10 +1274,6 @@ function reviewerSummary(stage) {
 
 function envLabel(job) {
   return JOB_ENVIRONMENTS[job.envType]?.shortLabel || t('pipelineRun.canvas.linuxHosts')
-}
-
-function envIcon(job) {
-  return JOB_ENVIRONMENTS[job.envType]?.icon || 'fas fa-server'
 }
 
 function atomIcon(task) {

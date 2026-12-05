@@ -172,11 +172,11 @@
         </div>
 
         <PipelineAtomMarketDrawer
-          v-if="orchestrationMode === 'click' && atomMarketVisible"
+          v-if="atomMarketVisible"
           v-model:visible="atomMarketVisible"
           inline
-          :can-back="Boolean(reselectingTask)"
-          :current-atom-code="reselectingTask?.atomCode || ''"
+          :can-back="Boolean(atomMarketTarget?.task)"
+          :current-atom-code="atomMarketTarget?.task?.atomCode || ''"
           :custom-plugins="customPlugins"
           @back="handleBackFromAtomMarket"
           @select="applySelectedAtom"
@@ -411,7 +411,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { I18nT } from 'vue-i18n'
 import { i18n, t } from '@/core/i18n'
@@ -491,8 +491,8 @@ const drawerVisible = ref(false)
 const atomMarketVisible = ref(false)
 const varsDialogVisible = ref(false)
 const cronDrawerVisible = ref(false)
-const addingTarget = ref(null)
-const reselectingTask = ref(null)
+const atomMarketTarget = shallowRef(null)
+const pendingTaskReplacements = new WeakMap()
 const orchestrationMode = ref('drag') // 'drag' | 'click'
 const dragSideCollapsed = ref(false)
 const draggingAtom = ref(null)
@@ -513,14 +513,10 @@ function setOrchestrationMode(nextMode) {
   if (orchestrationMode.value === nextMode) return
   orchestrationMode.value = nextMode
   draggingAtom.value = null
+  closeAtomMarket()
   if (nextMode === 'drag') {
-    addingTarget.value = null
-    reselectingTask.value = null
-    atomMarketVisible.value = false
     drawerVisible.value = false
     dragSideCollapsed.value = false
-  } else {
-    atomMarketVisible.value = false
   }
 }
 
@@ -600,20 +596,27 @@ watch([() => props.pipeline.id, currentVersion], () => {
   applyLoadedVersion(currentVersion.value, latestVersion(props.pipeline)?.config)
 })
 
-function openConfig(type, ids = {}) {
+function closeAtomMarket() {
   atomMarketVisible.value = false
-  dragSideCollapsed.value = false
-  addingTarget.value = null
-  reselectingTask.value = null
+  atomMarketTarget.value = null
+}
+
+function setCanvasSelection(type, ids = {}) {
   selection.type = type
   selection.stageId = ids.stageId || ''
   selection.jobId = ids.jobId || ''
   selection.taskId = ids.taskId || ''
+}
+
+function openConfig(type, ids) {
+  closeAtomMarket()
+  dragSideCollapsed.value = false
+  setCanvasSelection(type, ids)
   drawerVisible.value = true
 }
 
 function handleCanvasBlankClick(event) {
-  if (!drawerVisible.value && !atomMarketVisible.value) return
+  if (!drawerVisible.value && !atomMarketTarget.value) return
   const target = event?.target
   if (
     target &&
@@ -623,11 +626,8 @@ function handleCanvasBlankClick(event) {
     return
   }
   drawerVisible.value = false
-  atomMarketVisible.value = false
-  selection.type = ''
-  selection.stageId = ''
-  selection.jobId = ''
-  selection.taskId = ''
+  closeAtomMarket()
+  setCanvasSelection('')
 }
 
 function handleAddStage(runAfterFailure = false) {
@@ -742,37 +742,44 @@ function handleCopyJob(jobId) {
   openConfig('job', { stageId: selectedStage.value.id, jobId: copy.id })
 }
 
-function openAtomMarketForAdd(target) {
-  if (orchestrationMode.value === 'drag') {
-    dragSideCollapsed.value = false
-    ElMessage.info(t('pipelineEditor.dragPluginHint'))
-    return
-  }
-  addingTarget.value = target
-  reselectingTask.value = null
-  selection.type = 'job'
-  selection.stageId = target.stageId
-  selection.jobId = target.jobId
-  selection.taskId = ''
+function openAtomMarketForAdd({ stageId, jobId }) {
+  const stage = draft.value.stages.find(item => item.id === stageId)
+  const job = stage?.jobs.find(item => item.id === jobId)
+  if (!job) return
+  atomMarketTarget.value = { job }
+  setCanvasSelection('job', { stageId, jobId })
   drawerVisible.value = false
   atomMarketVisible.value = true
 }
 
 function openAtomMarketForReselect(task) {
-  if (orchestrationMode.value === 'drag') {
-    orchestrationMode.value = 'click'
-  }
-  reselectingTask.value = task
-  addingTarget.value = null
+  atomMarketTarget.value = { task }
   drawerVisible.value = false
   atomMarketVisible.value = true
 }
 
+function findAtomMarketJob(config, target) {
+  for (const stage of config.stages) {
+    const job = stage.jobs.find(item =>
+      target.job ? item === target.job : item.tasks.includes(target.task)
+    )
+    if (job) return { stage, job }
+  }
+  return null
+}
+
 function handleBackFromAtomMarket() {
-  atomMarketVisible.value = false
-  reselectingTask.value = null
-  addingTarget.value = null
-  if (selection.type) drawerVisible.value = true
+  const target = atomMarketTarget.value
+  closeAtomMarket()
+  if (!target?.task) return
+  const location = findAtomMarketJob(draft.value, target)
+  if (!location) return
+  setCanvasSelection('task', {
+    stageId: location.stage.id,
+    jobId: location.job.id,
+    taskId: target.task.id
+  })
+  drawerVisible.value = true
 }
 
 async function resolveRemoteAtomIfNeeded(atom) {
@@ -789,42 +796,47 @@ async function resolveRemoteAtomIfNeeded(atom) {
 }
 
 async function applySelectedAtom(rawAtom) {
+  const target = atomMarketTarget.value
+  if (!target) return
+  const config = draft.value
+  if (target.task) pendingTaskReplacements.set(target.task, target)
+
   const atom = await resolveRemoteAtomIfNeeded(rawAtom)
-  if (!atom) return
-  if (atom.template && ['stage', 'job'].includes(atom.scope)) {
-    const target = addingTarget.value || selection
-    const inserted = insertAtomAtCanvasDrop(draft.value, atom, target)
-    if (inserted) openConfig(inserted.type, inserted)
+  if (config !== draft.value) return
+  if (target.task) {
+    if (pendingTaskReplacements.get(target.task) !== target) return
+    pendingTaskReplacements.delete(target.task)
+  }
+
+  const location = atom && findAtomMarketJob(config, target)
+  if (!location) {
+    if (atomMarketTarget.value === target) closeAtomMarket()
     return
   }
-  if (reselectingTask.value) {
-    if (atom.scope === 'task' && atom.template) {
-      const current = reselectingTask.value
-      const replacement = clone(atom.template)
-      Object.assign(current, replacement, {
-        id: current.id,
-        apiKey: current.apiKey,
-        stepId: current.stepId,
-        fixed: current.fixed
-      })
-      openConfig('task', selection)
-      return
-    }
-    if (atom.isBundle && selectedJob.value) {
-      const idx = selectedJob.value.tasks.indexOf(reselectingTask.value)
-      const tasks = expandAtomSelection(atom, { fixedPatchBundle: Boolean(draft.value.patchMode) })
-      if (idx >= 0) {
-        selectedJob.value.tasks.splice(idx, 1, ...tasks)
-        syncJobTaskPositions(selectedJob.value)
-        selection.taskId = tasks[0].id
-      }
-      reselectingTask.value = null
-      atomMarketVisible.value = false
-      drawerVisible.value = true
-      ElMessage.success(t('pipelineEditor.replacedComponent', { name: atom.name, preview: atom.bundlePreview }))
-      return
-    }
-    const task = reselectingTask.value
+
+  const { stage, job } = location
+  const ids = { stageId: stage.id, jobId: job.id }
+  if (atom.template && ['stage', 'job'].includes(atom.scope)) {
+    const inserted = insertAtomAtCanvasDrop(config, atom, ids)
+    if (inserted && atomMarketTarget.value === target) openConfig(inserted.type, inserted)
+    return
+  }
+
+  const taskId = applyAtomToJob(job, target.task, atom, Boolean(config.patchMode))
+  if (atomMarketTarget.value === target) openConfig('task', { ...ids, taskId })
+}
+
+function applyAtomToJob(job, task, atom, fixedPatchBundle) {
+  if (task && atom.scope === 'task' && atom.template) {
+    Object.assign(task, clone(atom.template), {
+      id: task.id,
+      apiKey: task.apiKey,
+      stepId: task.stepId,
+      fixed: task.fixed
+    })
+    return task.id
+  }
+  if (task && !atom.isBundle) {
     task.atomCode = atom.atomCode
     task.type = atom.legacyType
     task.name = atom.name
@@ -835,25 +847,21 @@ async function applySelectedAtom(rawAtom) {
       if (!task.flowControl) task.flowControl = {}
       task.flowControl.waitBeforeSec = 60
     }
-    reselectingTask.value = null
-    atomMarketVisible.value = false
-    drawerVisible.value = true
-    return
+    return task.id
   }
-  if (addingTarget.value) {
-    const stage = draft.value.stages.find(s => s.id === addingTarget.value.stageId)
-    const job = stage?.jobs.find(j => j.id === addingTarget.value.jobId)
-    if (!job) return
-    const tasks = expandAtomSelection(atom, { fixedPatchBundle: Boolean(draft.value.patchMode) })
+
+  const tasks = expandAtomSelection(atom, { fixedPatchBundle })
+  if (task) {
+    job.tasks.splice(job.tasks.indexOf(task), 1, ...tasks)
+  } else {
     job.tasks.push(...tasks)
-    syncJobTaskPositions(job)
-    addingTarget.value = null
-    atomMarketVisible.value = false
-    if (atom.isBundle) {
-      ElMessage.success(t('pipelineEditor.addedComponent', { name: atom.name, preview: atom.bundlePreview }))
-    }
-    openConfig('task', { stageId: stage.id, jobId: job.id, taskId: tasks[0].id })
   }
+  syncJobTaskPositions(job)
+  if (atom.isBundle) {
+    const message = task ? 'pipelineEditor.replacedComponent' : 'pipelineEditor.addedComponent'
+    ElMessage.success(t(message, { name: atom.name, preview: atom.bundlePreview }))
+  }
+  return tasks[0].id
 }
 
 function moveSelectedTask(direction) {
@@ -873,12 +881,7 @@ function handleChangeTaskPosition(position) {
 
 function handleDropNode(payload) {
   const moved = applyCanvasDrop(draft.value, payload)
-  if (moved && drawerVisible.value) {
-    selection.type = moved.type
-    selection.stageId = moved.stageId || ''
-    selection.jobId = moved.jobId || ''
-    selection.taskId = moved.taskId || ''
-  }
+  if (moved && drawerVisible.value) setCanvasSelection(moved.type, moved)
 }
 
 async function handleDropAtom(payload) {
@@ -887,10 +890,7 @@ async function handleDropAtom(payload) {
   if (!atom) return
   const inserted = insertAtomAtCanvasDrop(draft.value, atom, payload)
   if (inserted) {
-    selection.type = inserted.type
-    selection.stageId = inserted.stageId || ''
-    selection.jobId = inserted.jobId || ''
-    selection.taskId = inserted.taskId || ''
+    if (!atomMarketVisible.value) setCanvasSelection(inserted.type, inserted)
     ElMessage.success(t('pipelineEditor.droppedPlugin', { name: atom.name }))
   }
 }
@@ -1059,7 +1059,7 @@ function applyLoadedVersion(number, config) {
   draft.value = clone(savedConfig.value)
   validationMessage.value = ''
   drawerVisible.value = false
-  atomMarketVisible.value = false
+  closeAtomMarket()
 }
 
 async function loadVersion(number) {
