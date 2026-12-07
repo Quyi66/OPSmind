@@ -58,10 +58,21 @@ const emit = defineEmits(['update:modelValue', 'select'])
 const tags = ref([])
 const selectedTag = ref(null)
 
+function extractTagName(item) {
+  let name = ''
+  if (typeof item === 'string') {
+    name = item
+  } else if (item && typeof item === 'object') {
+    const key = String(item.key || '')
+    name = key.startsWith('#') ? key : String(item.value || item.name || key)
+  }
+  return name.startsWith('#') ? name.slice(1) : name
+}
+
 // 计算当前选中的标签名列表
 const selectedTagNames = computed(() => {
   if (!Array.isArray(props.modelValue)) return []
-  return props.modelValue.map(item => item.value || item.name || item)
+  return props.modelValue.map(extractTagName).filter(Boolean)
 })
 
 // 判断标签是否被选中
@@ -113,9 +124,7 @@ function toggleTag(tag) {
   }
 
   const current = Array.isArray(props.modelValue) ? [...props.modelValue] : []
-  const existingIndex = current.findIndex(
-    item => item.value === tag.name || item.key === `#${tag.name}`
-  )
+  const existingIndex = current.findIndex(item => extractTagName(item) === tag.name)
 
   if (existingIndex >= 0) {
     // 取消选中

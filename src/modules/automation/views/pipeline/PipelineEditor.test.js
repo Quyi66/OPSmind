@@ -124,7 +124,7 @@ it('blocks saving or running unsupported literal business restarts while accepti
   ])
   const config = fromApiModel({
     variables: [{ key: 'do_restart', type: 'boolean', value: false }],
-    stages: [{ name: 'Health', jobs: [{ name: 'Probe', tasks: [{
+    stages: [{ name: 'Health', jobs: [{ name: 'Probe', hosts: ['host-1'], tasks: [{
       name: 'Payments check',
       plugin: 'service-probe',
       inputs: { business: 'payments', restart: true }

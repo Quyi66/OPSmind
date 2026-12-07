@@ -6,10 +6,12 @@ import { getJobDetail } from '@/modules/automation/api/jao'
 import { businessApi } from '@/modules/asset/api'
 import CreateJobDialog from '@/modules/automation/components/job/JobListView/CreateJobDialog.vue'
 import FileSelectorDialog from '@/modules/automation/components/job/JobListView/FileSelectorDialog.vue'
+import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
 import AcmDeviceSelectorDialog from '@/modules/automation/components/job/schedule/components/AcmDeviceSelectorDialog.vue'
 import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineConfigDrawer from './PipelineConfigDrawer.vue'
 import { normalizeConfig } from './pipelineModel.js'
+import { formatJobHostsSummary } from './usePipelineHostLabels.js'
 
 vi.mock('@/modules/automation/api/jao', () => ({ getJobDetail: vi.fn() }))
 vi.mock('@/modules/automation/api/pipeline', () => ({ unwrapPipelineData: response => response.data }))
@@ -20,7 +22,7 @@ vi.mock('@/modules/asset/api', () => ({
   }
 }))
 vi.mock('@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue', () => ({
-  default: { template: '<div />' }
+  default: { props: ['modelValue', 'options'], emits: ['update:modelValue'], template: '<div />' }
 }))
 vi.mock('@/modules/automation/components/job/schedule/components/AcmDeviceSelectorDialog.vue', () => ({
   default: { emits: ['confirm', 'update:modelValue'], template: '<div />' }
@@ -612,6 +614,7 @@ it('switches service-probe to business mode, clears single-target params, and re
     expect(wrapper.text()).toContain('资产已下线')
     expect(wrapper.text()).toContain('探活部分预计最多约 3 分钟')
     expect(wrapper.text()).toContain('预览无法确定重启耗时')
+    expect(wrapper.text()).toContain('仅作下发锚点')
     // 预览结果不会写入 task.params
     expect(probeTask.params.items).toBeUndefined()
     expect(probeTask.params.hosts).toBeUndefined()
@@ -749,6 +752,81 @@ it('handles business selection, clearing, and sequential probe timeouts', async 
     await selectBusiness(undefined)
     expect(probeTask.params.business).toBe('')
     expect(businessApi.getBusinessTemplate).toHaveBeenCalledTimes(previewCalls)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('resets job environment summary when all selected hosts are removed', async () => {
+  const Slot = { template: '<div><slot /></div>' }
+  const job = reactive({
+    id: 'job-clear-hosts',
+    jobId: 'job_w3k',
+    name: '执行作业',
+    environment: '未指定主机',
+    hosts: [],
+    tasks: []
+  })
+  const stage = reactive({ id: 'stage-1', name: '阶段 1', jobs: [job] })
+  const wrapper = mount(PipelineConfigDrawer, {
+    props: {
+      visible: true,
+      inline: true,
+      config: { stages: [stage], variables: [] },
+      selectionType: 'job',
+      stage,
+      job
+    },
+    global: {
+      stubs: {
+        teleport: true,
+        'el-button': { template: '<button><slot /></button>' },
+        'el-form': Slot,
+        'el-form-item': Slot,
+        'el-input': Input
+      }
+    }
+  })
+
+  try {
+    const selector = wrapper.getComponent(AcmDeviceSelector)
+    expect(selector.props('options')).toEqual({
+      selectMode: 'host,tag',
+      defaultCiType: 'linux'
+    })
+    selector.vm.$emit('update:modelValue', [{ key: 'host-97', value: '192.168.1.97' }])
+    await flushPromises()
+    expect(job.hosts).toEqual([{ key: 'host-97', value: '192.168.1.97' }])
+    expect(job.environment).toBe('192.168.1.97')
+    expect(formatJobHostsSummary(job)).toBe('192.168.1.97')
+
+    selector.vm.$emit('update:modelValue', [])
+    await flushPromises()
+    expect(job.hosts).toEqual([])
+    expect(job.environment).toBe('未指定主机')
+    expect(formatJobHostsSummary(job)).toBe('未指定主机')
+
+    for (const name of ['默认主机组', '生产主机组']) {
+      selector.vm.$emit('update:modelValue', [{ key: `#${name}`, value: name, runType: 'tag' }])
+      await flushPromises()
+      expect(job.environment).toBe(name)
+
+      selector.vm.$emit('update:modelValue', [])
+      await flushPromises()
+      expect(job.hosts).toEqual([])
+      expect(job.environment).toBe('未指定主机')
+      expect(formatJobHostsSummary(job)).toBe('未指定主机')
+    }
+
+    job.hosts = ['#集群_HTTP业务', '#Ops ']
+    await flushPromises()
+    expect(selector.props('modelValue')).toEqual([
+      { key: '#集群_HTTP业务', value: '集群_HTTP业务', runType: 'tag' },
+      { key: '#Ops ', value: 'Ops ', runType: 'tag' }
+    ])
+
+    expect(formatJobHostsSummary({ environment: '由补丁向导指定目标主机' })).toBe('由补丁向导指定目标主机')
+    expect(formatJobHostsSummary({ hosts: [], environment: '无编译环境' }, { localized: false })).toBe('无编译环境')
   } finally {
     wrapper.unmount()
   }

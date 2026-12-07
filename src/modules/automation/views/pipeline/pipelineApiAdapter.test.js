@@ -189,6 +189,21 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     expect(roundTripped.stages[0].jobs[0].tasks[1].atomCode).toBe('wait-window')
   })
 
+  it('preserves spaces in job tag names when saving and reloading a pipeline', () => {
+    const config = {
+      stages: [{
+        jobs: [{ hosts: ['#Ops', { key: '#Ops ', value: 'Ops ', runType: 'tag' }, '# Ops', ' host-1 '] }]
+      }]
+    }
+    const expectedHosts = ['#Ops', '#Ops ', '# Ops', 'host-1']
+
+    const apiModel = toApiModel(config)
+    expect(apiModel.stages[0].jobs[0].hosts).toEqual(expectedHosts)
+    const restored = fromApiModel(apiModel)
+    expect(restored.stages[0].jobs[0].hosts).toEqual(expectedHosts)
+    expect(toApiModel(restored).stages[0].jobs[0].hosts).toEqual(expectedHosts)
+  })
+
   it('round-trips service-probe and patch-upgrade-bundle plugins with backend inputs', () => {
     const httpProbe = makeTask('service-probe', 'HTTP 探活', 'https://${host}/health', {
       apiKey: 'probe_http',
@@ -429,7 +444,7 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     expect(restored.stages[0].jobs[0].tasks[1].flowControl.timeoutMinutes).toBe(60)
   })
 
-  it('serializes, deserializes, and validates business-mode service-probe without requiring job hosts', () => {
+  it('serializes, deserializes, and validates business-mode service-probe while requiring job hosts', () => {
     const bizProbe = makeTask('service-probe', '手机银行探活重启', '', {
       apiKey: 'biz_probe',
       params: { probeScope: 'business', business: '手机银行', restart: true }
@@ -447,7 +462,10 @@ describe('pipelineApiAdapter & pipeline API helpers', () => {
     expect(getTaskValidationIssues(emptyBizProbe)).toContain('请选择或输入所属业务')
 
     const jobNoHosts = makeJob('按业务探活作业', [bizProbe, bizVarProbe], '未指定主机', { hosts: [] })
-    const cfg = makeConfig([makeStage('验证阶段', [jobNoHosts])])
+    expect(validateConfig(makeConfig([makeStage('验证阶段', [jobNoHosts])]))).toContain('业务健康探活')
+
+    const jobWithHosts = makeJob('按业务探活作业', [bizProbe, bizVarProbe], 'h1', { hosts: ['h1'] })
+    const cfg = makeConfig([makeStage('验证阶段', [jobWithHosts])])
     expect(validateConfig(cfg)).toBe('')
 
     const apiModel = toApiModel(cfg)

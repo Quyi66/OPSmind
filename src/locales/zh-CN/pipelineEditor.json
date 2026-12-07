@@ -279,7 +279,7 @@
   "probeBusinessOnlyRestartHint": "该业务未配置探活参数，仅支持开启「执行重启」。",
   "probeBusinessOnlyProbeHint": "该业务未配置重启方式，不可开启「执行重启」。",
   "probeBusinessRestartUnavailable": "业务「{business}」未配置重启方式，请关闭「执行重启」或先配置业务。",
-  "probeBusinessDynamicHint": "执行时按业务当前的资产与配置自动展开（不会把预览结果写入编排）；外层作业主机可不选，选了也不生效。",
+  "probeBusinessDynamicHint": "执行时按业务当前的资产与配置自动展开（不会把预览结果写入编排）；需在所属作业中选择目标主机。",
   "probeBusinessPreviewTitle": "业务执行预览（只读）",
   "probeBusinessRefreshPreview": "刷新预览",
   "probeBusinessSelectForPreview": "选择业务后将自动预览待执行资产、探测目标及重启方式。",

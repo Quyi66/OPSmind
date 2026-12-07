@@ -183,6 +183,7 @@
                     v-model="jobDevices"
                     ci-types="[auto]"
                     mcheck-type="map"
+                    :options="jobDeviceSelectorOptions"
                   />
                 </el-form-item>
                 <div v-if="currentJobMissingHosts" class="bk-required-alert">
@@ -928,6 +929,7 @@
                   <p class="bk-script-variable-hint">
                     {{ t('pipelineEditor.probeIntervalHint') }}
                   </p>
+                  </template>
                   <div
                     v-if="currentJobHostsEmpty"
                     class="bk-required-alert"
@@ -936,7 +938,6 @@
                     <i class="fas fa-exclamation-triangle" aria-hidden="true" />
                     <span>{{ t('pipelineEditor.missingProbeTargets') }}</span>
                   </div>
-                  </template>
                 </template>
 
                 <template v-else-if="task.atomCode === 'rest-webhook'">
@@ -1700,9 +1701,14 @@ const taskRunIf = computed({
   }
 })
 
-function syncJobEnvironmentSummary(jobObj) {
-  if (!jobObj) return
-  jobObj.environment = formatJobHostsSummary(jobObj, { localized: false })
+function updateJobHosts(job, hosts) {
+  const clearingHosts = Array.isArray(job.hosts) && job.hosts.length > 0 && hosts.length === 0
+  job.hosts = hosts
+  if (clearingHosts) {
+    job.environment = job.envType === 'agentless' ? '无编译环境' : '未指定主机'
+    return
+  }
+  job.environment = formatJobHostsSummary(job, { localized: false })
 }
 
 const jobDevices = computed({
@@ -1712,11 +1718,15 @@ const jobDevices = computed({
       .filter(h => !(typeof h === 'string' && h.trim().startsWith('${')))
       .map(h => {
         const key = typeof h === 'object' && h ? String(h.key || h.id || h.hostId || h.value || '') : String(h)
-        const value = getHostDisplayLabel(h, { localized: false }) || key
+        const isTagKey = key.startsWith('#')
+        const isTag = isTagKey || (typeof h === 'object' && h?.runType === 'tag')
+        const rawValue = isTagKey ? key : getHostDisplayLabel(h, { localized: false }) || key
+        const value = isTag && rawValue.startsWith('#') ? rawValue.slice(1) : rawValue
         const assetType = getHostAssetType(h)
+        const runType = (typeof h === 'object' && h?.runType) || (isTag ? 'tag' : '')
         return typeof h === 'object' && h
-          ? { ...h, key, value, ...(assetType ? { assetType } : {}) }
-          : { key, value, ...(assetType ? { assetType } : {}) }
+          ? { ...h, key, value, ...(runType ? { runType } : {}), ...(assetType ? { assetType } : {}) }
+          : { key, value, ...(runType ? { runType } : {}), ...(assetType ? { assetType } : {}) }
       })
   },
   set(selected) {
@@ -1726,8 +1736,7 @@ const jobDevices = computed({
     const existingVars = (Array.isArray(props.job.hosts) ? props.job.hosts : []).filter(
       h => typeof h === 'string' && h.trim().startsWith('${')
     )
-    props.job.hosts = [...nextSelected, ...existingVars]
-    syncJobEnvironmentSummary(props.job)
+    updateJobHosts(props.job, [...nextSelected, ...existingVars])
   }
 })
 
@@ -1747,8 +1756,7 @@ const jobHostVarsText = computed({
     const nonVars = (Array.isArray(props.job.hosts) ? props.job.hosts : []).filter(
       h => !(typeof h === 'string' && h.trim().startsWith('${'))
     )
-    props.job.hosts = [...nonVars, ...varEntries]
-    syncJobEnvironmentSummary(props.job)
+    updateJobHosts(props.job, [...nonVars, ...varEntries])
   }
 })
 
@@ -2141,6 +2149,11 @@ watch(
   [() => props.visible, () => props.selectionType, () => props.task, probeTypeValue],
   closeExpectStatusTip
 )
+
+const jobDeviceSelectorOptions = {
+  selectMode: 'host,tag',
+  defaultCiType: 'linux'
+}
 
 const probeDeviceSelectorOptions = {
   selectMode: 'host,recently',

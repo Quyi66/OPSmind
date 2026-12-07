@@ -56,7 +56,7 @@
             size="default"
           >
             {{ device.display }}
-            <span v-if="device.runType" class="run-type">[{{ device.runType }}]</span>
+            <span v-if="device.runType" class="run-type">[{{ formatRunTypeLabel(device.runType) }}]</span>
             <span v-if="device.totalHosts" class="total-hosts">({{ device.totalHosts }})</span>
           </el-tag>
         </li>
@@ -134,20 +134,46 @@ const devices = computed({
   set: val => triggerValidation(val)
 })
 
+function formatRunTypeLabel(runType) {
+  const key = String(runType || '').trim().toLowerCase()
+  if (key === 'tag') return t('selection.tags')
+  if (key === 'group') return t('selection.groups')
+  if (key === 'all') return t('selection.all')
+  if (key === 'host') return t('selection.devices')
+  return runType
+}
+
 // 用于显示的设备列表（提取显示文本）
 const displayDevices = computed(() => {
   return devices.value.map((device, index) => {
     if (typeof device === 'object' && device !== null) {
+      const key = String(device.key || '')
+      const isTagKey = key.startsWith('#')
+      const runType = device.runType || (isTagKey ? 'tag' : '')
+      const rawDisplay = String(
+        device.value || (isTagKey ? key.slice(1) : key) || t('selection.deviceFallback', { p0: index + 1 })
+      )
+      const display = rawDisplay.startsWith('#') && runType === 'tag' ? rawDisplay.slice(1) : rawDisplay
       return {
-        display: device.value || device.key || t('selection.deviceFallback', { p0: index + 1 }),
-        runType: device.runType || '',
+        display,
+        runType,
         totalHosts: device.total_hosts || device.totalHosts || 0,
         original: device,
         originalIndex: index
       }
     }
+    const str = String(device)
+    if (str.startsWith('#')) {
+      return {
+        display: str.slice(1),
+        runType: 'tag',
+        totalHosts: 0,
+        original: device,
+        originalIndex: index
+      }
+    }
     return {
-      display: String(device),
+      display: str,
       runType: '',
       totalHosts: 0,
       original: device,

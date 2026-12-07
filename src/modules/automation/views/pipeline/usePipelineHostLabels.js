@@ -119,12 +119,20 @@ export function getHostEnvironmentLabel(environment) {
 export function formatJobHostsSummary(job, { localized = true } = {}) {
   const unspecified = localized ? t('pipelineRun.hosts.unspecified') : '未指定主机'
   if (!job) return unspecified
-  const hosts = Array.isArray(job.hosts) ? job.hosts : []
+  const hasExplicitHosts = Array.isArray(job.hosts)
+  const hosts = hasExplicitHosts ? job.hosts : []
   const environment = String(job.environment || '').trim()
-  if (!hosts.length && (!environment || PLACEHOLDER_JOB_ENVIRONMENTS.has(environment))) {
-    return (localized ? getHostEnvironmentLabel(environment) : environment) || unspecified
+  if (!hosts.length) {
+    if (hasExplicitHosts) {
+      return PLACEHOLDER_JOB_ENVIRONMENTS.has(environment)
+        ? (localized ? getHostEnvironmentLabel(environment) : environment) || unspecified
+        : unspecified
+    }
+    if (!environment || PLACEHOLDER_JOB_ENVIRONMENTS.has(environment)) {
+      return (localized ? getHostEnvironmentLabel(environment) : environment) || unspecified
+    }
   }
-  const entries = hosts.length
+  const entries = hasExplicitHosts
     ? hosts
     : environment.split(/[,，]/).map(value => value.trim()).filter(Boolean)
   const labels = entries.map(entry => getHostDisplayLabel(entry, { localized })).filter(Boolean)

@@ -691,7 +691,7 @@ export function jobRequiresHosts(job) {
   if (enabledTasks.some(t => t.atomCode === 'cmd-exec')) {
     return { required: true, reason: t('pipeline.validation.hostsForCommand') }
   }
-  if (enabledTasks.some(t => t.atomCode === 'service-probe' && !isBusinessProbeTask(t))) {
+  if (enabledTasks.some(t => t.atomCode === 'service-probe')) {
     return { required: true, reason: t('pipeline.validation.hostsForProbe') }
   }
   if (enabledTasks.some(t => t.atomCode === 'patch-upgrade-bundle')) {

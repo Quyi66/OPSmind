@@ -381,6 +381,16 @@ function resolveInitialActiveCiType() {
     return assetType
   }
 
+  const preferredCiType = String(props.options?.defaultCiType || '').trim()
+  if (preferredCiType) {
+    const matched = ciTypeDefs.value.find(
+      t => String(t.code || '').toLowerCase() === preferredCiType.toLowerCase()
+    )
+    if (matched) {
+      return matched.code
+    }
+  }
+
   return ciTypeDefs.value[0]?.code || 'linux'
 }
 
@@ -453,8 +463,9 @@ function getExplicitHostCiType(host) {
 }
 
 function getHostSelectionKey(host) {
-  const key = typeof host === 'object' && host !== null ? (host.key ?? host.id ?? host.value) : host
-  const normalizedKey = String(key ?? '').trim()
+  const entry = typeof host === 'object' && host !== null ? (host.key ?? host.id ?? host.value) : host
+  const key = String(entry ?? '')
+  const normalizedKey = key.startsWith('#') ? key : key.trim()
   if (!normalizedKey) return ''
   const ciType = getExplicitHostCiType(host) || activeCiType.value
   return JSON.stringify([ciType, host?.runType || '', normalizedKey])

@@ -306,11 +306,8 @@ function mapUiTaskToApi(task, usedTaskKeys) {
 
 function extractHostEntry(entry) {
   if (!entry) return ''
-  if (typeof entry === 'string') return entry.trim()
-  if (typeof entry === 'object') {
-    return String(entry.key || entry.id || entry.hostId || entry.value || '').trim()
-  }
-  return String(entry).trim()
+  const key = String(typeof entry === 'object' ? entry.key || entry.id || entry.hostId || entry.value || '' : entry)
+  return key.startsWith('#') ? key : key.trim()
 }
 
 function mapUiJobToApi(job, usedJobKeys) {

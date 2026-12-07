@@ -279,7 +279,7 @@
   "probeBusinessOnlyRestartHint": "This business has no probe configured and can only run with Restart enabled.",
   "probeBusinessOnlyProbeHint": "This business has no restart strategy configured and cannot enable Restart.",
   "probeBusinessRestartUnavailable": "Business {business} has no restart strategy. Turn off Restart or configure a strategy first.",
-  "probeBusinessDynamicHint": "Assets and probe/restart settings expand dynamically at runtime (preview data is not saved in the pipeline). Job target hosts are optional and ignored.",
+  "probeBusinessDynamicHint": "Assets and probe/restart settings expand dynamically at runtime (preview data is not saved in the pipeline). Select target hosts on the parent job.",
   "probeBusinessPreviewTitle": "Business expansion preview (read-only)",
   "probeBusinessRefreshPreview": "Refresh preview",
   "probeBusinessSelectForPreview": "Select a business to preview executable assets, probe targets, and restart settings.",
