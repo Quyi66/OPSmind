@@ -88,7 +88,7 @@
         </el-table-column>
         <el-table-column label="更新时间" min-width="170" show-overflow-tooltip>
           <template #default="{ row }">
-            {{ formatDateTime(row.updateTime || row.createTime) }}
+            {{ formatDateTime(row.finishedAt) }}
           </template>
         </el-table-column>
         <el-table-column label="采集状态" width="110" align="center">
