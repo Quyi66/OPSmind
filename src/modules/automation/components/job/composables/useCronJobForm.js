@@ -125,7 +125,7 @@ export function useCronJobForm(props, emit) {
     isEncrypt: [{ required: true, message: '请选择是否参数加密', trigger: 'change' }],
     scheduleConf: [{ required: true, message: '请输入Cron表达式', trigger: 'blur' }],
     jobType: [{ required: true, message: '请选择运维工具类型', trigger: 'change' }],
-    jobId: [{ validator: validateJobSelection, trigger: 'change' }]
+    jobId: [{ required: true, validator: validateJobSelection, trigger: 'change' }]
   }
 
   /**
@@ -539,8 +539,10 @@ export function useCronJobForm(props, emit) {
       }
 
       formData.value.jobId = newValue.join(',')
-      await nextTick()
-      formRef.value?.clearValidate?.('jobId')
+      if (newValue.length > 0) {
+        await nextTick()
+        formRef.value?.clearValidate?.('jobId')
+      }
     },
     { deep: true }
   )
