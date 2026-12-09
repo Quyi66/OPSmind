@@ -54,11 +54,18 @@
                 </div>
                 <JobUpgradeOverview v-if="isAnsibleJob" :ansible-contents="ansibleContents" />
 
+                <YumCollectResultTable
+                  v-if="yumCollectResult"
+                  :result="yumCollectResult"
+                  :run-status="result?.status || ''"
+                />
+
                 <div
                   v-if="
-                    summary.errorTitle ||
-                    summary.errorDetails ||
-                    (summary.errorList && summary.errorList.length)
+                    !yumCollectResult &&
+                    (summary.errorTitle ||
+                      summary.errorDetails ||
+                      (summary.errorList && summary.errorList.length))
                   "
                   class="result-error"
                 >
@@ -426,7 +433,13 @@
                   <span>{{ restDetail.contentType }}</span>
                 </div>
               </div>
-              <pre v-if="restDetail.error" class="rest-error">{{ restDetail.error }}</pre>
+              <YumCollectResultTable
+                v-if="yumCollectResult"
+                :result="yumCollectResult"
+                :run-status="result?.status || ''"
+                max-height="calc(100vh - 340px)"
+              />
+              <pre v-else-if="restDetail.error" class="rest-error">{{ restDetail.error }}</pre>
               <el-scrollbar v-else max-height="calc(100vh - 260px)" class="rest-payload">
                 <pre>{{ restDetail.payload }}</pre>
               </el-scrollbar>
@@ -450,6 +463,7 @@ import { authService } from '@/core/auth'
 import { translateText } from '@/utils/i18n'
 import { getAutomationRunTitle } from '@/modules/automation/utils/resourcePresentation'
 import AnsibleLogViewer from '../AnsibleLogViewer.vue'
+import YumCollectResultTable from './YumCollectResultTable.vue'
 import JobUpgradeOverview from './JobUpgradeOverview.vue'
 
 const ANSIBLE_JOB_TYPES = ['script', 'command', 'process']
@@ -611,6 +625,7 @@ const rawOutputLines = computed(() => {
 })
 
 const restDetail = computed(() => buildRestDetail(result.value))
+const yumCollectResult = computed(() => buildYumCollectResult(result.value))
 const downloadUrl = computed(() =>
   props.runId ? `/sjxy-console/workflow/api/workflow/runlogs/ansible/${props.runId}` : ''
 )
@@ -1723,6 +1738,21 @@ function formatHostOutput(host) {
     return JSON.stringify(value, null, 2)
   } catch {
     return String(value)
+  }
+}
+
+function buildYumCollectResult(res) {
+  if (!res) return null
+  const rawData = typeof res.data === 'string' ? safeJsonParse(res.data, null) : res.data
+  if (!rawData || typeof rawData !== 'object' || rawData.total === undefined || rawData.total === null) {
+    return null
+  }
+  return {
+    total: Number(rawData.total) || 0,
+    success: Number(rawData.success) || 0,
+    failed: Number(rawData.failed) || 0,
+    message: String(rawData.message || res.error || '').trim(),
+    repos: Array.isArray(rawData.repos) ? rawData.repos : []
   }
 }
 

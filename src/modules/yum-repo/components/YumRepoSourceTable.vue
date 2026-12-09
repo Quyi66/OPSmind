@@ -88,12 +88,24 @@
         </el-table-column>
         <el-table-column label="更新时间" min-width="170" show-overflow-tooltip>
           <template #default="{ row }">
-            {{ formatDateTime(row.finishedAt) }}
+            {{ row.lastCollectAt ? formatDateTime(row.lastCollectAt) : '-' }}
           </template>
         </el-table-column>
         <el-table-column label="采集状态" width="110" align="center">
           <template #default="{ row }">
-            <el-tag size="small" :type="getCollectStatusTagType(row)">
+            <el-tooltip
+              v-if="getCollectStatusValue(row) === 'FAILED' && row.lastErrorMessage"
+              placement="top"
+              effect="dark"
+            >
+              <template #content>
+                <div class="yum-error-tooltip-content">{{ formatErrorMessage(row.lastErrorMessage) }}</div>
+              </template>
+              <el-tag size="small" :type="getCollectStatusTagType(row)" class="yum-status-tag--error">
+                {{ getCollectStatusLabel(row) }}
+              </el-tag>
+            </el-tooltip>
+            <el-tag v-else size="small" :type="getCollectStatusTagType(row)">
               {{ getCollectStatusLabel(row) }}
             </el-tag>
           </template>
@@ -254,6 +266,7 @@ import {
   findYumRepoSourceByConfig,
   getCollectStatusLabel,
   getCollectStatusTagType,
+  getCollectStatusValue,
   getYumConfigFile,
   getYumConfigLabel,
   isYumRepoCollectSucceeded,
@@ -379,7 +392,8 @@ const filteredConfigs = computed(() => {
       config.description,
       getYumConfigBaseurlsText(config),
       config.file,
-      config.collectStatus
+      getCollectStatusValue(config),
+      getCollectStatusLabel(config)
     ].some(value =>
       String(value || '')
         .toLowerCase()
@@ -418,6 +432,15 @@ function getSourceId(row) {
 
 function canOpenCompare(row) {
   return Boolean(getSourceId(row)) && isYumRepoCollectSucceeded(row)
+}
+
+// 多个 baseurl 的失败原因用“；”分隔，按行展示更易读
+function formatErrorMessage(message) {
+  return String(message || '')
+    .split(/；/)
+    .map(item => item.trim())
+    .filter(Boolean)
+    .join('\n')
 }
 
 function resolveConfigBaseurls(row) {
@@ -650,5 +673,16 @@ async function handleDeleteConfig(row) {
   &:hover {
     text-decoration: underline;
   }
+}
+
+.yum-status-tag--error {
+  cursor: help;
+}
+
+.yum-error-tooltip-content {
+  max-width: 480px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
 }
 </style>

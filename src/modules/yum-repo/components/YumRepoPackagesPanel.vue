@@ -81,11 +81,21 @@
         <el-descriptions-item label="包数量">
           {{ pickValue(statusData, ['packageCount', 'package_count'], 0) }}
         </el-descriptions-item>
-        <el-descriptions-item label="完成时间">
-          {{ formatDateTime(pickValue(statusData, ['finishedAt', 'finished_at'], '')) }}
+        <el-descriptions-item label="最近采集时间">
+          {{
+            formatDateTime(
+              pickValue(statusData, ['lastCollectAt', 'last_collect_at', 'finishedAt', 'finished_at'], '')
+            )
+          }}
         </el-descriptions-item>
         <el-descriptions-item label="错误信息" :span="2">
-          {{ pickValue(statusData, ['errorMessage', 'error_message'], '-') }}
+          {{
+            pickValue(
+              statusData,
+              ['lastErrorMessage', 'last_error_message', 'errorMessage', 'error_message'],
+              '-'
+            )
+          }}
         </el-descriptions-item>
       </el-descriptions>
 

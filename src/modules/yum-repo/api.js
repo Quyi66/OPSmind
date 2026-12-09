@@ -41,8 +41,8 @@ export const yumRepoApi = {
     return yumManageApi.collectYumRepo(payload)
   },
 
-  collectPackagesBatch(payload = {}) {
-    return yumManageApi.collectYumRepoBatch(payload)
+  collectAllPackages() {
+    return yumManageApi.collectAllYumRepos()
   },
 
   getCollectStatus(id) {

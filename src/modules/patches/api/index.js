@@ -1623,13 +1623,12 @@ export const yumManageApi = {
   },
 
   /**
-  * 批量触发 YUM 源采集
-  * POST /secops/api/secops/v2/yum-repo/collect/batch
-  * @param {Object} data - 批量采集参数
+  * 触发全部 YUM 源采集
+  * POST /secops/api/secops/v2/yum-repo/collect/all
   * @returns {Promise}
   */
-  collectYumRepoBatch(data = {}) {
-    return apiService.post(`${VAP_API_PREFIX}/v2/yum-repo/collect/batch`, data)
+  collectAllYumRepos() {
+    return apiService.post(`${VAP_API_PREFIX}/v2/yum-repo/collect/all`)
   },
 
   /**

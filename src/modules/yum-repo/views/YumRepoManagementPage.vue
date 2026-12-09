@@ -48,7 +48,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import YumRepoComparePanel from '../components/YumRepoComparePanel.vue'
 import YumRepoOverviewSection from '../components/YumRepoOverviewSection.vue'
@@ -57,11 +57,27 @@ import YumRepoSourceTable from '../components/YumRepoSourceTable.vue'
 import { yumRepoApi } from '../api'
 import {
   buildCollectedYumRepoSources,
+  getCollectStatusValue,
+  isCollectRunning,
   isYumRepoCollectSucceeded,
   normalizeYumConfigRecord,
   resolveYumConfigId,
   unwrapResponse
 } from '../utils'
+
+// 后端采集超过 30 分钟仍未结束会按 FAILED 返回，前端轮询稍微多等一会儿
+const COLLECT_POLL_MAX_DURATION = 31 * 60 * 1000
+
+// 前 1 分钟每 3s，5 分钟内每 10s，之后每 30s
+function getCollectPollDelay(elapsed) {
+  if (elapsed < 60 * 1000) return 3000
+  if (elapsed < 5 * 60 * 1000) return 10000
+  return 30000
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
 
 const activeTab = ref('repos')
 const loadingConfigs = ref(false)
@@ -73,6 +89,48 @@ const overviewLoading = ref(false)
 const overviewData = ref(null)
 const selectedConfigId = ref('')
 const selectedRepoId = ref('')
+let collectAllPollTimer = null
+let disposed = false
+
+function hasRunningConfig() {
+  return configList.value.some(item => isCollectRunning(item))
+}
+
+function stopCollectAllPolling() {
+  if (collectAllPollTimer) {
+    clearTimeout(collectAllPollTimer)
+    collectAllPollTimer = null
+  }
+}
+
+function scheduleCollectAllPolling(startedAt = Date.now()) {
+  stopCollectAllPolling()
+  if (disposed || !hasRunningConfig()) return
+
+  const elapsed = Date.now() - startedAt
+  if (elapsed >= COLLECT_POLL_MAX_DURATION) {
+    ElMessage.warning('仍有仓库在采集中，请稍后手动刷新')
+    return
+  }
+
+  collectAllPollTimer = setTimeout(async () => {
+    collectAllPollTimer = null
+    try {
+      const nextList = await fetchConfigList()
+      if (disposed) return
+      configList.value = nextList
+      syncSelectedConfigId(selectedConfigId.value)
+      syncSourceList(selectedRepoId.value)
+      if (!hasRunningConfig()) {
+        await loadOverview({ silent: true })
+        return
+      }
+    } catch {
+      // 网络抖动时继续下一轮
+    }
+    scheduleCollectAllPolling(startedAt)
+  }, getCollectPollDelay(elapsed))
+}
 
 function isConfigCollectSucceeded(config) {
   return isYumRepoCollectSucceeded(normalizeYumConfigRecord(config))
@@ -167,6 +225,11 @@ async function handleCollect(config) {
   collectingConfigId.value = configId
   selectedConfigId.value = configId
 
+  // 记下提交前的采集时间，用来排除轮询读到上一轮的结果
+  const previousConfig =
+    configList.value.find(item => resolveYumConfigId(item) === configId) || config
+  const previousCollectAt = String(normalizeYumConfigRecord(previousConfig).lastCollectAt || '')
+
   try {
     const response = await yumRepoApi.collectPackages({ dcDataId: configId })
     const data = unwrapResponse(response) || {}
@@ -174,8 +237,9 @@ async function handleCollect(config) {
 
     ElMessage.info(data?.message || '采集任务已提交，正在等待采集完成…')
 
-    await pollCollectThenCompare(configId)
+    await pollCollectThenCompare(configId, previousCollectAt)
   } catch (error) {
+    if (disposed) return
     console.error('触发 Yum 仓库采集失败:', error)
     ElMessage.error('触发 Yum 仓库采集失败')
     await loadConfigs(configId, selectedRepoId.value)
@@ -184,16 +248,22 @@ async function handleCollect(config) {
   }
 }
 
-async function pollCollectThenCompare(configId) {
-  const MAX_ATTEMPTS = 120
-  const INTERVAL = 2500
+async function pollCollectThenCompare(configId, previousCollectAt = '') {
+  const startedAt = Date.now()
+  let observedRunning = false
 
-  for (let i = 0; i < MAX_ATTEMPTS; i++) {
-    await new Promise(resolve => setTimeout(resolve, INTERVAL))
+  while (Date.now() - startedAt < COLLECT_POLL_MAX_DURATION) {
+    await sleep(getCollectPollDelay(Date.now() - startedAt))
+    if (disposed) return
 
     let currentConfig = null
     try {
       const configs = await fetchConfigList()
+      if (disposed) return
+      // 顺便刷新列表，让表格里的状态跟着变
+      configList.value = configs
+      syncSelectedConfigId(selectedConfigId.value)
+      syncSourceList(selectedRepoId.value)
       currentConfig = configs.find(item => resolveYumConfigId(item) === configId) || null
     } catch {
       continue
@@ -203,13 +273,23 @@ async function pollCollectThenCompare(configId) {
       continue
     }
 
-    const cs = String(currentConfig.collectStatus || '').trim()
-    if (!cs || cs === 'RUNNING' || cs === 'PENDING') continue
+    if (isCollectRunning(currentConfig)) {
+      observedRunning = true
+      continue
+    }
 
-    if (isConfigCollectSucceeded(currentConfig)) {
+    const cs = getCollectStatusValue(currentConfig)
+    if (cs === 'NOT_COLLECTED' || cs === 'UNCOLLECTED') continue
+
+    // 没见过 RUNNING 且采集时间没变，说明读到的还是上一轮的结果
+    const currentCollectAt = String(currentConfig.lastCollectAt || '')
+    if (!observedRunning && currentCollectAt === previousCollectAt) continue
+
+    if (cs === 'SUCCESS' || cs === 'SUCCEEDED') {
       try {
         const compareResp = await yumRepoApi.compareScannedPatches({ dcDataId: configId })
         const compareData = unwrapResponse(compareResp)
+        if (disposed) return
         if (compareData?.success === false) {
           const bizMsg = String(compareData?.message || '').trim()
           ElMessage.warning(`采集成功，但补丁比对失败：${bizMsg || '请手动执行比对'}`)
@@ -217,6 +297,7 @@ async function pollCollectThenCompare(configId) {
           return
         }
       } catch (err) {
+        if (disposed) return
         console.error('触发补丁比对失败:', err)
         const errMsg = String(err?.response?.data?.message || err?.message || '').trim()
         ElMessage.warning(`采集成功，但补丁比对触发失败：${errMsg || '请手动执行比对'}`)
@@ -229,20 +310,20 @@ async function pollCollectThenCompare(configId) {
     }
 
     if (cs === 'FAILED') {
-      const errMsg = String(currentConfig.errorMessage || '').trim()
+      const errMsg = String(currentConfig.lastErrorMessage || currentConfig.errorMessage || '').trim()
       ElMessage.error(`采集失败${errMsg ? `：${errMsg}` : '，请检查仓库地址是否可访问'}`)
       await loadConfigs(configId, configId)
       return
     }
   }
 
+  if (disposed) return
   ElMessage.warning('采集等待超时，请稍后手动刷新')
   await loadConfigs(configId, configId)
 }
 
 async function handleCollectAll() {
-  const dcDataIds = configList.value.map(item => resolveYumConfigId(item)).filter(Boolean)
-  if (dcDataIds.length === 0) {
+  if (configList.value.length === 0) {
     ElMessage.warning('当前没有可采集的 YUM 源配置')
     return
   }
@@ -250,9 +331,10 @@ async function handleCollectAll() {
   batchCollecting.value = true
 
   try {
-    const response = await yumRepoApi.collectPackagesBatch({ dcDataIds })
+    const response = await yumRepoApi.collectAllPackages()
     const data = unwrapResponse(response) || {}
     await loadConfigs(selectedConfigId.value, selectedRepoId.value)
+    scheduleCollectAllPolling()
 
     const successCount = Number(data.successCount || 0)
     const failCount = Number(data.failCount || 0)
@@ -260,18 +342,18 @@ async function handleCollectAll() {
     if (successCount > 0) {
       ElMessage.success(
         failCount > 0
-          ? `批量采集已提交：成功 ${successCount} 条，失败 ${failCount} 条`
-          : `批量采集已提交：成功 ${successCount} 条`
+          ? `已提交采集：成功 ${successCount} 条，失败 ${failCount} 条`
+          : `已提交采集：共 ${successCount} 条`
       )
       return
     }
 
     ElMessage.warning(
-      failCount > 0 ? `批量采集提交失败：共 ${failCount} 条失败` : '批量采集未提交任何任务'
+      failCount > 0 ? `提交采集失败：共 ${failCount} 条失败` : '未提交任何采集任务'
     )
   } catch (error) {
-    console.error('批量触发 Yum 仓库采集失败:', error)
-    ElMessage.error('批量触发 Yum 仓库采集失败')
+    console.error('触发全部 Yum 仓库采集失败:', error)
+    ElMessage.error('触发全部 Yum 仓库采集失败')
   } finally {
     batchCollecting.value = false
   }
@@ -294,7 +376,7 @@ function openCompareTab(config) {
   const configId = resolveYumConfigId(config)
   selectedConfigId.value = configId
   if (!isConfigCollectSucceeded(config)) {
-    ElMessage.warning('该配置下所有 repo 采集成功后才可比对')
+    ElMessage.warning('该配置暂无采集成功的数据，请先完成一次采集后再比对')
     return
   }
 
@@ -309,6 +391,12 @@ function openCompareTab(config) {
 
 onMounted(async () => {
   await loadConfigs()
+  scheduleCollectAllPolling()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  stopCollectAllPolling()
 })
 </script>
 

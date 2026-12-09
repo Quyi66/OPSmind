@@ -126,7 +126,9 @@ function isActiveRepo(row) {
 }
 
 function getCollectStatus(row) {
-  return String(pickValue(row, ['collectStatus', 'collect_status'], '')).trim()
+  return String(
+    pickValue(row, ['lastCollectStatus', 'last_collect_status', 'collectStatus', 'collect_status'], '')
+  ).trim()
 }
 
 function getPassedState(row) {

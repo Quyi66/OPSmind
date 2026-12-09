@@ -184,6 +184,13 @@ export function normalizeYumConfigRecord(row) {
       sourceIds.length > 0
     ),
     collectStatus: String(pickValue(normalizedRow, ['collectStatus', 'collect_status'], '')).trim(),
+    lastCollectStatus: String(
+      pickValue(normalizedRow, ['lastCollectStatus', 'last_collect_status'], '')
+    ).trim(),
+    lastCollectAt: pickValue(normalizedRow, ['lastCollectAt', 'last_collect_at'], ''),
+    lastErrorMessage: String(
+      pickValue(normalizedRow, ['lastErrorMessage', 'last_error_message'], '')
+    ).trim(),
     packageCount: pickValue(normalizedRow, ['packageCount', 'package_count'], null),
     finishedAt: pickValue(normalizedRow, ['finishedAt', 'finished_at'], ''),
     updateTime: pickValue(normalizedRow, ['updateTime', 'update_time'], ''),
@@ -245,6 +252,9 @@ export function buildYumRepoSourceFromConfig(row, sourceId = '') {
     repoId: config.name,
     enabled: true,
     collectStatus: config.collectStatus || undefined,
+    lastCollectStatus: config.lastCollectStatus || undefined,
+    lastCollectAt: config.lastCollectAt || '',
+    lastErrorMessage: config.lastErrorMessage || '',
     packageCount: config.packageCount,
     finishedAt: config.finishedAt || ''
   }
@@ -321,9 +331,13 @@ export function getCollectStatusValue(rowOrValue) {
   const value =
     typeof rowOrValue === 'string'
       ? rowOrValue
-      : pickValue(rowOrValue, ['collectStatus', 'collect_status'], 'UNCOLLECTED')
+      : pickValue(
+          rowOrValue,
+          ['lastCollectStatus', 'last_collect_status', 'collectStatus', 'collect_status'],
+          'NOT_COLLECTED'
+        )
 
-  return normalizeUpper(value || 'UNCOLLECTED') || 'UNCOLLECTED'
+  return normalizeUpper(value || 'NOT_COLLECTED') || 'NOT_COLLECTED'
 }
 
 export function getCollectStatusMessage(rowOrValue) {
@@ -341,7 +355,13 @@ function hasCollectProgressMessage(rowOrValue) {
 
   return (
     Boolean(getCollectStatusMessage(rowOrValue)) &&
-    !String(pickValue(rowOrValue, ['collectStatus', 'collect_status'], '')).trim()
+    !String(
+      pickValue(
+        rowOrValue,
+        ['lastCollectStatus', 'last_collect_status', 'collectStatus', 'collect_status'],
+        ''
+      )
+    ).trim()
   )
 }
 

@@ -30,8 +30,8 @@
             <el-button @click="handleReset">重置</el-button>
           </div>
           <div v-if="selectedSourceOverview" class="win-patch-filter-status">
-            <el-tag :type="getCollectStatusTagType(selectedSourceOverview)" effect="plain">
-              {{ getCollectStatusLabel(selectedSourceOverview) }}
+            <el-tag :type="getCollectStatusTagType(collectStatusSource)" effect="plain">
+              {{ getCollectStatusLabel(collectStatusSource) }}
             </el-tag>
           </div>
         </div>
@@ -202,6 +202,7 @@ import { yumRepoApi } from '../api'
 import {
   getCollectStatusLabel,
   getCollectStatusTagType,
+  getCollectStatusValue,
   getYumConfigCompareLabel,
   isYumRepoCollectSucceeded,
   normalizeYumConfigRecord,
@@ -324,6 +325,20 @@ const selectedConfig = computed(() => {
 })
 
 const selectedConfigId = computed(() => resolveYumConfigId(selectedConfig.value))
+
+// configs 接口带 lastCollectStatus（最近一次采集），优先用它；总览数据只作兜底
+const collectStatusSource = computed(() => {
+  const overview = selectedSourceOverview.value
+  const config = selectedConfig.value ? normalizeYumConfigRecord(selectedConfig.value) : null
+  if (config?.lastCollectStatus) {
+    return {
+      ...(overview || {}),
+      lastCollectStatus: config.lastCollectStatus,
+      lastErrorMessage: config.lastErrorMessage
+    }
+  }
+  return overview || config
+})
 
 const summaryData = computed(() => selectedSourceOverview.value?.summary || null)
 
@@ -572,7 +587,7 @@ function handleOpenDetail(row) {
 }
 
 function getOverviewHint(row) {
-  const status = String(pickValue(row, ['collectStatus', 'collect_status'], '')).trim()
+  const status = getCollectStatusValue(collectStatusSource.value || row)
   if (!status || status === 'NOT_COLLECTED' || status === 'UNCOLLECTED') {
     return '尚未采集'
   }
