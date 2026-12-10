@@ -38,7 +38,7 @@
               @change="handleSearch"
             >
               <el-option
-                v-for="option in JOB_TYPE_OPTIONS"
+                v-for="option in runLogJobTypeOptions"
                 :key="option.value || 'all'"
                 :label="option.label"
                 :value="option.value"
@@ -128,6 +128,27 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column
+          :label="t('common.actions')"
+          width="96"
+          fixed="right"
+          align="center"
+          header-align="center"
+        >
+          <template #default="{ row }">
+            <el-button
+              v-if="canDownloadReport(row)"
+              link
+              type="primary"
+              size="small"
+              :loading="downloadingReportId === getEffectiveRunId(row)"
+              @click.stop="handleDownloadReport(row)"
+            >
+              {{ t('automation.records.downloadReportShort') }}
+            </el-button>
+            <span v-else class="wb-run-secondary">-</span>
+          </template>
+        </el-table-column>
       </el-table>
     </div>
     <template #footer>
@@ -159,7 +180,9 @@ import { t } from '@/core/i18n'
 import { message, messageRef } from '@/core/i18n/feedback'
 
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import * as jaoApi from '@/modules/automation/api/jao'
+import { downloadRunReport, extractBlobErrorMessage } from '@/modules/automation/utils/reportDownload'
 import { getAutomationRunTitle } from '../../utils/resourcePresentation'
 import { formatDateTime as formatDateTimeGlobal } from '../../utils/helpers'
 import {
@@ -203,7 +226,12 @@ const statusOptions = computed(() => [
   { label: t('automation.workbench.executionInterrupted'), value: 'INTERRUPTED' }
 ])
 const drawerLoading = ref(false)
+const downloadingReportId = ref('')
 const loadError = messageRef('')
+const runLogJobTypeOptions = [
+  ...JOB_TYPE_OPTIONS,
+  { get label() { return t('automation.types.file') }, value: 'file', icon: 'fa-file-code' }
+]
 const drawerRecords = ref([])
 const searchLabels = ref(new Map())
 const drawerTotal = ref(0)
@@ -249,6 +277,30 @@ useActiveTaskListPolling({
 
 function formatDateTime(value) {
   return value ? formatDateTimeGlobal(value, 'YYYY-MM-DD HH:mm:ss') : '—'
+}
+function getEffectiveRunId(row) {
+  return String(row?.runId ?? row?.id ?? '').trim()
+}
+function canDownloadReport(row) {
+  const effectiveRunId = getEffectiveRunId(row)
+  return (
+    Boolean(effectiveRunId) &&
+    !['WAITING', 'RUNNING', 'CALLBACK'].includes(String(row?.status || '').toUpperCase())
+  )
+}
+async function handleDownloadReport(row) {
+  const effectiveRunId = getEffectiveRunId(row)
+  if (!effectiveRunId || downloadingReportId.value) return
+  downloadingReportId.value = effectiveRunId
+  try {
+    await downloadRunReport(effectiveRunId)
+    ElMessage.success(t('automation.records.reportDownloadSuccess'))
+  } catch (error) {
+    const msg = await extractBlobErrorMessage(error, t('automation.records.reportDownloadFailed'))
+    ElMessage.error(msg)
+  } finally {
+    downloadingReportId.value = ''
+  }
 }
 async function loadRecords(background = false) {
   const currentId = ++requestId

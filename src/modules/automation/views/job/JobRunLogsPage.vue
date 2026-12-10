@@ -173,8 +173,18 @@
                 </template>
               </el-table-column>
 
-              <el-table-column :label="t('common.actions')" width="80" fixed="right">
+              <el-table-column :label="t('common.actions')" :width="currentLocale === 'en-US' ? 210 : 116" fixed="right">
                 <template #default="{ row }">
+                  <el-button
+                    v-if="canDownloadReport(row)"
+                    type="primary"
+                    text
+                    size="small"
+                    :loading="downloadingReportId === getEffectiveRunId(row)"
+                    @click="handleDownloadReport(row)"
+                  >
+                    {{ t('automation.records.downloadReport') }}
+                  </el-button>
                   <el-button
                     v-if="canRerun(row)"
                     type="primary"
@@ -251,8 +261,10 @@ import {
 import { useActiveTaskListPolling } from '@/composables/useActiveTaskListPolling'
 import RunLogStatusTag from '@/components/shared/RunLogStatusTag.vue'
 import { throwIfWorkflowFailed } from '@/utils/workflowResult'
+import { downloadRunReport, extractBlobErrorMessage } from '@/modules/automation/utils/reportDownload'
 
 const loading = ref(false)
+const downloadingReportId = ref('')
 const loadError = messageRef('')
 const pageActive = ref(true)
 const orderBy = ref('start_time desc')
@@ -281,8 +293,11 @@ const activeTab = ref(
 
 let searchTimeout = null
 let lastOwnRouteState = ''
-const jobTypeOptions = JOB_TYPE_OPTIONS
-const validJobTypes = new Set(JOB_TYPE_OPTIONS.map(option => option.value).filter(Boolean))
+const jobTypeOptions = [
+  ...JOB_TYPE_OPTIONS,
+  { get label() { return t('automation.types.file') }, value: 'file', icon: 'fa-file-code' }
+]
+const validJobTypes = new Set(jobTypeOptions.map(option => option.value).filter(Boolean))
 const statusMap = RUN_LOG_STATUS_MAP
 
 useActiveTaskListPolling({
@@ -502,7 +517,7 @@ function syncRouteQueryFromFilters() {
 }
 
 function getJobTypeLabel(type) {
-  const option = JOB_TYPE_OPTIONS.find(item => item.value === type)
+  const option = jobTypeOptions.find(item => item.value === type)
   return option?.label || type || '-'
 }
 
@@ -559,6 +574,35 @@ function formatStats(statsJson) {
     return parts.join(' | ') || '-'
   } catch {
     return '-'
+  }
+}
+
+function getEffectiveRunId(row) {
+  return String(row?.runId ?? row?.id ?? '').trim()
+}
+
+function canDownloadReport(row) {
+  const effectiveRunId = getEffectiveRunId(row)
+  return (
+    Boolean(effectiveRunId) &&
+    row.status !== 'WAITING' &&
+    row.status !== 'RUNNING' &&
+    row.status !== 'CALLBACK'
+  )
+}
+
+async function handleDownloadReport(row) {
+  const effectiveRunId = getEffectiveRunId(row)
+  if (!effectiveRunId || downloadingReportId.value) return
+  downloadingReportId.value = effectiveRunId
+  try {
+    await downloadRunReport(effectiveRunId)
+    ElMessage.success(t('automation.records.reportDownloadSuccess'))
+  } catch (error) {
+    const msg = await extractBlobErrorMessage(error, t('automation.records.reportDownloadFailed'))
+    ElMessage.error(msg)
+  } finally {
+    downloadingReportId.value = ''
   }
 }
 

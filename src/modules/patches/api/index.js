@@ -1118,6 +1118,26 @@ export const patchLibraryApi = {
         'Content-Type': 'multipart/form-data'
       }
     })
+  },
+
+  /**
+   * 查询补丁截止日期设置
+   * GET /secops/api/secops/v2/patch/cutoff
+   * 返回 { cutoffDate: "2026-06-30" | null, updatedBy, updatedTime }
+   */
+  getCutoffDate() {
+    return apiService.get(`${VAP_API_PREFIX}/v2/patch/cutoff`)
+  },
+
+  /**
+   * 设置或取消补丁截止日期（仅管理员）
+   * PUT /secops/api/secops/v2/patch/cutoff
+   * @param {string|null} cutoffDate - yyyy-MM-dd 或 null（恢复默认）
+   */
+  setCutoffDate(cutoffDate) {
+    return apiService.put(`${VAP_API_PREFIX}/v2/patch/cutoff`, {
+      cutoffDate: cutoffDate || null
+    })
   }
 }
 

@@ -267,6 +267,35 @@
                   style="width: 180px"
                 />
                 <el-button size="small" text type="primary" @click="selectedTaskId = ''">{{ t('pipelineRun.detail.collapseLog') }}</el-button>
+                <el-dropdown
+                  v-if="selectedTaskReportRunIds.length > 1"
+                  trigger="click"
+                  :disabled="downloadingStepReport"
+                  @command="handleDownloadStepReport"
+                >
+                  <el-button size="small" type="primary" plain :loading="downloadingStepReport">
+                    {{ t('automation.records.downloadReport') }}
+                    <i class="fas fa-chevron-down" style="margin-left: 4px" aria-hidden="true" />
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item v-for="runId in selectedTaskReportRunIds" :key="runId" :command="runId">
+                        {{ runId }}
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+                <el-button
+                  v-else-if="selectedTaskReportRunIds.length === 1"
+                  size="small"
+                  type="primary"
+                  plain
+                  :loading="downloadingStepReport"
+                  @click="handleDownloadStepReport(selectedTaskReportRunIds[0])"
+                >
+                  <i v-show="!downloadingStepReport" class="fas fa-file-excel" style="margin-right: 4px" aria-hidden="true" />
+                  {{ t('automation.records.downloadReport') }}
+                </el-button>
               </div>
             </header>
             <div v-if="selectedTaskOutputs.length" :key="selectedTask.id" class="bk-task-outputs-strip">
@@ -514,6 +543,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { t } from '@/core/i18n'
 import { isHiddenPipelineVariableType } from '@/modules/automation/utils/pipelineVariableVisibility.js'
+import { downloadRunReport, extractBlobErrorMessage } from '@/modules/automation/utils/reportDownload'
 import PipelineCanvas from './PipelineCanvas.vue'
 import { copyPipelineText } from './pipelineClipboard.js'
 import {
@@ -890,6 +920,11 @@ const selectedTaskOutputs = computed(() => {
 })
 
 const selectedRemoteTask = computed(() => props.run.isRemote ? selectedTask.value : null)
+const selectedTaskReportRunIds = computed(() => {
+  const runIds = selectedRemoteTask.value?.runIds
+  if (!Array.isArray(runIds)) return []
+  return [...new Set(runIds.map(id => String(id ?? '').trim()).filter(Boolean))]
+})
 const {
   lines: remoteLogLines,
   results: remoteResults,
@@ -1124,6 +1159,21 @@ function downloadText(name, content) {
 }
 
 const downloadingLogs = ref(false)
+const downloadingStepReport = ref(false)
+
+async function handleDownloadStepReport(runId) {
+  if (!selectedTaskReportRunIds.value.includes(runId) || downloadingStepReport.value) return
+  downloadingStepReport.value = true
+  try {
+    await downloadRunReport(runId)
+    ElMessage.success(t('automation.records.reportDownloadSuccess'))
+  } catch (error) {
+    const msg = await extractBlobErrorMessage(error, t('automation.records.reportDownloadFailed'))
+    ElMessage.error(msg)
+  } finally {
+    downloadingStepReport.value = false
+  }
+}
 
 async function downloadLogs() {
   if (downloadingLogs.value) return

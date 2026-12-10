@@ -6,6 +6,7 @@ import {
   fetchPipelineRunLogResult,
   fetchPipelineRunLogText
 } from '@/modules/automation/api/pipeline'
+import { downloadRunReport } from '@/modules/automation/utils/reportDownload'
 import PipelineCanvas from './PipelineCanvas.vue'
 import PipelineRunDetail from './PipelineRunDetail.vue'
 import { formatJobHostsSummary } from './usePipelineHostLabels.js'
@@ -14,6 +15,11 @@ vi.mock('@/modules/automation/api/pipeline', () => ({
   fetchPipelineRunLogResult: vi.fn(),
   fetchPipelineRunLogText: vi.fn(),
   unwrapPipelineData: response => response?.data
+}))
+
+vi.mock('@/modules/automation/utils/reportDownload', () => ({
+  downloadRunReport: vi.fn(),
+  extractBlobErrorMessage: vi.fn()
 }))
 
 const sockets = []
@@ -82,6 +88,13 @@ function openRun(tasks, { run = makeRun(tasks), stubCanvas = true, attachTo } = 
           props: ['modelValue'],
           template: '<div v-if="modelValue" role="dialog"><slot /><slot name="footer" /></div>'
         },
+        'el-dropdown': {
+          name: 'ElDropdown',
+          emits: ['command'],
+          template: '<div><slot /><slot name="dropdown" /></div>'
+        },
+        'el-dropdown-menu': { template: '<div><slot /></div>' },
+        'el-dropdown-item': { template: '<button><slot /></button>' },
         'el-input': true,
         'el-radio-button': true,
         'el-radio-group': true,
@@ -159,6 +172,57 @@ it.each([true, false])('reports the actual result of copying a runtime variable 
     success.mockRestore()
     error.mockRestore()
   }
+})
+
+describe('pipeline task reports', () => {
+  let successMessage
+
+  beforeEach(() => {
+    downloadRunReport.mockReset().mockResolvedValue(undefined)
+    fetchPipelineRunLogText.mockResolvedValue({ data: '' })
+    successMessage = vi.spyOn(ElMessage, 'success').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    successMessage.mockRestore()
+  })
+
+  it('does not offer a report for a template step that produced no runs', async () => {
+    const task = { ...makeTask('wait', [], 'success'), stepId: 'wait-for-release' }
+    openRun([task])
+    await selectTask(task.id)
+
+    expect(wrapper.get('.bk-log-panel__actions').text()).not.toContain(t('automation.records.downloadReport'))
+    expect(downloadRunReport).not.toHaveBeenCalled()
+  })
+
+  it('passes through a returned aggregate run ID', async () => {
+    const task = { ...makeTask('execute', ['step_runtime-12'], 'success'), stepId: 'template-12' }
+    openRun([task])
+    await selectTask(task.id)
+
+    const button = wrapper.get('.bk-log-panel__actions').findAll('button')
+      .find(item => item.text() === t('automation.records.downloadReport'))
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(downloadRunReport.mock.calls).toEqual([['step_runtime-12']])
+  })
+
+  it('downloads only the selected report when a task produced multiple runs', async () => {
+    const task = makeTask('execute', ['run-a', 'run-b', 'run-b'], 'success')
+    openRun([task])
+    await selectTask(task.id)
+
+    const dropdown = wrapper.getComponent({ name: 'ElDropdown' })
+    expect(dropdown.findAll('button').map(item => item.text())).toEqual([
+      t('automation.records.downloadReport'), 'run-a', 'run-b'
+    ])
+    dropdown.vm.$emit('command', 'run-b')
+    await flushPromises()
+
+    expect(downloadRunReport.mock.calls).toEqual([['run-b']])
+  })
 })
 
 describe('pipeline task logs', () => {

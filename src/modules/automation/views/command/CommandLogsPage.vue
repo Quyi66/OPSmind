@@ -137,8 +137,21 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="160" fixed="right">
           <template #default="{ row }">
+            <el-button
+              v-if="
+                (row.runId || row.id) &&
+                !['WAITING', 'RUNNING', 'CALLBACK'].includes(row.status)
+              "
+              text
+              type="primary"
+              size="small"
+              :loading="downloadingReportId === String(row.runId || row.id)"
+              @click="handleDownloadReport(row)"
+            >
+              下载报表
+            </el-button>
             <el-button
               v-if="
                 row.job_type === 'script' &&
@@ -208,6 +221,18 @@
       <template #footer>
         <el-button
           v-if="
+            (currentLog?.runId || currentLog?.id) &&
+            !['WAITING', 'RUNNING', 'CALLBACK'].includes(currentLog?.status)
+          "
+          type="primary"
+          plain
+          :loading="downloadingReportId === String(currentLog?.runId || currentLog?.id)"
+          @click="handleDownloadReport(currentLog)"
+        >
+          下载报表
+        </el-button>
+        <el-button
+          v-if="
             currentLog?.job_type === 'script' &&
             !['WAITING', 'RUNNING', 'CALLBACK'].includes(currentLog?.status)
           "
@@ -231,6 +256,7 @@ import { fetchJobRunLogs } from '@/modules/automation/api/jao'
 import { useActiveTaskListPolling } from '@/composables/useActiveTaskListPolling'
 import { useApi } from '@/core/api'
 import RunLogStatusTag from '@/components/shared/RunLogStatusTag.vue'
+import { downloadRunReport, extractBlobErrorMessage } from '@/modules/automation/utils/reportDownload'
 
 // 筛选条件
 const filters = reactive({
@@ -241,6 +267,7 @@ const filters = reactive({
 
 // 状态
 const loading = ref(false)
+const downloadingReportId = ref('')
 const logs = ref([])
 const tableRef = ref(null)
 const pageSize = ref(10)
@@ -437,6 +464,21 @@ function formatJobStats(statsJson) {
     return html || '-'
   } catch {
     return '-'
+  }
+}
+
+async function handleDownloadReport(row) {
+  const effectiveRunId = String(row?.runId || row?.id || '').trim()
+  if (!effectiveRunId || downloadingReportId.value) return
+  downloadingReportId.value = effectiveRunId
+  try {
+    await downloadRunReport(effectiveRunId)
+    ElMessage.success('报表下载成功')
+  } catch (error) {
+    const msg = await extractBlobErrorMessage(error, '下载报表失败')
+    ElMessage.error(msg)
+  } finally {
+    downloadingReportId.value = ''
   }
 }
 

@@ -170,6 +170,62 @@ export const getLastRunResult = jobId => {
   return useApi().get(`/workflow/api/workflow/jobs/${jobId}/lastrunresult`)
 }
 
+// ============ 文件操作相关 API ============
+
+/**
+ * 读取远程主机文件或列出目录
+ * POST /workflow/api/workflow/file/read
+ * @param {object} request - { hosts, path, scriptType? }
+ */
+export const readRemoteFile = request => {
+  return useApi().post('/workflow/api/workflow/file/read', request)
+}
+
+/**
+ * 写入远程主机文件（覆盖或新建）
+ * POST /workflow/api/workflow/file/write
+ * @param {object} request - { hosts, path, content, encoding?, expectedMd5?, scriptType? }
+ */
+export const writeRemoteFile = request => {
+  return useApi().post('/workflow/api/workflow/file/write', request)
+}
+
+/**
+ * 查询异步文件操作结果（finished=false 时轮询）
+ * GET /workflow/api/workflow/file/result/{runId}
+ * @param {string} runId
+ */
+export const getRemoteFileResult = runId => {
+  return useApi().get(`/workflow/api/workflow/file/result/${encodeURIComponent(runId)}`)
+}
+
+/**
+ * 查询文件写入历史列表（不含内容）
+ * GET /workflow/api/workflow/file/history?path=&host=&page=1&size=20
+ * @param {{ path?: string, host?: string, page?: number, size?: number }} params
+ */
+export const fetchRemoteFileHistory = (params = {}) => {
+  const query = {}
+  if (params.path !== undefined && params.path !== null && String(params.path).trim() !== '') {
+    query.path = String(params.path)
+  }
+  if (params.host !== undefined && params.host !== null && String(params.host).trim() !== '') {
+    query.host = String(params.host).trim()
+  }
+  if (params.page !== undefined) query.page = params.page
+  if (params.size !== undefined) query.size = params.size
+  return useApi().get('/workflow/api/workflow/file/history', { params: query })
+}
+
+/**
+ * 查询单条文件写入历史详情（含 content）
+ * GET /workflow/api/workflow/file/history/{id}
+ * @param {string|number} id
+ */
+export const fetchRemoteFileHistoryDetail = id => {
+  return useApi().get(`/workflow/api/workflow/file/history/${encodeURIComponent(id)}`)
+}
+
 // ============ 命令状态定义 ============
 
 /**

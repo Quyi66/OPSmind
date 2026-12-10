@@ -7,7 +7,8 @@ const JOB_TYPES = {
   process: { get label() { return t('automation.types.process') }, tag: 'info' },
   cmd: { get label() { return t('automation.types.cmd') }, tag: 'warning' },
   audit: { get label() { return t('automation.types.audit') }, tag: 'primary' },
-  flows: { get label() { return t('automation.types.flows') }, tag: 'info' }
+  flows: { get label() { return t('automation.types.flows') }, tag: 'info' },
+  file: { get label() { return t('automation.types.file') }, tag: 'info' }
 }
 
 export function getWorkbenchJobType(record) {

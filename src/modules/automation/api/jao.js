@@ -174,6 +174,13 @@ export const getExecuteLogText = runId => {
   })
 }
 
+/** 下载执行报表（xlsx，通用：命令、脚本、流程、文件操作，runId 支持 step_{stepId}） */
+export const downloadExecuteReport = runId => {
+  return useApi().get(`/workflow/api/workflow/runlogs/${encodeURIComponent(runId)}/report`, {
+    responseType: 'blob'
+  })
+}
+
 /** 检查执行作业状态 */
 export const checkExecuteResult = runId => {
   return useApi().get(`/workflow/api/workflow/runlogs/${runId}/check-result`)

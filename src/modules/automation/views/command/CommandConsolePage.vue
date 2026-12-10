@@ -1,7 +1,7 @@
 <template>
   <div class="command-console">
     <div class="console-body">
-      <div class="console-toolbar">
+      <div v-if="!isFileMode" class="console-toolbar">
         <el-button size="small" @click="handleHistory">
           <i class="fas fa-history"></i>
           {{ t('automation.records.records') }}
@@ -32,10 +32,11 @@
             <el-option label="python" value="python" />
             <el-option label="playbook" value="playbook" />
             <el-option label="powershell" value="powershell" />
+            <el-option :label="t('automation.command.fileMode')" value="file" />
           </el-select>
         </el-form-item>
 
-        <el-form-item :label="t('automation.command.commands')" class="command-form-item">
+        <el-form-item v-if="!isFileMode" :label="t('automation.command.commands')" class="command-form-item">
           <div class="command-editor-field">
             <div class="code-editor">
               <div class="line-numbers">
@@ -51,10 +52,16 @@
             <div class="form-tip">{{ t('automation.command.lineCount', { count: lineCount }) }}</div>
           </div>
         </el-form-item>
+
+        <CommandFilePanel
+          v-else
+          :hosts="hosts"
+          @back="handleBack"
+        />
       </el-form>
 
       <!-- 底部按钮 -->
-      <div class="form-actions">
+      <div v-if="!isFileMode" class="form-actions">
         <el-button type="primary" :loading="executing" @click="executeCommand">
           <i class="fas fa-check"></i>
           {{ t('automation.command.execute') }}
@@ -168,6 +175,16 @@
         <pre ref="logContentRef" class="log-output">{{ logContent || t('automation.command.waitingOutput') }}</pre>
       </div>
       <template #footer>
+        <el-button
+          v-if="currentLogRunId"
+          type="primary"
+          plain
+          :loading="downloadingReport"
+          @click="handleDownloadConsoleReport"
+        >
+          <i v-show="!downloadingReport" class="fas fa-file-excel" style="margin-right: 4px"></i>
+          {{ t('automation.records.downloadReport') }}
+        </el-button>
         <el-button @click="closeLogViewer">{{ t('common.close') }}</el-button>
       </template>
     </el-dialog>
@@ -181,12 +198,15 @@ import { ref, computed, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useApi } from '@/core/api'
 import AcmDeviceSelector from '@/modules/automation/components/job/schedule/components/AcmDeviceSelector.vue'
+import CommandFilePanel from '@/modules/automation/components/command/CommandFilePanel.vue'
 import { sortCommandRows } from '@/modules/automation/utils/commandListSort'
+import { downloadRunReport, extractBlobErrorMessage } from '@/modules/automation/utils/reportDownload'
 
 const emit = defineEmits(['back'])
 
 // 状态
 const commandType = ref('')
+const isFileMode = computed(() => commandType.value === 'file')
 const hosts = ref([])
 const command = ref('')
 const executing = ref(false)
@@ -207,6 +227,8 @@ const logContent = ref('')
 const logStatus = ref('')
 const logContentRef = ref(null)
 const autoScroll = ref(true)
+const currentLogRunId = ref('')
+const downloadingReport = ref(false)
 let websocket = null
 
 // 过滤后的历史数据
@@ -376,6 +398,7 @@ function getWebsocketUrl(runId) {
 
 // 打开日志查看器
 function openLogViewer(runId) {
+  currentLogRunId.value = String(runId || '')
   logContent.value = ''
   logStatus.value = 'RUNNING'
   logViewerVisible.value = true
@@ -419,6 +442,20 @@ function closeLogViewer() {
   }
   websocket = null
   logViewerVisible.value = false
+}
+
+async function handleDownloadConsoleReport() {
+  if (!currentLogRunId.value || downloadingReport.value) return
+  downloadingReport.value = true
+  try {
+    await downloadRunReport(currentLogRunId.value)
+    ElMessage.success(t('automation.records.reportDownloadSuccess'))
+  } catch (error) {
+    const msg = await extractBlobErrorMessage(error, t('automation.records.reportDownloadFailed'))
+    ElMessage.error(msg)
+  } finally {
+    downloadingReport.value = false
+  }
 }
 
 // 组件卸载时清理

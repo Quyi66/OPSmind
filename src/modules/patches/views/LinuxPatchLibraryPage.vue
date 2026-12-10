@@ -126,6 +126,26 @@
         {{ t('patches.catalog.removeAllowlist') }}
       </el-button>
       <span style="flex: 1"></span>
+      <div class="cutoff-bar">
+        <el-tooltip :content="cutoffTooltip" placement="top">
+          <el-tag :type="cutoffBadge.type" effect="plain" size="small" class="cutoff-status-tag">
+            <i class="fa fa-calendar-check" style="margin-right: 4px" />
+            {{ cutoffBadge.label }}
+          </el-tag>
+        </el-tooltip>
+        <el-button v-if="cutoffLoadState === 'error'" size="small" plain @click="loadCutoffDate">
+          {{ t('common.retry') }}
+        </el-button>
+        <el-button
+          v-if="isAdmin"
+          size="small"
+          plain
+          :disabled="cutoffLoadState !== 'ready'"
+          @click="openCutoffDialog"
+        >
+          {{ t('patches.catalog.cutoffSettingBtn') }}
+        </el-button>
+      </div>
       <el-button
         class="toolbar-icon-btn"
         circle
@@ -235,6 +255,14 @@
         <el-button @click="detailDialogVisible = false">{{ t('common.close') }}</el-button>
       </template>
     </el-dialog>
+
+    <!-- 补丁截止日期设置对话框（仅管理员） -->
+    <PatchCutoffDialog
+      v-if="isAdmin"
+      v-model="cutoffDialogVisible"
+      :cutoff-info="cutoffLoadState === 'ready' ? cutoffInfo : null"
+      @saved="handleCutoffSaved"
+    />
   </div>
 </template>
 
@@ -246,8 +274,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Search, RefreshRight } from '@element-plus/icons-vue'
 import { patchLibraryApi } from '../api'
 import { runJob } from '@/modules/automation/api/command'
+import { authService, useAuth } from '@/core/auth'
 import { getCveUrl } from '../composables/useFormatters'
 import PatchDetailContent from '../components/common/PatchDetailContent.vue'
+import PatchCutoffDialog from '../components/common/PatchCutoffDialog.vue'
 import CveLinkList from '../components/common/CveLinkList.vue'
 
 const props = defineProps({
@@ -294,6 +324,40 @@ const pagination = reactive({
 const detailDialogVisible = ref(false)
 const detailLoading = ref(false)
 const patchDetail = ref(null)
+
+// 补丁截止日期设置
+const { user } = useAuth()
+const isAdmin = computed(
+  () =>
+    user.value?.login === 'admin' ||
+    authService.hasRole('admin') ||
+    authService.hasPermission('admin')
+)
+const cutoffDialogVisible = ref(false)
+const cutoffInfo = ref(null)
+const cutoffLoadState = ref('idle')
+const cutoffBadge = computed(() => {
+  if (cutoffLoadState.value === 'error') {
+    return { label: t('patches.linux.loadFailed'), type: 'danger' }
+  }
+  if (cutoffLoadState.value !== 'ready') {
+    return { label: t('common.loading'), type: 'info' }
+  }
+  const date = cutoffInfo.value.cutoffDate
+  return date
+    ? { label: t('patches.catalog.cutoffBadgeSet', { date }), type: 'warning' }
+    : { label: t('patches.catalog.cutoffBadgeUnset'), type: 'info' }
+})
+const cutoffTooltip = computed(() => {
+  if (cutoffLoadState.value !== 'ready') return t('patches.catalog.cutoffDateLabel')
+  const { cutoffDate, updatedBy, updatedTime } = cutoffInfo.value
+  if (!cutoffDate) return t('patches.catalog.cutoffTooltipUnset')
+  const meta = [updatedBy, updatedTime && String(updatedTime).replace('T', ' ').slice(0, 19)]
+    .filter(Boolean)
+    .join(' · ')
+  const tooltip = t('patches.catalog.cutoffTooltipSet', { date: cutoffDate })
+  return meta ? `${tooltip} (${meta})` : tooltip
+})
 
 // CVE 列表对话框
 
@@ -429,10 +493,45 @@ function handleReset() {
   loadData()
 }
 
+// 加载补丁截止日期设置
+async function loadCutoffDate() {
+  if (props.pickerMode || cutoffLoadState.value === 'loading' || cutoffDialogVisible.value) return
+  cutoffLoadState.value = 'loading'
+  try {
+    const response = await patchLibraryApi.getCutoffDate()
+    const data = response?.data?.data ?? response?.data ?? response
+    const date = data?.cutoffDate
+    if (date !== null && (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))) {
+      throw new Error('Invalid patch cutoff response')
+    }
+    cutoffInfo.value = data
+    cutoffLoadState.value = 'ready'
+  } catch (error) {
+    cutoffInfo.value = null
+    cutoffLoadState.value = 'error'
+    console.error('Failed to load patch cutoff date:', error)
+  }
+}
+
+function openCutoffDialog() {
+  if (cutoffLoadState.value === 'ready') {
+    cutoffDialogVisible.value = true
+  }
+}
+
+function handleCutoffSaved(data) {
+  cutoffInfo.value = {
+    cutoffDate: data?.cutoffDate || null,
+    updatedBy: data?.updatedBy || '',
+    updatedTime: data?.updatedTime || ''
+  }
+}
+
 // 刷新
 function handleRefresh() {
   loadData()
   loadVendorStats()
+  loadCutoffDate()
 }
 
 // 分页变化 - 后端分页需要重新加载数据
@@ -662,6 +761,7 @@ async function handleBatchRemoveWhitelist() {
 onMounted(() => {
   loadVendorStats()
   loadData()
+  loadCutoffDate()
 })
 
 // 初始化选中状态（外部回调）
@@ -1006,6 +1106,17 @@ defineExpose({
 
 :deep(.el-checkbox) {
   margin-right: 0;
+}
+
+.cutoff-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 4px;
+}
+
+.cutoff-status-tag {
+  font-weight: 500;
 }
 
 // 按钮样式

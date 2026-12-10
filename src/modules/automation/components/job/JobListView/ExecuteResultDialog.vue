@@ -15,7 +15,20 @@
         <span class="live-dot" />
         <span>{{ t('execution.ui.liveRefresh') }}</span>
       </div>
-      <el-tabs v-model="activeTab">
+      <div class="result-dialog-tabs-wrap">
+        <el-button
+          v-if="props.runId"
+          size="small"
+          type="primary"
+          plain
+          class="download-report-btn"
+          :loading="downloadingReport"
+          @click="handleDownloadReport"
+        >
+          <i v-show="!downloadingReport" class="fas fa-file-excel" style="margin-right: 4px" />
+          {{ t('automation.records.downloadReport') }}
+        </el-button>
+        <el-tabs v-model="activeTab">
         <el-tab-pane
           v-for="tab in visibleTabs"
           :key="tab.name"
@@ -506,6 +519,7 @@
           </template>
         </el-tab-pane>
       </el-tabs>
+      </div>
     </div>
   </el-dialog>
 </template>
@@ -527,9 +541,10 @@ import { translateText } from '@/utils/i18n'
 import { getAutomationRunTitle } from '@/modules/automation/utils/resourcePresentation'
 import AnsibleLogViewer from '../AnsibleLogViewer.vue'
 import JobUpgradeOverview from './JobUpgradeOverview.vue'
+import { downloadRunReport, extractBlobErrorMessage } from '@/modules/automation/utils/reportDownload'
 import { t, currentLocale } from '@/core/i18n'
 
-const ANSIBLE_JOB_TYPES = ['script', 'command', 'process']
+const ANSIBLE_JOB_TYPES = ['script', 'command', 'process', 'file']
 const TASK_STATUS_TAGS = {
   ok: 'success',
   changed: 'success',
@@ -570,6 +585,7 @@ const dialogVisible = computed({
 
 const activeTab = ref('overview')
 const loading = ref(false)
+const downloadingReport = ref(false)
 // result 体量很大（数千台主机），使用 shallowRef 避免深层响应式代理带来的初始化开销
 const result = shallowRef(null)
 const dialogTitle = computed(() =>
@@ -1417,6 +1433,20 @@ function exportHostView() {
   URL.revokeObjectURL(url)
 }
 
+async function handleDownloadReport() {
+  if (!props.runId || downloadingReport.value) return
+  downloadingReport.value = true
+  try {
+    await downloadRunReport(props.runId)
+    ElMessage.success(t('automation.records.reportDownloadSuccess'))
+  } catch (error) {
+    const msg = await extractBlobErrorMessage(error, t('automation.records.reportDownloadFailed'))
+    ElMessage.error(msg)
+  } finally {
+    downloadingReport.value = false
+  }
+}
+
 function toggleMergeMode() {
   mergeBatches.value = !mergeBatches.value
   treeExpandAll.value = true
@@ -1942,6 +1972,21 @@ onBeforeUnmount(() => {
   --result-neutral-strong: var(--el-text-color-regular);
   height: 100%;
   min-height: 0;
+}
+
+.result-dialog-tabs-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.download-report-btn {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  z-index: 2;
 }
 
 .result-dialog :deep(.el-tabs) {

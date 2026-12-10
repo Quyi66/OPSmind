@@ -133,8 +133,18 @@
               <span v-else>-</span>
             </template>
           </el-table-column>
-          <el-table-column :label="t('common.actions')" width="80" fixed="right">
+          <el-table-column :label="t('common.actions')" width="150" fixed="right">
             <template #default="{ row }">
+              <el-button
+                v-if="canDownloadReport(row)"
+                text
+                type="primary"
+                size="small"
+                :loading="downloadingReportId === getEffectiveRunId(row)"
+                @click="handleDownloadReport(row)"
+              >
+                {{ t('automation.records.downloadReport') }}
+              </el-button>
               <el-button
                 v-if="canRerun(row)"
                 text
@@ -144,7 +154,7 @@
               >
                 {{ t('automation.workbench.rerunShort') }}
               </el-button>
-              <span v-else>-</span>
+              <span v-if="!canDownloadReport(row) && !canRerun(row)">-</span>
             </template>
           </el-table-column>
         </el-table>
@@ -193,6 +203,7 @@ import {
 import { isActiveRunStatus, isSuccessfulRunStatus, normalizeRunStatus } from '@/utils/taskStatus'
 import RunLogStatusTag from '@/components/shared/RunLogStatusTag.vue'
 import { throwIfWorkflowFailed } from '@/utils/workflowResult'
+import { downloadRunReport, extractBlobErrorMessage } from '@/modules/automation/utils/reportDownload'
 
 const timeRangeOptions = computed(() => [
   { label: t('common.all'), value: 'all' },
@@ -241,6 +252,7 @@ const pageSize = ref(10)
 const sortState = ref({ ...DEFAULT_SORT })
 const resultDialogVisible = ref(false)
 const resultMeta = ref({ runId: '', jobTitle: '' })
+const downloadingReportId = ref('')
 let pollingTimer = null
 let runLogRequestId = 0
 
@@ -421,6 +433,30 @@ function handleStatusClick(row) {
   resultDialogVisible.value = true
 }
 
+function getEffectiveRunId(row) {
+  return String(row?.runId ?? row?.id ?? '').trim()
+}
+
+function canDownloadReport(row) {
+  const effectiveRunId = getEffectiveRunId(row)
+  return Boolean(effectiveRunId) && !isActiveRunStatus(row.status)
+}
+
+async function handleDownloadReport(row) {
+  const effectiveRunId = getEffectiveRunId(row)
+  if (!effectiveRunId || downloadingReportId.value) return
+  downloadingReportId.value = effectiveRunId
+  try {
+    await downloadRunReport(effectiveRunId)
+    ElMessage.success(t('automation.records.reportDownloadSuccess'))
+  } catch (error) {
+    const msg = await extractBlobErrorMessage(error, t('automation.records.reportDownloadFailed'))
+    ElMessage.error(msg)
+  } finally {
+    downloadingReportId.value = ''
+  }
+}
+
 function canRerun(row) {
   if (!row?.id) return false
   const effectiveRunId = String(row?.runId ?? row?.id ?? '')
@@ -574,7 +610,8 @@ function jobTypeLabel(typeKey, fallback) {
     command: t('automation.workbench.command'),
     rest: 'REST',
     process: t('automation.workbench.flow'),
-    workflow: t('automation.workbench.workflow')
+    workflow: t('automation.workbench.workflow'),
+    file: t('automation.types.file')
   }
   return map[typeKey] || fallback || '-'
 }
