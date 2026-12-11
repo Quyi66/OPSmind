@@ -67,6 +67,36 @@
       :title="t('automation.remoteFile.pollingTip')"
     />
 
+    <!-- 前台轮询等待超时提示（保留 runId 供继续查询） -->
+    <el-alert
+      v-if="pendingPollContext && !polling"
+      type="warning"
+      :closable="false"
+      show-icon
+      class="file-banner"
+    >
+      <template #title>
+        <div class="pending-poll-banner">
+          <span>
+            {{
+              pendingPollContext.type === 'write'
+                ? t('automation.remoteFile.writePollTimeoutPending')
+                : t('automation.remoteFile.readPollTimeout')
+            }}
+          </span>
+          <el-button
+            type="warning"
+            size="small"
+            plain
+            :loading="loading"
+            @click="handleResumePendingPoll"
+          >
+            {{ t('automation.remoteFile.continuePolling') }}
+          </el-button>
+        </div>
+      </template>
+    </el-alert>
+
     <!-- 顶层接口错误提示 -->
     <el-alert
       v-if="topLevelError"
@@ -269,7 +299,7 @@
           v-if="viewMode === 'editor'"
           type="primary"
           :loading="saving"
-          :disabled="reading || !writeTargets.length"
+          :disabled="reading || !writeTargets.length || pendingWriteConfirmation"
           @click="handleSave()"
         >
           <i v-show="!saving" class="fas fa-save" style="margin-right: 5px" />
@@ -543,18 +573,21 @@ import {
   readRemoteFile,
   writeRemoteFile
 } from '@/modules/automation/api/command'
-import { searchAcmByAttr } from '@/modules/automation/api/jao'
+import { getAcmCiTypesAuto, searchAcmByAttr } from '@/modules/automation/api/jao'
 import { formatDateTime } from '@/modules/automation/utils/helpers'
 import { downloadRunReport, extractBlobErrorMessage } from '@/modules/automation/utils/reportDownload'
 import {
   MAX_REMOTE_FILE_BYTES,
   REMOTE_FILE_ENCODINGS,
   REMOTE_FILE_POLL_INTERVAL_MS,
+  REMOTE_FILE_POLL_TIMEOUT_MS,
   formatByteSize,
   formatRemoteFileContent,
   getContentByteSize,
   getParentRemotePath,
   inspectRemoteFileHosts,
+  isConcreteRemoteFileHost,
+  isWindowsAssetType,
   isWindowsPath,
   joinRemotePath,
   matchHistoryHostsByIp,
@@ -675,6 +708,7 @@ const downloadingReport = ref(false)
 const hostFiles = ref([])
 const readHosts = shallowRef([])
 const readSelectionKey = ref('')
+const restrictedWriteHosts = shallowRef(null)
 const activeHostKey = ref('')
 const activeFileResult = ref(null)
 
@@ -711,10 +745,20 @@ const pendingRollbackDetail = ref(null)
 const rollbackCandidateIps = ref([])
 const selectedRollbackHostIps = ref([])
 const resolvingRollbackHosts = ref(false)
+const pendingPollContext = shallowRef(null)
 
 let disposed = false
 let historyViewRequestId = 0
 let rollbackDetailRequestId = 0
+let cachedAutoCiTypes = null
+
+class RemoteFilePollTimeoutError extends Error {
+  constructor(runId) {
+    super('REMOTE_FILE_POLL_TIMEOUT')
+    this.name = 'RemoteFilePollTimeoutError'
+    this.runId = runId
+  }
+}
 
 watch(historyDrawerVisible, visible => {
   if (!visible) rollbackDetailRequestId += 1
@@ -739,9 +783,10 @@ const selectionKey = computed(() => JSON.stringify(inspectedHosts.value.hosts.ma
 ])).sort()))
 const activeHost = computed(() => findFileHost(readHosts.value, activeHostKey.value))
 const detachedRollbackResult = computed(() => Boolean(activeHost.value) && readSelectionKey.value === null)
+const pendingWriteConfirmation = computed(() => pendingPollContext.value?.type === 'write')
 const windowsPath = computed(() => {
   const assetType = activeHost.value?.assetType || inspectedHosts.value.hosts[0]?.assetType
-  return assetType ? /win/i.test(assetType) : undefined
+  return assetType ? isWindowsAssetType(assetType) : undefined
 })
 const parentPath = computed(() => getParentRemotePath(activeResolvedPath.value || pathInput.value, windowsPath.value))
 const canFormat = computed(() => editorLanguage.value.toLowerCase() === 'json')
@@ -753,7 +798,8 @@ const writeTargets = computed(() => {
   if (file.status === 'NOT_FOUND' && isNewFile.value) return [activeHost.value]
   if (!isExistingFile(file) || !/^[\da-f]{32}$/i.test(file.md5 || '')) return []
 
-  // 一次批量保存只应用到读取时与当前文件路径、内容和编码一致的主机。
+  // 一次批量保存只应用到读取时与当前文件路径、内容和编码一致的主机；
+  // 若当前草稿来自历史版本载入，则进一步限定在历史记录关联的主机范围内。
   const targets = hostFiles.value
     .filter(result =>
       isExistingFile(result) &&
@@ -763,7 +809,10 @@ const writeTargets = computed(() => {
     )
     .map(result => findFileHost(readHosts.value, result.host))
     .filter(Boolean)
-  return [...new Set(targets)]
+  const scopedTargets = restrictedWriteHosts.value
+    ? targets.filter(host => includesFileHost(restrictedWriteHosts.value, host))
+    : targets
+  return [...new Set(scopedTargets)]
 })
 const canRetryConflict = computed(() => Boolean(
   pendingConflict.value?.request.hosts.length && pendingConflict.value.selectionKey === selectionKey.value
@@ -882,6 +931,10 @@ function validateHostsBeforeRequest() {
     ElMessage.error(t('automation.command.targetHostsRequired'))
     return null
   }
+  if (inspected.hosts.some(host => !isConcreteHost(host))) {
+    ElMessage.warning(t('automation.remoteFile.selectConcreteHosts'))
+    return null
+  }
   if (inspected.mixed) {
     ElMessage.error(t('automation.remoteFile.mixedPlatformError'))
     return null
@@ -890,8 +943,7 @@ function validateHostsBeforeRequest() {
 }
 
 function isConcreteHost(host) {
-  return !['group', 'tag', 'all'].includes(String(host.runType || '').toLowerCase()) &&
-    !String(host.key).startsWith('#')
+  return isConcreteRemoteFileHost(host)
 }
 
 function findFileHost(hosts, hostId) {
@@ -925,10 +977,20 @@ function unwrapPayload(response) {
 async function waitForFileResult(initialPayload, rememberRun = true) {
   let payload = initialPayload
   const runId = payload.runId
+  const deadline = Date.now() + REMOTE_FILE_POLL_TIMEOUT_MS
   while (payload.finished === false && runId) {
+    const currentRunId = String(runId || payload.runId)
+    if (rememberRun && currentRunId) lastRunId.value = currentRunId
+    const remainingMs = deadline - Date.now()
+    if (remainingMs <= 0) {
+      throw new RemoteFilePollTimeoutError(currentRunId)
+    }
     polling.value = true
-    await new Promise(resolve => setTimeout(resolve, REMOTE_FILE_POLL_INTERVAL_MS))
+    await new Promise(resolve => setTimeout(resolve, Math.min(REMOTE_FILE_POLL_INTERVAL_MS, remainingMs)))
     if (disposed) return null
+    if (Date.now() >= deadline) {
+      throw new RemoteFilePollTimeoutError(currentRunId)
+    }
     const resp = await getRemoteFileResult(runId)
     if (disposed) return null
     payload = unwrapPayload(resp)
@@ -991,6 +1053,7 @@ async function confirmNewFile(file) {
 
   activeResolvedPath.value = file.path
   pathInput.value = file.path
+  restrictedWriteHosts.value = null
   editorContent.value = ''
   savedContent.value = ''
   editorEncoding.value = 'UTF-8'
@@ -1001,6 +1064,7 @@ async function confirmNewFile(file) {
 }
 
 function applyFileResultToView(file) {
+  restrictedWriteHosts.value = null
   if (!file) {
     viewMode.value = 'empty'
     return
@@ -1032,12 +1096,144 @@ function applyFileResultToView(file) {
   viewMode.value = 'status'
 }
 
-function selectHostResult(file) {
-  if (loading.value || conflictDialogVisible.value || activeFileResult.value === file) return
+async function selectHostResult(file) {
+  if (
+    loading.value ||
+    conflictDialogVisible.value ||
+    rollbackDialogVisible.value ||
+    activeFileResult.value === file
+  ) {
+    return
+  }
+  if (isDirty.value) {
+    try {
+      await ElMessageBox.confirm(
+        t('automation.remoteFile.switchHostDiscardConfirm'),
+        t('common.confirm'),
+        {
+          type: 'warning',
+          confirmButtonText: t('automation.remoteFile.discardAndSwitch'),
+          cancelButtonText: t('common.cancel'),
+          closeOnClickModal: false
+        }
+      )
+    } catch {
+      return
+    }
+    if (
+      disposed ||
+      loading.value ||
+      conflictDialogVisible.value ||
+      rollbackDialogVisible.value ||
+      !hostFiles.value.includes(file)
+    ) {
+      return
+    }
+  }
   applyFileResultToView(file)
 }
 
-async function handleRead(overridePath, { targets, promptNotFound = true, preferredHost = '', background = false } = {}) {
+function applyReadPayload(
+  finalPayload,
+  {
+    hosts,
+    targetPath,
+    requestSelectionKey,
+    preferredHost = '',
+    background = false,
+    mergeIntoExisting = false
+  }
+) {
+  if (finalPayload.error) {
+    topLevelError.value = finalPayload.error
+  }
+
+  const incomingFiles = Array.isArray(finalPayload.files) ? finalPayload.files : []
+  if (background && !incomingFiles.length) return undefined
+
+  const canMerge =
+    mergeIntoExisting &&
+    readSelectionKey.value === requestSelectionKey &&
+    hostFiles.value.length > 0
+
+  let candidatePool = incomingFiles
+  if (canMerge) {
+    const validIncoming = incomingFiles
+      .filter(file => findFileHost(hosts, file.host) && (!file.path || file.path === targetPath))
+      .map(file => ({ ...file, path: file.path || targetPath }))
+
+    if (!validIncoming.length) {
+      if (!finalPayload.error) {
+        ElMessage.warning(t('automation.remoteFile.emptyResult'))
+      }
+      return undefined
+    }
+
+    const incomingByHost = new Map(validIncoming.map(file => [file.host, file]))
+    const merged = hostFiles.value.map(existing => incomingByHost.get(existing.host) || existing)
+    for (const [hostKey, file] of incomingByHost.entries()) {
+      if (!merged.some(item => item.host === hostKey)) {
+        merged.push(file)
+      }
+    }
+    hostFiles.value = merged
+
+    const mergedReadHosts = [...readHosts.value]
+    for (const host of hosts) {
+      if (!includesFileHost(mergedReadHosts, host)) {
+        mergedReadHosts.push(host)
+      }
+    }
+    readHosts.value = mergedReadHosts
+    readSelectionKey.value = requestSelectionKey
+    candidatePool = validIncoming
+  } else {
+    hostFiles.value = incomingFiles
+    readHosts.value = hosts
+    readSelectionKey.value = requestSelectionKey
+
+    if (!incomingFiles.length) {
+      viewMode.value = 'empty'
+      activeFileResult.value = null
+      activeResolvedPath.value = ''
+      activeHostKey.value = ''
+      if (!finalPayload.error) {
+        ElMessage.warning(t('automation.remoteFile.emptyResult'))
+      }
+      return undefined
+    }
+  }
+
+  // 优先展示指定主机，其次展示 OK 或 DIR 的主机，否则展示第一台
+  const preferred =
+    (preferredHost && candidatePool.find(f => f.status === 'OK' && String(f.host) === String(preferredHost))) ||
+    (preferredHost && candidatePool.find(f => String(f.host) === String(preferredHost))) ||
+    candidatePool.find(f => f.status === 'OK' && findFileHost(hosts, f.host)) ||
+    candidatePool.find(f => f.status === 'OK') ||
+    candidatePool.find(f => f.status === 'DIR') ||
+    candidatePool[0]
+
+  applyFileResultToView(preferred)
+
+  if (preferred.status === 'NOT_FILE') {
+    ElMessage.error(t('automation.remoteFile.notFileHint'))
+  } else if (preferred.status === 'NO_PERMISSION') {
+    ElMessage.error(t('automation.remoteFile.noPermissionHint'))
+  } else if (preferred.status === 'TOO_LARGE') {
+    ElMessage.warning(t('automation.remoteFile.tooLargeHint', { size: formatByteSize(preferred.size) }))
+  } else if (preferred.status === 'BINARY') {
+    ElMessage.warning(t('automation.remoteFile.binaryHint'))
+  } else if (preferred.status === 'ERROR') {
+    ElMessage.error(preferred.message || t('automation.remoteFile.readFailed'))
+  }
+
+  return preferred
+}
+
+async function handleRead(
+  overridePath,
+  { targets, promptNotFound = true, preferredHost = '', background = false, mergeIntoExisting = false } = {}
+) {
   if (disposed || loading.value || conflictDialogVisible.value || rollbackDialogVisible.value) return
   const hosts = targets ?? validateHostsBeforeRequest()
   if (!hosts?.length) return
@@ -1051,6 +1247,7 @@ async function handleRead(overridePath, { targets, promptNotFound = true, prefer
   pathInput.value = targetPath
   topLevelError.value = ''
   pendingConflict.value = null
+  if (!background) pendingPollContext.value = null
   const requestSelectionKey = selectionKey.value
   reading.value = true
   let preferred
@@ -1065,50 +1262,33 @@ async function handleRead(overridePath, { targets, promptNotFound = true, prefer
     const finalPayload = await waitForFileResult(unwrapPayload(response), !background)
     if (!finalPayload || disposed || (background && requestSelectionKey !== selectionKey.value)) return
 
-    if (finalPayload.error) {
-      topLevelError.value = finalPayload.error
-    }
-
-    const files = Array.isArray(finalPayload.files) ? finalPayload.files : []
-    if (background && !files.length) return
-    hostFiles.value = files
-    readHosts.value = hosts
-    readSelectionKey.value = requestSelectionKey
-
-    if (!files.length) {
-      viewMode.value = 'empty'
-      activeFileResult.value = null
-      activeResolvedPath.value = ''
-      activeHostKey.value = ''
-      if (!finalPayload.error) {
-        ElMessage.warning(t('automation.remoteFile.emptyResult'))
+    preferred = applyReadPayload(finalPayload, {
+      hosts,
+      targetPath,
+      requestSelectionKey,
+      preferredHost,
+      background,
+      mergeIntoExisting
+    })
+  } catch (error) {
+    if (disposed || (background && requestSelectionKey !== selectionKey.value)) return
+    if (error instanceof RemoteFilePollTimeoutError) {
+      if (!background) {
+        if (!mergeIntoExisting) readSelectionKey.value = ''
+        pendingPollContext.value = {
+          type: 'read',
+          runId: error.runId,
+          hosts,
+          targetPath,
+          requestSelectionKey,
+          promptNotFound,
+          preferredHost,
+          mergeIntoExisting
+        }
+        ElMessage.warning(t('automation.remoteFile.readPollTimeout'))
       }
       return
     }
-
-    // 优先展示指定主机，其次展示 OK 或 DIR 的主机，否则展示第一台
-    preferred =
-      (preferredHost && files.find(f => f.status === 'OK' && String(f.host) === String(preferredHost))) ||
-      files.find(f => f.status === 'OK' && findFileHost(hosts, f.host)) ||
-      files.find(f => f.status === 'OK') ||
-      files.find(f => f.status === 'DIR') ||
-      files[0]
-
-    applyFileResultToView(preferred)
-
-    if (preferred.status === 'NOT_FILE') {
-      ElMessage.error(t('automation.remoteFile.notFileHint'))
-    } else if (preferred.status === 'NO_PERMISSION') {
-      ElMessage.error(t('automation.remoteFile.noPermissionHint'))
-    } else if (preferred.status === 'TOO_LARGE') {
-      ElMessage.warning(t('automation.remoteFile.tooLargeHint', { size: formatByteSize(preferred.size) }))
-    } else if (preferred.status === 'BINARY') {
-      ElMessage.warning(t('automation.remoteFile.binaryHint'))
-    } else if (preferred.status === 'ERROR') {
-      ElMessage.error(preferred.message || t('automation.remoteFile.readFailed'))
-    }
-  } catch (error) {
-    if (disposed || (background && requestSelectionKey !== selectionKey.value)) return
     if (!background) readSelectionKey.value = ''
     const msg = extractErrorMessage(error, t('automation.remoteFile.readFailed'))
     topLevelError.value = msg
@@ -1156,6 +1336,7 @@ function handleFormatContent() {
 
 function handleRevertEdits() {
   if (loading.value || detachedRollbackResult.value) return
+  restrictedWriteHosts.value = null
   editorContent.value = savedContent.value
   editorEncoding.value = savedEncoding.value
   editorLineEnding.value = savedContent.value.match(/\r\n|\r|\n/)?.[0] ?? editorLineEnding.value
@@ -1163,6 +1344,10 @@ function handleRevertEdits() {
 
 async function handleSave() {
   if (loading.value || conflictDialogVisible.value || rollbackDialogVisible.value || viewMode.value !== 'editor') return
+  if (pendingWriteConfirmation.value) {
+    ElMessage.warning(t('automation.remoteFile.writePollTimeoutPending'))
+    return
+  }
   if (!writeTargets.value.length) {
     ElMessage.warning(t('automation.remoteFile.readTargetsHint'))
     return
@@ -1177,71 +1362,87 @@ async function handleSave() {
   await submitFileWrite(request, selectionKey.value)
 }
 
+function applyWritePayload(finalPayload, request, requestSelectionKey, replaceView) {
+  if (finalPayload.error) {
+    topLevelError.value = finalPayload.error
+  }
+
+  const files = Array.isArray(finalPayload.files) ? finalPayload.files : []
+  const matchingFiles = files.filter(file =>
+    findFileHost(request.hosts, file.host) && (file.path === request.path || (file.status === 'CHANGED' && !file.path))
+  )
+  const { writtenFiles, changedFiles } = summarizeFileResults(matchingFiles)
+  if (writtenFiles.length && requestSelectionKey === selectionKey.value) {
+    updateWrittenFiles(writtenFiles, request, requestSelectionKey, replaceView)
+  }
+  if (changedFiles.length) {
+    const conflictHosts = request.hosts.filter(host => changedFiles.some(file =>
+      findFileHost(request.hosts, file.host) === host && (!file.path || file.path === request.path)
+    ))
+    const retryRequest = { ...request, hosts: conflictHosts }
+    delete retryRequest.expectedMd5
+    pendingConflict.value = { request: retryRequest, selectionKey: requestSelectionKey, replaceView }
+    conflictFiles.value = changedFiles.map(file => ({ ...file, path: file.path || request.path }))
+    conflictDialogVisible.value = true
+    if (writtenFiles.length) {
+      ElMessage.warning(
+        t('automation.remoteFile.partialWriteWithConflict', {
+          written: writtenFiles.length,
+          changed: changedFiles.length
+        })
+      )
+    }
+    const otherError = files.find(file => file.status !== 'WRITTEN' && file.status !== 'CHANGED')
+    if (otherError) ElMessage.error(formatWriteError(otherError))
+    return false
+  }
+
+  const errorFiles = files.filter(f => f.status !== 'WRITTEN')
+  const confirmedHosts = new Set(writtenFiles.map(file => findFileHost(request.hosts, file.host)))
+  if (finalPayload.error || errorFiles.length || files.length !== matchingFiles.length ||
+    confirmedHosts.size !== request.hosts.length) {
+    ElMessage.error(finalPayload.error || formatWriteError(errorFiles[0]))
+    return false
+  }
+
+  conflictDialogVisible.value = false
+  ElMessage.success(t('automation.remoteFile.savedSuccess'))
+  return true
+}
+
 async function submitFileWrite(request, requestSelectionKey, { replaceView = false } = {}) {
-  if (disposed || loading.value || requestSelectionKey !== selectionKey.value) return
+  if (disposed || loading.value || requestSelectionKey !== selectionKey.value) return false
   const byteSize = getContentByteSize(request.content, request.encoding)
   if (byteSize !== null && byteSize > MAX_REMOTE_FILE_BYTES) {
     ElMessage.error(t('automation.remoteFile.exceedsSizeLimit'))
-    return
+    return false
   }
   topLevelError.value = ''
   pendingConflict.value = null
+  pendingPollContext.value = null
   saving.value = true
 
   try {
     const response = await writeRemoteFile(request)
-    if (disposed) return
+    if (disposed) return false
 
     const finalPayload = await waitForFileResult(unwrapPayload(response))
-    if (!finalPayload || disposed) return
+    if (!finalPayload || disposed) return false
 
-    if (finalPayload.error) {
-      topLevelError.value = finalPayload.error
-    }
-
-    const files = Array.isArray(finalPayload.files) ? finalPayload.files : []
-    const matchingFiles = files.filter(file =>
-      findFileHost(request.hosts, file.host) && (file.path === request.path || (file.status === 'CHANGED' && !file.path))
-    )
-    const { writtenFiles, changedFiles } = summarizeFileResults(matchingFiles)
-    if (writtenFiles.length && requestSelectionKey === selectionKey.value) {
-      updateWrittenFiles(writtenFiles, request, requestSelectionKey, replaceView)
-    }
-    if (changedFiles.length) {
-      const conflictHosts = request.hosts.filter(host => changedFiles.some(file =>
-        findFileHost(request.hosts, file.host) === host && (!file.path || file.path === request.path)
-      ))
-      const retryRequest = { ...request, hosts: conflictHosts }
-      delete retryRequest.expectedMd5
-      pendingConflict.value = { request: retryRequest, selectionKey: requestSelectionKey, replaceView }
-      conflictFiles.value = changedFiles.map(file => ({ ...file, path: file.path || request.path }))
-      conflictDialogVisible.value = true
-      if (writtenFiles.length) {
-        ElMessage.warning(
-          t('automation.remoteFile.partialWriteWithConflict', {
-            written: writtenFiles.length,
-            changed: changedFiles.length
-          })
-        )
-      }
-      const otherError = files.find(file => file.status !== 'WRITTEN' && file.status !== 'CHANGED')
-      if (otherError) ElMessage.error(formatWriteError(otherError))
-      return
-    }
-
-    const errorFiles = files.filter(f => f.status !== 'WRITTEN')
-    const confirmedHosts = new Set(writtenFiles.map(file => findFileHost(request.hosts, file.host)))
-    if (finalPayload.error || errorFiles.length || files.length !== matchingFiles.length ||
-      confirmedHosts.size !== request.hosts.length) {
-      ElMessage.error(finalPayload.error || formatWriteError(errorFiles[0]))
-      return false
-    }
-
-    conflictDialogVisible.value = false
-    ElMessage.success(t('automation.remoteFile.savedSuccess'))
-    return true
+    return applyWritePayload(finalPayload, request, requestSelectionKey, replaceView)
   } catch (error) {
     if (disposed) return false
+    if (error instanceof RemoteFilePollTimeoutError) {
+      pendingPollContext.value = {
+        type: 'write',
+        runId: error.runId,
+        request,
+        requestSelectionKey,
+        replaceView
+      }
+      ElMessage.warning(t('automation.remoteFile.writePollTimeoutPending'))
+      return false
+    }
     const msg = extractErrorMessage(error, t('automation.remoteFile.writeFailed'))
     topLevelError.value = msg
     ElMessage.error(msg)
@@ -1249,6 +1450,59 @@ async function submitFileWrite(request, requestSelectionKey, { replaceView = fal
   } finally {
     saving.value = false
     polling.value = false
+  }
+}
+
+async function handleResumePendingPoll() {
+  const ctx = pendingPollContext.value
+  if (!ctx?.runId || disposed || loading.value || conflictDialogVisible.value || rollbackDialogVisible.value) {
+    return
+  }
+
+  topLevelError.value = ''
+  if (ctx.type === 'write') {
+    saving.value = true
+  } else {
+    reading.value = true
+  }
+
+  let preferred
+  try {
+    const resp = await getRemoteFileResult(ctx.runId)
+    if (disposed) return
+    const finalPayload = await waitForFileResult(unwrapPayload(resp), true)
+    if (!finalPayload || disposed) return
+
+    pendingPollContext.value = null
+    if (ctx.type === 'write') {
+      applyWritePayload(finalPayload, ctx.request, ctx.requestSelectionKey, ctx.replaceView)
+    } else {
+      preferred = applyReadPayload(finalPayload, ctx)
+    }
+  } catch (error) {
+    if (disposed) return
+    if (error instanceof RemoteFilePollTimeoutError) {
+      pendingPollContext.value = { ...ctx, runId: error.runId || ctx.runId }
+      ElMessage.warning(
+        ctx.type === 'write'
+          ? t('automation.remoteFile.writePollTimeoutPending')
+          : t('automation.remoteFile.readPollTimeout')
+      )
+      return
+    }
+    const fallback =
+      ctx.type === 'write' ? t('automation.remoteFile.writeFailed') : t('automation.remoteFile.readFailed')
+    const msg = extractErrorMessage(error, fallback)
+    topLevelError.value = msg
+    ElMessage.error(msg)
+  } finally {
+    reading.value = false
+    saving.value = false
+    polling.value = false
+  }
+
+  if (ctx.type === 'read' && ctx.promptNotFound && preferred?.status === 'NOT_FOUND') {
+    void confirmNewFile(activeFileResult.value)
   }
 }
 
@@ -1298,7 +1552,11 @@ function handleReloadFromConflict() {
   if (!canRetryConflict.value || loading.value) return
   const { hosts, path } = pendingConflict.value.request
   conflictDialogVisible.value = false
-  void handleRead(path, { targets: hosts })
+  void handleRead(path, {
+    targets: hosts,
+    preferredHost: hosts[0]?.value || '',
+    mergeIntoExisting: true
+  })
 }
 
 function handleForceOverwrite() {
@@ -1422,13 +1680,15 @@ async function handleLoadHistoryToEditor(detail) {
   const file = await handleRead(detail.path, {
     targets: matched,
     promptNotFound: false,
-    preferredHost
+    preferredHost,
+    mergeIntoExisting: true
   })
   if (disposed) return
   if (!isExistingFile(file) || file.path !== detail.path || !writeTargets.value.length) {
     ElMessage.warning(t('automation.remoteFile.historyReadRequired'))
     return
   }
+  restrictedWriteHosts.value = matched
   editorContent.value = detail.content
   editorEncoding.value = detail.encoding || 'UTF-8'
   editorLineEnding.value = editorContent.value.match(/\r\n|\r|\n/)?.[0] ?? editorLineEnding.value
@@ -1451,19 +1711,76 @@ async function handleRollbackHistoryRow(row) {
   }
 }
 
+async function fetchCompatibleRollbackCiTypes(expectWindows) {
+  const defaultType = expectWindows ? 'windows' : 'linux'
+  const byLower = new Map()
+
+  if (!cachedAutoCiTypes && typeof getAcmCiTypesAuto === 'function') {
+    try {
+      const res = await getAcmCiTypesAuto()
+      const raw = res?.data?.data ?? res?.data ?? res
+      const list = Array.isArray(raw)
+        ? raw.map(item => (typeof item === 'string' ? item : item?.code)).filter(Boolean)
+        : raw && typeof raw === 'object'
+          ? Object.keys(raw).filter(Boolean)
+          : []
+      if (list.length) {
+        cachedAutoCiTypes = list
+      }
+    } catch {
+      // 动态类型获取失败时使用当前已选同平台类型与默认类型兜底
+    }
+  }
+
+  for (const rawType of cachedAutoCiTypes || []) {
+    const type = String(rawType || '').trim()
+    if (type && isWindowsAssetType(type) === expectWindows) {
+      byLower.set(type.toLowerCase(), type)
+    }
+  }
+
+  for (const host of inspectedHosts.value.hosts) {
+    const type = String(host?.assetType || '').trim()
+    if (type && isWindowsAssetType(type) === expectWindows && !byLower.has(type.toLowerCase())) {
+      byLower.set(type.toLowerCase(), type)
+    }
+  }
+
+  if (!byLower.has(defaultType)) {
+    byLower.set(defaultType, defaultType)
+  }
+
+  return [...byLower.values()]
+}
+
 async function resolveRollbackHostsByIps(targetIps, filePath) {
-  const assetType = isWindowsPath(filePath) ? 'windows' : 'linux'
-  const response = await searchAcmByAttr(assetType, 'IP', targetIps)
-  const data = response?.data?.data ?? response?.data ?? response
-  const records = Array.isArray(data) ? data : Array.isArray(data?.found) ? data.found : data?.records
-  const candidates = Array.isArray(records) ? records.map(item => ({
-    key: item?.id ?? item?.ci_id ?? item?.ciId,
-    value: item?.IP ?? item?.ip,
-    assetType: item?.assetType || item?.ciType || assetType
-  })) : []
-  return matchHistoryHostsByIp(targetIps, candidates.filter(host =>
-    String(host.assetType).trim().toLowerCase() === assetType
-  ))
+  const expectWindows = isWindowsPath(filePath)
+  const ciTypes = await fetchCompatibleRollbackCiTypes(expectWindows)
+  const responses = await Promise.all(
+    ciTypes.map(async ciType => {
+      const response = await searchAcmByAttr(ciType, 'IP', targetIps)
+      return { ciType, response }
+    })
+  )
+
+  const candidates = []
+  for (const { ciType, response } of responses) {
+    const data = response?.data?.data ?? response?.data ?? response
+    const records = Array.isArray(data) ? data : Array.isArray(data?.found) ? data.found : data?.records
+    if (!Array.isArray(records)) continue
+    for (const item of records) {
+      candidates.push({
+        key: item?.id ?? item?.ci_id ?? item?.ciId,
+        value: item?.IP ?? item?.ip,
+        assetType: item?.assetType || item?.ciType || ciType
+      })
+    }
+  }
+
+  return matchHistoryHostsByIp(
+    targetIps,
+    candidates.filter(host => isWindowsAssetType(host.assetType) === expectWindows)
+  )
 }
 
 function handleConfirmRollback(detail) {
@@ -1611,6 +1928,14 @@ async function executeRollback() {
 
 .file-banner {
   flex-shrink: 0;
+}
+
+.pending-poll-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .host-tabs-bar {

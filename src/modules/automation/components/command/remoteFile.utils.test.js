@@ -5,6 +5,8 @@ import {
   getContentByteSize,
   getParentRemotePath,
   inspectRemoteFileHosts,
+  isConcreteRemoteFileHost,
+  isWindowsAssetType,
   joinRemotePath,
   matchHistoryHostsByIp,
   parseHistoryHostIps,
@@ -25,9 +27,22 @@ describe('remoteFile.utils', () => {
 
     const linuxOnly = inspectRemoteFileHosts([
       { key: '1', value: '192.168.1.10', assetType: 'linux' },
-      { key: '2', value: '192.168.1.11', assetType: 'linux' }
+      { key: '2', value: '192.168.1.11', assetType: 'darwin' }
     ])
     expect(linuxOnly.mixed).toBe(false)
+    expect(isWindowsAssetType('windows')).toBe(true)
+    expect(isWindowsAssetType('win_server')).toBe(true)
+    expect(isWindowsAssetType('win32')).toBe(true)
+    expect(isWindowsAssetType('darwin')).toBe(false)
+    expect(isWindowsAssetType('kylin')).toBe(false)
+  })
+
+  it('distinguishes concrete hosts from groups and tags', () => {
+    expect(isConcreteRemoteFileHost({ key: 'id-1', value: '10.0.0.1', assetType: 'linux' })).toBe(true)
+    expect(isConcreteRemoteFileHost({ key: '#web', value: 'web', assetType: 'linux' })).toBe(false)
+    expect(isConcreteRemoteFileHost({ key: '/prod/web', value: 'web', assetType: 'linux', runType: 'group' })).toBe(false)
+    expect(isConcreteRemoteFileHost({ key: '/prod/web', value: 'web', assetType: 'linux' })).toBe(false)
+    expect(isConcreteRemoteFileHost({ key: '@@', value: '@@(linux)', assetType: 'linux' })).toBe(false)
   })
 
   it('joins and resolves parent paths for POSIX and Windows paths', () => {

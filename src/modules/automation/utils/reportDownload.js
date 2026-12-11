@@ -1,3 +1,4 @@
+import { t } from '@/core/i18n'
 import { downloadExecuteReport } from '@/modules/automation/api/jao'
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -8,15 +9,16 @@ export function parseContentDispositionFilename(headerValue) {
 
   const utf8Match = source.match(/filename\*=UTF-8''([^;]+)/i)
   if (utf8Match?.[1]) {
+    const rawName = utf8Match[1].trim()
     try {
-      return decodeURIComponent(utf8Match[1])
+      return decodeURIComponent(rawName)
     } catch {
-      return utf8Match[1]
+      return rawName
     }
   }
 
   const plainMatch = source.match(/filename="?([^";]+)"?/i)
-  return plainMatch?.[1] || ''
+  return plainMatch?.[1]?.trim() || ''
 }
 
 function readBlobAsText(blob) {
@@ -50,9 +52,12 @@ export async function extractBlobErrorMessage(error, fallback = '') {
     }
   }
   if (typeof responseData === 'string' && responseData.trim()) return responseData.trim()
-  if (responseData && typeof responseData === 'object') {
+  if (responseData && typeof responseData === 'object' && !(typeof Blob !== 'undefined' && responseData instanceof Blob)) {
     const msg = responseData.message || responseData.detail || responseData.error || responseData.title
     if (typeof msg === 'string' && msg.trim()) return msg.trim()
+  }
+  if (error?.response?.status === 403 || error?.message === 'Access denied') {
+    return t('automation.records.reportAccessDenied')
   }
   if (typeof error?.message === 'string' && error.message.trim()) return error.message.trim()
   return fallback

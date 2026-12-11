@@ -4,6 +4,7 @@ const { mockDownloadExecuteReport } = vi.hoisted(() => ({
   mockDownloadExecuteReport: vi.fn()
 }))
 
+vi.mock('@/core/i18n', () => ({ t: key => key }))
 vi.mock('@/modules/automation/api/jao', () => ({
   downloadExecuteReport: mockDownloadExecuteReport
 }))
@@ -58,5 +59,21 @@ describe('reportDownload', () => {
       headers: { 'content-type': 'application/json' }
     })
     await expect(downloadRunReport('run-err')).rejects.toThrow('无权访问该执行记录')
+  })
+
+  it('preserves 403 blob body messages and localizes generic Access denied errors', async () => {
+    const errorBlob = new Blob([JSON.stringify({ message: '仅允许查看本租户执行报表' })], {
+      type: 'application/json'
+    })
+    const interceptedWithBody = Object.assign(new Error('Access denied'), {
+      response: { status: 403, data: errorBlob }
+    })
+    await expect(extractBlobErrorMessage(interceptedWithBody, 'fallback')).resolves.toBe(
+      '仅允许查看本租户执行报表'
+    )
+
+    await expect(extractBlobErrorMessage(new Error('Access denied'), 'fallback')).resolves.toBe(
+      'automation.records.reportAccessDenied'
+    )
   })
 })

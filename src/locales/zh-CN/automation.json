@@ -713,7 +713,8 @@
     "downloadReport": "下载执行报表",
     "downloadReportShort": "下载报表",
     "reportDownloadSuccess": "执行报表下载成功",
-    "reportDownloadFailed": "下载执行报表失败"
+    "reportDownloadFailed": "下载执行报表失败",
+    "reportAccessDenied": "无权下载该执行报表"
   },
   "command": {
     "list": "命令列表",
@@ -878,7 +879,12 @@
     "multiHostWriteHint": "将保存到 {count} 台路径、编码和文件版本一致的主机",
     "writeTargetHint": "将保存到主机 {host}",
     "readTargetsHint": "请直接选择目标主机并重新读取文件",
-    "selectConcreteHosts": "请直接选择要回滚文件的主机",
+    "selectConcreteHosts": "文件操作不支持按分组或标签选机，请直接选择具体主机",
+    "switchHostDiscardConfirm": "当前主机存在未保存的修改，切换主机将丢弃这些修改，确定继续吗？",
+    "discardAndSwitch": "丢弃并切换",
+    "readPollTimeout": "前台等待读取结果超时，任务可能仍在后台执行，可点击「继续查询」获取结果",
+    "writePollTimeoutPending": "写入结果待确认：后台可能仍在执行，请先点击「继续查询」确认结果，避免重复提交",
+    "continuePolling": "继续查询",
     "conflictTitle": "文件内容冲突",
     "conflictDesc": "文件自上次读取后已被其他操作修改或删除，本次未写入。您可以重新读取最新内容，或确认后强制覆盖。",
     "conflictReason": "冲突原因",

@@ -120,8 +120,8 @@ describe('PatchCutoffDialog', () => {
     expect(wrapper.find('.date-input').element.value).toBe('2026-09-15')
   })
 
-  it('reports admin-only error on 403 response', async () => {
-    mockSetCutoffDate.mockRejectedValue({ response: { status: 403 } })
+  it('reports admin-only error on 403 response or intercepted Access denied error', async () => {
+    mockSetCutoffDate.mockRejectedValueOnce(new Error('Access denied'))
 
     const wrapper = mountDialog({ cutoffDate: null, updatedBy: '', updatedTime: '' })
     await wrapper.find('.date-input').setValue('2026-06-30')
@@ -130,5 +130,6 @@ describe('PatchCutoffDialog', () => {
     await flushPromises()
 
     expect(mockMessageError).toHaveBeenCalled()
+    expect(mockMessageError.mock.calls[0][0]).not.toBe('Access denied')
   })
 })

@@ -18,7 +18,7 @@
             v-model="hosts"
             ci-types="[auto]"
             :options="{
-              selectMode: 'host,group,tag,input,recently',
+              selectMode: isFileMode ? 'host,input,recently' : 'host,group,tag,input,recently',
               selector: 'multiple',
               label: t('automation.command.selectHosts')
             }"

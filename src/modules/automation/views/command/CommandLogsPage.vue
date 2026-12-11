@@ -150,7 +150,7 @@
               :loading="downloadingReportId === String(row.runId || row.id)"
               @click="handleDownloadReport(row)"
             >
-              下载报表
+              {{ t('automation.records.downloadReportShort') }}
             </el-button>
             <el-button
               v-if="
@@ -229,7 +229,7 @@
           :loading="downloadingReportId === String(currentLog?.runId || currentLog?.id)"
           @click="handleDownloadReport(currentLog)"
         >
-          下载报表
+          {{ t('automation.records.downloadReport') }}
         </el-button>
         <el-button
           v-if="
@@ -252,6 +252,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Search, RefreshRight } from '@element-plus/icons-vue'
+import { t } from '@/core/i18n'
 import { fetchJobRunLogs } from '@/modules/automation/api/jao'
 import { useActiveTaskListPolling } from '@/composables/useActiveTaskListPolling'
 import { useApi } from '@/core/api'
@@ -473,9 +474,9 @@ async function handleDownloadReport(row) {
   downloadingReportId.value = effectiveRunId
   try {
     await downloadRunReport(effectiveRunId)
-    ElMessage.success('报表下载成功')
+    ElMessage.success(t('automation.records.reportDownloadSuccess'))
   } catch (error) {
-    const msg = await extractBlobErrorMessage(error, '下载报表失败')
+    const msg = await extractBlobErrorMessage(error, t('automation.records.reportDownloadFailed'))
     ElMessage.error(msg)
   } finally {
     downloadingReportId.value = ''

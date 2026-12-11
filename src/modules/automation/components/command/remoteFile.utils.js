@@ -2,6 +2,7 @@ import { normalizeAcmDeviceJobHosts } from '@/modules/automation/components/job/
 
 export const MAX_REMOTE_FILE_BYTES = 1024 * 1024 // 1MB
 export const REMOTE_FILE_POLL_INTERVAL_MS = 2000
+export const REMOTE_FILE_POLL_TIMEOUT_MS = 3 * 60 * 1000 // 前台轮询等待上限 3 分钟
 
 export const REMOTE_FILE_ENCODINGS = ['UTF-8', 'GBK', 'UTF-16LE', 'UTF-16BE']
 
@@ -25,7 +26,39 @@ export const REMOTE_FILE_LANGUAGES = [
 ]
 
 /**
- * 规范化主机列表并检测是否混选了 Linux 与 Windows 主机
+ * 判断资产类型是否为 Windows 平台（避免 `/win/i` 误判 `darwin` 等名称）
+ * @param {string} assetType
+ * @returns {boolean}
+ */
+export function isWindowsAssetType(assetType = '') {
+  const normalized = String(assetType || '')
+    .trim()
+    .toLowerCase()
+  if (!normalized) return false
+  return (
+    normalized.includes('windows') ||
+    /(?:^|[^a-z])win(?:\d+|server|srv|nt)?(?:$|[^a-z])/i.test(normalized)
+  )
+}
+
+/**
+ * 判断选机项是否为具体主机（排除分组、标签、全量分组）
+ * @param {object} host
+ * @returns {boolean}
+ */
+export function isConcreteRemoteFileHost(host) {
+  if (!host || typeof host !== 'object') return false
+  const runType = String(host.runType || '')
+    .trim()
+    .toLowerCase()
+  if (['group', 'tag', 'all'].includes(runType)) return false
+  const key = String(host.key ?? '').trim()
+  if (!key || key === '@@' || key.startsWith('#') || key.startsWith('/')) return false
+  return true
+}
+
+/**
+ * 规范化主机列表并检测是否混选了 Linux/Unix 与 Windows 主机
  * @param {Array} hosts
  * @returns {{ hosts: Array, hasWindows: boolean, hasUnix: boolean, mixed: boolean }}
  */
@@ -39,7 +72,7 @@ export function inspectRemoteFileHosts(hosts = []) {
       .trim()
       .toLowerCase()
     if (!assetType) continue
-    if (assetType.includes('win')) {
+    if (isWindowsAssetType(assetType)) {
       hasWindows = true
     } else {
       hasUnix = true

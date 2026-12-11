@@ -713,7 +713,8 @@
     "downloadReport": "Download report",
     "downloadReportShort": "Report",
     "reportDownloadSuccess": "Execution report downloaded",
-    "reportDownloadFailed": "Unable to download execution report"
+    "reportDownloadFailed": "Unable to download execution report",
+    "reportAccessDenied": "You do not have permission to download this execution report"
   },
   "command": {
     "list": "Command list",
@@ -878,7 +879,12 @@
     "multiHostWriteHint": "Save to {count} hosts with the same path, encoding, and file version.",
     "writeTargetHint": "Save to host {host}.",
     "readTargetsHint": "Select the target hosts directly and read the file again.",
-    "selectConcreteHosts": "Select the hosts for the rollback directly.",
+    "selectConcreteHosts": "File operations do not support host groups or tags. Select specific hosts directly.",
+    "switchHostDiscardConfirm": "You have unsaved changes on the current host. Switching hosts will discard them. Continue?",
+    "discardAndSwitch": "Discard & switch",
+    "readPollTimeout": "Timed out waiting for read result. The operation may still be running; click Continue checking to fetch the result.",
+    "writePollTimeoutPending": "Write result pending confirmation: the operation may still be running. Click Continue checking before submitting again.",
+    "continuePolling": "Continue checking",
     "conflictTitle": "File modification conflict",
     "conflictDesc": "The file was modified or deleted after it was last read, so nothing was written. Reload the latest version or confirm to force overwrite.",
     "conflictReason": "Conflict reason",

@@ -15,7 +15,7 @@
         <span class="live-dot" />
         <span>{{ t('execution.ui.liveRefresh') }}</span>
       </div>
-      <div class="result-dialog-tabs-wrap">
+      <div class="result-dialog-tabs-wrap" :class="{ 'has-report-action': Boolean(props.runId) }">
         <el-button
           v-if="props.runId"
           size="small"
@@ -2006,6 +2006,10 @@ onBeforeUnmount(() => {
 
 :deep(.el-tabs__header) {
   margin-bottom: 8px !important;
+}
+
+.result-dialog-tabs-wrap.has-report-action :deep(.el-tabs__header) {
+  padding-right: 152px;
 }
 
 :deep(.el-tabs__content) {

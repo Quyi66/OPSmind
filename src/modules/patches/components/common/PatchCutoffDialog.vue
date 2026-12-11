@@ -110,7 +110,7 @@ function formatUpdatedTime(value) {
 
 function extractErrorText(error, fallback) {
   const status = error?.response?.status
-  if (status === 403) {
+  if (status === 403 || error?.message === 'Access denied') {
     return t('patches.catalog.cutoffAdminOnly')
   }
   const data = error?.response?.data

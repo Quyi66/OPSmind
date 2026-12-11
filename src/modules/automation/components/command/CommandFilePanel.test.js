@@ -10,6 +10,7 @@ const { api, jaoApi, feedback, confirm } = vi.hoisted(() => ({
     fetchRemoteFileHistoryDetail: vi.fn()
   },
   jaoApi: {
+    getAcmCiTypesAuto: vi.fn(),
     searchAcmByAttr: vi.fn()
   },
   feedback: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -106,6 +107,7 @@ describe('CommandFilePanel', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     wrapper?.unmount()
   })
 
@@ -559,5 +561,193 @@ describe('CommandFilePanel', () => {
       request.hosts.map(host => host.key)
     )
     expect(readHostKeys).not.toContain(hostC.key)
+  })
+
+  it('rejects reading when pre-selected host groups or tags remain in selection', async () => {
+    const groupItem = { key: '/prod/web', value: 'web', assetType: 'linux', runType: 'group' }
+    const panel = mountPanel([hostA, groupItem])
+
+    await panel.handleRead(path)
+
+    expect(api.readRemoteFile).not.toHaveBeenCalled()
+    expect(feedback.warning).toHaveBeenCalledWith('automation.remoteFile.selectConcreteHosts')
+  })
+
+  it('queries all compatible dynamic CI types on rollback without treating darwin as Windows or bypassing uniqueness', async () => {
+    const kylinHost = { key: 'kylin-1', value: '10.0.0.8', assetType: 'kylin' }
+    const panel = mountPanel([hostA])
+    jaoApi.getAcmCiTypesAuto.mockResolvedValue({
+      data: { linux: {}, kylin: {}, darwin: {}, windows: {} }
+    })
+    jaoApi.searchAcmByAttr.mockImplementation(ciType => {
+      if (ciType === 'kylin') return Promise.resolve(acmResponse(kylinHost))
+      return Promise.resolve(acmResponse())
+    })
+    api.writeRemoteFile.mockResolvedValue(response([writtenFile(kylinHost)]))
+
+    panel.handleConfirmRollback(historyVersion(kylinHost))
+    await panel.executeRollback()
+
+    expect(jaoApi.searchAcmByAttr).toHaveBeenCalledWith('linux', 'IP', [kylinHost.value])
+    expect(jaoApi.searchAcmByAttr).toHaveBeenCalledWith('kylin', 'IP', [kylinHost.value])
+    expect(jaoApi.searchAcmByAttr).toHaveBeenCalledWith('darwin', 'IP', [kylinHost.value])
+    expect(jaoApi.searchAcmByAttr).not.toHaveBeenCalledWith('windows', 'IP', expect.anything())
+    expect(api.writeRemoteFile).toHaveBeenCalledWith({
+      hosts: [kylinHost],
+      path,
+      content: 'history v1',
+      encoding: 'UTF-8'
+    })
+  })
+
+  it('blocks rollback when the same IP matches two different compatible CI types even if one is selected in console', async () => {
+    const kylinDuplicate = { key: 'kylin-b', value: hostB.value, assetType: 'kylin' }
+    const panel = mountPanel([hostB])
+    jaoApi.getAcmCiTypesAuto.mockResolvedValue({
+      data: { linux: {}, kylin: {} }
+    })
+    jaoApi.searchAcmByAttr.mockImplementation(ciType => {
+      if (ciType === 'linux') return Promise.resolve(acmResponse(hostB))
+      if (ciType === 'kylin') return Promise.resolve(acmResponse(kylinDuplicate))
+      return Promise.resolve(acmResponse())
+    })
+
+    panel.handleConfirmRollback(historyVersion(hostB))
+    await panel.executeRollback()
+
+    expect(api.writeRemoteFile).not.toHaveBeenCalled()
+    expect(feedback.error).toHaveBeenCalled()
+  })
+
+  it('reloads only the conflict host and merges it while keeping already written and other-path host tabs', async () => {
+    const otherHostPath = '/home/c/example.conf'
+    const refreshedMd5 = 'c'.repeat(32)
+    const panel = mountPanel([hostA, hostB, hostC])
+    api.readRemoteFile
+      .mockResolvedValueOnce(
+        response([
+          existingFile(hostA),
+          existingFile(hostB),
+          existingFile(hostC, { path: otherHostPath, content: 'hostC file' })
+        ])
+      )
+      .mockResolvedValueOnce(
+        response([existingFile(hostB, { content: 'remote updated', md5: refreshedMd5 })])
+      )
+    api.writeRemoteFile.mockResolvedValueOnce(
+      response([writtenFile(hostA), { host: hostB.value, path, status: 'CHANGED', md5: refreshedMd5 }])
+    )
+
+    await panel.handleRead('~/example.conf')
+    panel.updateEditorContent('local edit')
+    await panel.handleSave()
+    expect(panel.conflictDialogVisible).toBe(true)
+
+    panel.handleReloadFromConflict()
+    await flushPromises()
+
+    expect(api.readRemoteFile).toHaveBeenLastCalledWith({ hosts: [hostB], path })
+    expect(panel.hostFiles).toHaveLength(3)
+    expect(panel.hostFiles.find(f => f.host === hostA.value)?.status).toBe('WRITTEN')
+    expect(panel.hostFiles.find(f => f.host === hostC.value)?.path).toBe(otherHostPath)
+    expect(panel.activeHostKey).toBe(hostB.value)
+    expect(panel.editorContent).toBe('remote updated')
+    expect(panel.currentMd5).toBe(refreshedMd5)
+  })
+
+  it('asks for confirmation before discarding unsaved edits when switching host tabs', async () => {
+    const panel = mountPanel([hostA, hostB])
+    api.readRemoteFile.mockResolvedValue(
+      response([existingFile(hostA), existingFile(hostB, { content: 'hostB original' })])
+    )
+
+    await panel.handleRead(path)
+    panel.updateEditorContent('unsaved draft on hostA')
+    expect(panel.isDirty).toBe(true)
+
+    confirm.mockRejectedValueOnce('cancel')
+    await panel.selectHostResult(panel.hostFiles[1])
+    expect(panel.activeHostKey).toBe(hostA.value)
+    expect(panel.editorContent).toBe('unsaved draft on hostA')
+
+    confirm.mockResolvedValueOnce('confirm')
+    await panel.selectHostResult(panel.hostFiles[1])
+    expect(panel.activeHostKey).toBe(hostB.value)
+    expect(panel.editorContent).toBe('hostB original')
+    expect(panel.isDirty).toBe(false)
+  })
+
+  it('bounds foreground polling by wall-clock time, marks timed-out writes as pending, and allows resuming', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-10T00:00:00Z'))
+
+    const panel = mountPanel([hostA])
+    api.readRemoteFile.mockResolvedValue(response([existingFile(hostA)]))
+    api.writeRemoteFile.mockResolvedValue({ data: { runId: 'slow-write-1', finished: false } })
+    api.getRemoteFileResult.mockImplementation(async () => {
+      // Simulate each poll request taking 65s of wall-clock time so 3 polls exceed the 3-minute budget
+      vi.setSystemTime(new Date(Date.now() + 65_000))
+      return { data: { runId: 'slow-write-1', finished: false } }
+    })
+
+    await panel.handleRead(path)
+    panel.updateEditorContent('updated content')
+    const savePromise = panel.handleSave()
+    await vi.runAllTimersAsync()
+    await savePromise
+
+    expect(api.getRemoteFileResult.mock.calls.length).toBeLessThanOrEqual(4)
+    expect(feedback.warning).toHaveBeenCalledWith('automation.remoteFile.writePollTimeoutPending')
+    expect(feedback.error).not.toHaveBeenCalled()
+    expect(panel.lastRunId).toBe('slow-write-1')
+    expect(panel.pendingWriteConfirmation).toBe(true)
+
+    // Blocks duplicate save submissions while the write result is still pending confirmation
+    await panel.handleSave()
+    expect(api.writeRemoteFile).toHaveBeenCalledTimes(1)
+
+    // Resuming the pending poll fetches the completed result and updates the baseline MD5
+    api.getRemoteFileResult.mockResolvedValueOnce(
+      response([writtenFile(hostA)], { runId: 'slow-write-1' })
+    )
+    await panel.handleResumePendingPoll()
+
+    expect(panel.pendingWriteConfirmation).toBe(false)
+    expect(panel.currentMd5).toBe(writtenMd5)
+    expect(panel.isDirty).toBe(false)
+    expect(feedback.success).toHaveBeenCalledWith('automation.remoteFile.savedSuccess')
+  })
+
+  it('keeps other outer host tabs visible when loading a single-host history version while restricting saves to associated hosts', async () => {
+    const panel = mountPanel([hostA, hostB])
+    api.readRemoteFile
+      .mockResolvedValueOnce(response([existingFile(hostA), existingFile(hostB)]))
+      .mockResolvedValueOnce(response([existingFile(hostA)]))
+    api.writeRemoteFile.mockResolvedValue(response([writtenFile(hostA)]))
+
+    await panel.handleRead(path)
+    await panel.handleLoadHistoryToEditor(historyVersion(hostA, { content: 'historical draft for A' }))
+
+    // 两台主机标签页都保留可见，但保存目标仅限历史记录关联的 hostA
+    expect(panel.hostFiles).toHaveLength(2)
+    expect(panel.activeHostKey).toBe(hostA.value)
+    expect(panel.editorContent).toBe('historical draft for A')
+    expect(panel.writeTargets).toEqual([hostA])
+
+    await panel.handleSave()
+    expect(api.writeRemoteFile).toHaveBeenCalledWith({
+      hosts: [hostA],
+      path,
+      content: 'historical draft for A',
+      encoding: 'UTF-8',
+      expectedMd5: md5
+    })
+    expect(panel.hostFiles).toHaveLength(2)
+    expect(panel.hostFiles.find(f => f.host === hostB.value)?.content).toBe('original')
+
+    // 切换到另一台主机标签后可正常查看与保存该主机
+    await panel.selectHostResult(panel.hostFiles.find(f => f.host === hostB.value))
+    expect(panel.activeHostKey).toBe(hostB.value)
+    expect(panel.writeTargets).toEqual([hostB])
   })
 })

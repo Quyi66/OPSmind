@@ -144,13 +144,14 @@ class ApiService {
           return Promise.reject(new Error('Authentication expired'))
         }
 
-        // 处理权限错误
+        // 处理权限错误（保留原始 response 供 Blob 等调用方解析，同时维持固定错误文案兼容既有页面）
         if (response?.status === 403) {
           if (typeof data?.error === 'string' && data.error) {
             error.message = data.error
             return Promise.reject(error)
           }
-          return Promise.reject(new Error('Access denied'))
+          error.message = 'Access denied'
+          return Promise.reject(error)
         }
 
         // 重试逻辑
