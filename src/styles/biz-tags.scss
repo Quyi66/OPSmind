@@ -79,6 +79,13 @@
     border-color: #AFF0B5 !important;
   }
 
+  // 已规避 - 青蓝色
+  &.status-mitigated {
+    color: #08979C !important;
+    background-color: #E6FFFB !important;
+    border-color: #87E8DE !important;
+  }
+
   // 进行中 - 蓝色
   &.status-fixing {
     color: #165DFF !important;

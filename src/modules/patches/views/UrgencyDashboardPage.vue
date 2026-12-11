@@ -304,6 +304,7 @@
                 >
                   <el-option value="all" label="全部" />
                   <el-option value="no_repair" label="未修复" />
+                  <el-option value="is_mitigated" label="已规避" />
                   <el-option value="is_repair" label="已修复" />
                   <el-option value="repairing" label="正在修复" />
                   <el-option value="repair_faild" label="修复失败" />
@@ -752,6 +753,7 @@ import { formatDateTime } from '@/utils/date'
 import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { urgencyApi, patchScanApi } from '../api'
+import { useMitigationRefresh } from '../composables/useMitigationRefresh'
 import { downloadUrgencyRuleTemplate } from '../utils/urgencyRuleTemplate'
 import CveImportPage from './CveImportPage.vue'
 import CveDetail from '../components/cve/details/CveDetail.vue'
@@ -760,6 +762,9 @@ import PatchDetailDialog from '../components/host-detail/dialogs/PatchDetailDial
 const router = useRouter()
 const route = useRoute()
 const pageScrollRef = ref()
+let statisticsRequest = 0
+let lookupRequest = null
+let urgencyPageRequest = 0
 
 // 标签页状态
 const activeViewTab = ref('dashboard') // dashboard | lookup | urgencyList | cveImport
@@ -951,6 +956,7 @@ function snapshotHostBackRouteQuery() {
 watch(
   () => route.query,
   async query => {
+    if (route.name !== 'patches-urgencyDashboard') return
     if (query.activeViewTab) {
       activeViewTab.value = query.activeViewTab
     } else if (query.view === 'detail' && query.batchId) {
@@ -963,7 +969,8 @@ watch(
     if (query.filterEnabled) filterEnabled.value = query.filterEnabled
 
     if (query.lookupText !== undefined) {
-      lookupText.value = query.lookupText || ''
+      const savedText = Array.isArray(query.lookupText) ? query.lookupText[0] : query.lookupText
+      lookupText.value = savedText || ''
     }
     if (query.lookupSearchQuery) lookupSearchQuery.value = query.lookupSearchQuery
     if (query.lookupUrgencyFilter) lookupUrgencyFilter.value = query.lookupUrgencyFilter
@@ -975,9 +982,10 @@ watch(
     if (query.listCurrentPage) listCurrentPage.value = Number(query.listCurrentPage)
     if (query.listPageSize) listPageSize.value = Number(query.listPageSize)
 
-    // 如果是即时排查 tab，且输入框有值但 lookupResults 为空，且我们有之前的 lookupText，自动触发一次排查
-    if (activeViewTab.value === 'lookup' && lookupText.value && lookupResults.value.length === 0) {
-      await handleLookup(true)
+    // 首次恢复排查页时，使用路由中保存的输入恢复结果。
+    const restoredLookupText = lookupText.value.trim()
+    if (activeViewTab.value === 'lookup' && restoredLookupText && !lookupRequest) {
+      await loadLookup(restoredLookupText)
     }
 
     // 如果是漏洞紧急度明细 tab，自动加载数据
@@ -1061,21 +1069,28 @@ const filteredLookupResults = computed(() => {
     list = list.filter(item => item.location === lookupLocationFilter.value)
   }
   if (lookupPatchStatusFilter.value !== 'all') {
-    list = list.filter(item => item.patchStatus === lookupPatchStatusFilter.value)
+    const target = lookupPatchStatusFilter.value
+    const targetLabel = getPatchStatusLabel(target)
+    list = list.filter(
+      item => item.patchStatus === target || getPatchStatusLabel(item.patchStatus) === targetLabel
+    )
   }
   return list
 })
 
 // 加载统计信息
 async function loadStatistics() {
+  const request = ++statisticsRequest
   statsLoading.value = true
   try {
     const res = await urgencyApi.getStatistics()
+    if (request !== statisticsRequest) return
     statistics.value = res?.data || res || { 特急: 0, 紧急: 0, 普通: 0, 一般: 0, 未知: 0 }
   } catch (error) {
+    if (request !== statisticsRequest) return
     console.error('加载紧急度统计失败:', error)
   } finally {
-    statsLoading.value = false
+    if (request === statisticsRequest) statsLoading.value = false
   }
 }
 
@@ -1205,6 +1220,7 @@ function getPatchStatusLabel(status) {
   const map = {
     is_repair: '已修复',
     no_repair: '未修复',
+    is_mitigated: '已规避',
     repairing: '修复中',
     repair_faild: '修复失败',
     rolling_back: '回滚中',
@@ -1218,13 +1234,24 @@ function getPatchStatusLabel(status) {
 function getPatchStatusTagType(status) {
   const map = {
     is_repair: 'success',
+    已修复: 'success',
     no_repair: 'danger',
+    未修复: 'danger',
+    is_mitigated: 'primary',
+    已规避: 'primary',
     repairing: 'warning',
+    修复中: 'warning',
     repair_faild: 'danger',
+    修复失败: 'danger',
     rolling_back: 'warning',
+    回滚中: 'warning',
     rolling_back_faild: 'danger',
+    回滚失败: 'danger',
     rolling_back_success: 'success',
-    is_repair_artificial: 'info'
+    回滚成功: 'success',
+    is_repair_artificial: 'info',
+    人工已修复: 'info',
+    '已修复(手动)': 'info'
   }
   return map[status] || 'info'
 }
@@ -1339,35 +1366,41 @@ async function saveRule() {
 }
 
 // 多 CVE 即时诊断排查
-async function handleLookup(preventReset = false) {
-  if (!lookupText.value || !lookupText.value.trim()) {
+function handleLookup() {
+  const text = lookupText.value.trim()
+  if (!text) {
     ElMessage.warning('请输入待排查的漏洞编号或文本')
     return
   }
+  return loadLookup(text, true)
+}
 
+async function loadLookup(text, userInitiated = false) {
+  const request = { text, userInitiated }
+  lookupRequest = request
   lookupLoading.value = true
   try {
-    const res = await urgencyApi.lookupUrgency({
-      text: lookupText.value.trim()
-    })
+    const res = await urgencyApi.lookupUrgency({ text })
+    if (lookupRequest !== request) return
+
     const data = res?.data || res || {}
     lookupResults.value = data.rows || []
     totalInputCves.value = data.totalInput || 0
 
     // 重置过滤条件，避免之前过滤导致看不到新排查结果
-    if (!preventReset) {
+    if (userInitiated) {
       lookupSearchQuery.value = ''
       lookupUrgencyFilter.value = 'all'
       lookupLocationFilter.value = 'all'
       lookupPatchStatusFilter.value = 'all'
+      ElMessage.success(`排查诊断完成！成功获取 ${lookupResults.value.length} 条关联主机排查记录`)
     }
-
-    ElMessage.success(`排查诊断完成！成功获取 ${lookupResults.value.length} 条关联主机排查记录`)
   } catch (error) {
+    if (lookupRequest !== request) return
     console.error('即时排查失败:', error)
-    ElMessage.error('即时诊断排查失败，请检查输入后重试')
+    ElMessage.error(userInitiated ? '即时诊断排查失败，请检查输入后重试' : '刷新即时排查结果失败')
   } finally {
-    lookupLoading.value = false
+    if (lookupRequest === request) lookupLoading.value = false
   }
 }
 
@@ -1403,6 +1436,8 @@ async function handleExportLookup() {
 
 // 清空即时排查
 function handleClearLookup() {
+  lookupRequest = null
+  lookupLoading.value = false
   lookupText.value = ''
   lookupResults.value = []
   totalInputCves.value = 0
@@ -1415,6 +1450,7 @@ function handleClearLookup() {
 
 // 获取漏洞紧急度明细列表数据
 async function fetchUrgencyPageData() {
+  const request = ++urgencyPageRequest
   listLoading.value = true
   try {
     const res = await urgencyApi.getUrgencyPage({
@@ -1422,14 +1458,16 @@ async function fetchUrgencyPageData() {
       page: listCurrentPage.value,
       size: listPageSize.value
     })
+    if (request !== urgencyPageRequest) return
     const data = res?.data || res || {}
     listResults.value = data.rows || []
     listTotal.value = data.total || 0
   } catch (error) {
+    if (request !== urgencyPageRequest) return
     console.error('加载漏洞紧急度明细失败:', error)
     ElMessage.error('加载漏洞紧急度明细失败')
   } finally {
-    listLoading.value = false
+    if (request === urgencyPageRequest) listLoading.value = false
   }
 }
 
@@ -1484,12 +1522,22 @@ function refresh() {
   loadRules()
 }
 
+useMitigationRefresh(() => {
+  refreshUrgencyResults()
+  if (lookupRequest) {
+    loadLookup(lookupRequest.text, lookupLoading.value && lookupRequest.userInitiated)
+  }
+})
+
 onMounted(() => {
   refresh()
   pollRecomputeStatus()
 })
 
 onBeforeUnmount(() => {
+  statisticsRequest += 1
+  lookupRequest = null
+  urgencyPageRequest += 1
   stopRecomputeStatusPolling()
 })
 </script>

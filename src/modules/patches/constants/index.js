@@ -8,6 +8,7 @@
 export const PATCH_STATUS = {
   UNFIXED: 'UNFIXED', // 未修复
   FIXED: 'FIXED', // 已修复
+  MITIGATED: 'MITIGATED', // 已规避
   FIXING: 'FIXING', // 修复中
   FIX_FAILED: 'FIX_FAILED', // 修复失败
   ROLLING_BACK: 'ROLLING_BACK', // 回滚中
@@ -21,6 +22,7 @@ export const PATCH_STATUS = {
 export const PATCH_STATUS_LABELS = {
   [PATCH_STATUS.UNFIXED]: '未修复',
   [PATCH_STATUS.FIXED]: '已修复',
+  [PATCH_STATUS.MITIGATED]: '已规避',
   [PATCH_STATUS.FIXING]: '修复中',
   [PATCH_STATUS.FIX_FAILED]: '修复失败',
   [PATCH_STATUS.ROLLING_BACK]: '回滚中',
@@ -34,6 +36,7 @@ export const PATCH_STATUS_LABELS = {
 export const PATCH_STATUS_STYLES = {
   [PATCH_STATUS.UNFIXED]: 'warning',
   [PATCH_STATUS.FIXED]: 'success',
+  [PATCH_STATUS.MITIGATED]: 'primary',
   [PATCH_STATUS.FIXING]: 'primary',
   [PATCH_STATUS.FIX_FAILED]: 'danger',
   [PATCH_STATUS.ROLLING_BACK]: 'info',

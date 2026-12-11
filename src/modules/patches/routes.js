@@ -116,6 +116,17 @@ export const PATCHES_ROUTE_DEFS = [
     component: () => import('./views/UrgencyDashboardPage.vue')
   },
   {
+    key: 'mitigationManage',
+    path: 'mitigationManage',
+    name: 'patches-mitigationManage',
+    title: '规避方案',
+    navLabel: '规避方案',
+    navGroup: 'vulnManage',
+    icon: 'fas fa-shield-alt',
+    platform: 'linux',
+    component: () => import('./views/MitigationManagePage.vue')
+  },
+  {
     key: 'packageSet',
     path: 'packageSet',
     name: 'patches-packageSet',

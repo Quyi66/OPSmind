@@ -60,11 +60,21 @@
       <el-button
         type="primary"
         size="small"
-        :disabled="selectedVuls.length === 0"
+        :disabled="vulLoading || selectedVuls.length === 0"
         @click="handleFixVulnerabilities"
       >
         <i class="fa fa-tools" />
         修复选中的漏洞 ({{ selectedVuls.length }})
+      </el-button>
+      <el-button
+        type="warning"
+        size="small"
+        plain
+        :disabled="vulLoading || selectedVuls.length === 0"
+        @click="handleOpenMitigateDialog"
+      >
+        <i class="fa fa-shield-alt" />
+        标记规避 ({{ selectedVuls.length }})
       </el-button>
       <el-button
         size="small"
@@ -312,6 +322,29 @@
           </el-tag>
         </template>
       </el-table-column>
+      <el-table-column
+        prop="mitigation"
+        label="规避方案"
+        min-width="180"
+        class-name="vulnerability-layout-top-cell"
+      >
+        <template #default="{ row }">
+          <div v-if="parseMitigationNames(row.mitigation).length" class="mitigation-list">
+            <el-tag
+              v-for="name in parseMitigationNames(row.mitigation)"
+              :key="name"
+              size="small"
+              type="primary"
+              effect="plain"
+              class="mitigation-tag"
+              :title="name"
+            >
+              {{ name }}
+            </el-tag>
+          </div>
+          <span v-else class="text-muted">-</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="scan_date" label="扫描时间" width="110">
         <template #default="{ row }">
           {{ formatDate(row.scan_date) }}
@@ -357,10 +390,16 @@
       :loading="detailLoading"
       :detail-data="detailData"
     />
+
+    <MarkMitigationDialog
+      v-model="mitigateDialogVisible"
+      :status-ids="mitigateStatusIds"
+      :selected-rows="mitigateSelectedRows"
+    />
   </div>
 </template>
 <script setup>
-import { ref, toRef } from 'vue'
+import { ref, toRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { rpmInfoApi } from '../../../api'
 import {
@@ -384,13 +423,16 @@ import {
 } from '../../../utils/vulnerabilityPackages'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import RpmPackageDetailDialog from '../../rpm/RpmPackageDetailDialog.vue'
+import MarkMitigationDialog from '../../mitigation/MarkMitigationDialog.vue'
 import CveLinkList from '../../common/CveLinkList.vue'
+import { extractPatchStatusIdsFromRows, parseMitigationNames } from '../../../utils/mitigation'
 
 const props = defineProps({
   hostId: {
     type: String,
     required: true
   },
+  active: Boolean,
   osDistro: {
     type: String,
     default: ''
@@ -413,6 +455,7 @@ const emit = defineEmits(['patch-click', 'fix-vulnerabilities'])
 
 const patchStatusOptions = [
   { label: '未修复', value: '未修复' },
+  { label: '已规避', value: '已规避' },
   { label: '已修复', value: '已修复' },
   { label: '已修复(手动)', value: '已修复(手动)' },
   { label: '修复中', value: '修复中' },
@@ -480,6 +523,10 @@ const {
 const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detailData = ref({})
+
+const mitigateDialogVisible = ref(false)
+const mitigateStatusIds = ref([])
+const mitigateSelectedRows = ref([])
 
 // 按 API 文档 §2.3 的三级回退顺序构建候选请求
 // 1) rpmInfoId → /rpm-info/detail/{id}
@@ -579,8 +626,30 @@ async function handleViewPackageDetail(pkg) {
   }
 }
 
+// 标记规避
+function handleOpenMitigateDialog() {
+  if (vulLoading.value) return
+
+  if (selectedVuls.value.length === 0) {
+    ElMessage.warning('请选择要标记规避的漏洞')
+    return
+  }
+
+  const ids = extractPatchStatusIdsFromRows(selectedVuls.value)
+  if (ids.length === 0) {
+    ElMessage.warning('所选漏洞缺少补丁状态ID，无法标记规避')
+    return
+  }
+
+  mitigateStatusIds.value = ids
+  mitigateSelectedRows.value = [...selectedVuls.value]
+  mitigateDialogVisible.value = true
+}
+
 // 修复漏洞
 async function handleFixVulnerabilities() {
+  if (vulLoading.value) return
+
   if (selectedVuls.value.length === 0) {
     ElMessage.warning('请选择要修复的漏洞')
     return
@@ -620,7 +689,10 @@ const {
   tableData: vulTableData,
   filteredData: vulFilteredData,
   selectedItems: selectedVuls,
-  matchFn: (f, row) => f.vul_id === row.vul_id && f.patch_id === row.patch_id
+  matchFn: (f, row) =>
+    f?.id !== undefined && f?.id !== null && row?.id !== undefined && row?.id !== null
+      ? String(f.id) === String(row.id)
+      : f.vul_id === row.vul_id && f.patch_id === row.patch_id
 })
 
 function handleVulPageChange(page) {
@@ -645,6 +717,20 @@ async function loadVulnerabilityList() {
   resetAllSelected()
   await originalLoadVulnerabilityList()
 }
+
+watch(
+  [() => props.hostId, () => props.active],
+  ([hostId, active], [previousHostId]) => {
+    if (hostId !== previousHostId) {
+      resetAllSelected()
+      mitigateDialogVisible.value = false
+      mitigateStatusIds.value = []
+      mitigateSelectedRows.value = []
+    }
+    if (active && hostId) loadVulnerabilityList()
+  },
+  { immediate: true }
+)
 
 // 暴露加载方法给父组件
 defineExpose({
@@ -853,5 +939,17 @@ defineExpose({
   gap: 4px;
   max-height: 250px;
   overflow-y: auto;
+}
+
+.mitigation-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mitigation-tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

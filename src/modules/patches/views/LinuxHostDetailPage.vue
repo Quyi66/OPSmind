@@ -158,6 +158,7 @@
     <VulnerabilitiesTab
       v-show="activeTab === 'vulnerabilities'"
       ref="vulnerabilitiesTabRef"
+      :active="route.name === 'patches-hostDetail' && activeTab === 'vulnerabilities'"
       :host-id="hostId"
       :os-distro="hostOsDistro"
       :os-version="hostOsVersion"
@@ -190,12 +191,13 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { patchScanApi } from '../api' // [Agent 功能暂停] getHostAgentInfos removed
 import { formatDateTime, getInstalledPkgsCount } from '../composables/useFormatters'
 import { useHostDetail } from '../composables/useHostDetail'
+import { useMitigationRefresh } from '../composables/useMitigationRefresh'
 import { getAffectedPackageNames } from '../utils/vulnerabilityPackages'
 import PatchesTab from '../components/host-detail/tabs/PatchesTab.vue'
 import PackagesTab from '../components/host-detail/tabs/PackagesTab.vue'
@@ -323,18 +325,33 @@ function handleInstallSuccess() {
   }
 }
 
+useMitigationRefresh(() => {
+  if (route.name !== 'patches-hostDetail' || !hostId.value) return
+
+  loadMachineInfo()
+  patchesTabRef.value?.loadPatchList()
+  if (activeTab.value === 'vulnerabilities') {
+    vulnerabilitiesTabRef.value?.loadVulnerabilityList()
+  }
+})
+
 // 监听Tab切换
 watch(activeTab, newTab => {
   if (newTab === 'packages' && packagesTabRef.value) {
     packagesTabRef.value.loadPackageList()
-  } else if (newTab === 'vulnerabilities' && vulnerabilitiesTabRef.value) {
-    vulnerabilitiesTabRef.value.loadVulnerabilityList()
+  }
+})
+
+onMounted(() => {
+  if (activeTab.value === 'packages') {
+    packagesTabRef.value?.loadPackageList()
   }
 })
 
 watch(
   () => route.query,
   () => {
+    if (route.name !== 'patches-hostDetail') return
     activeTab.value = route.query.tab || 'patches'
     loadMachineInfo()
   },
@@ -448,6 +465,7 @@ function normalizeVulnerabilitySelections(vulnerabilities) {
         item.patch_status_ids ??
         item.patchStatusId ??
         item.patchStatusIds ??
+        item.id ??
         ''
     )
       .split(',')

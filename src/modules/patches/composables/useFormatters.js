@@ -228,13 +228,24 @@ export function getSeverityLabel(severity) {
 export function getPatchStatusType(status) {
   const typeMap = {
     未修复: 'info',
+    no_repair: 'info',
     已修复: 'success',
+    is_repair: 'success',
     '已修复(手动)': 'success',
+    人工已修复: 'success',
+    is_repair_artificial: 'success',
+    已规避: 'primary',
+    is_mitigated: 'primary',
     修复中: 'primary',
+    repairing: 'primary',
     修复失败: 'warning',
+    repair_faild: 'warning',
     回滚中: 'primary',
+    rolling_back: 'primary',
     回滚失败: 'warning',
-    回滚成功: 'info'
+    rolling_back_faild: 'warning',
+    回滚成功: 'info',
+    rolling_back_success: 'info'
   }
   return typeMap[status] || 'info'
 }
@@ -243,13 +254,24 @@ export function getPatchStatusType(status) {
 export function getPatchStatusText(status) {
   const textMap = {
     已修复: '已修复',
+    is_repair: '已修复',
     未修复: '未修复',
+    no_repair: '未修复',
+    已规避: '已规避',
+    is_mitigated: '已规避',
     修复中: '修复中',
+    repairing: '修复中',
     修复失败: '修复失败',
+    repair_faild: '修复失败',
     回滚中: '回滚中',
+    rolling_back: '回滚中',
     回滚失败: '回滚失败',
+    rolling_back_faild: '回滚失败',
     回滚成功: '回滚成功',
-    '已修复(手动)': '已修复(手动)'
+    rolling_back_success: '回滚成功',
+    '已修复(手动)': '已修复(手动)',
+    人工已修复: '人工已修复',
+    is_repair_artificial: '人工已修复'
   }
   return textMap[status] || status
 }

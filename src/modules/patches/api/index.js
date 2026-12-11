@@ -6,6 +6,7 @@ import { apiService, getJaoOperationLogs } from '@/core/api'
 
 const VAP_API_PREFIX = '/secops/api/secops'
 const PATCH_TASK_API_PREFIX = `${VAP_API_PREFIX}/v2/patch/task`
+const MITIGATION_API_PREFIX = `${VAP_API_PREFIX}/v2/cve/mitigation`
 
 const VAP_DASHBOARD_BASE = `${VAP_API_PREFIX}/dashboard`
 // 这些接口原先通过 DTS 代理调用，现已迁移至 sjxy-vap 模块直接提供
@@ -369,15 +370,12 @@ export const patchScanApi = {
   * @param {string} params.host_id - 主机ID
   * @returns {Promise}
   */
-  getMachineCVEList(params) {
-    return apiService
-      .get(`${VAP_DASHBOARD_BASE}/machine-cve-list`, {
-        params: {
-          hostId: params.host_id || params.hostId,
-          severity: params.severity || undefined
-        }
-      })
-      .then(wrapRecordsResponse)
+  getMachineCVEList(params = {}) {
+    const query = buildGenericQuery({
+      host_id: params.host_id || params.hostId
+    })
+
+    return apiService.get(`${VAP_API_PREFIX}/v2/cve/host-cve-list${query}`).then(wrapRecordsResponse)
   },
 
   /**
@@ -2552,6 +2550,90 @@ export const packageSetApi = {
   }
 }
 
+/**
+ * 漏洞规避方案 API
+ * 前缀：/secops/api/secops/v2/cve/mitigation
+ */
+export const mitigationApi = {
+  /**
+   * 1. 方案列表（不分页）
+   * GET /secops/api/secops/v2/cve/mitigation?keyword=
+   */
+  list(params = {}) {
+    const query = buildGenericQuery({
+      keyword: params.keyword
+    })
+    return apiService.get(`${MITIGATION_API_PREFIX}${query}`).then(unwrapApiData)
+  },
+
+  /**
+   * 2. 方案详情
+   * GET /secops/api/secops/v2/cve/mitigation/{id}
+   */
+  getDetail(id) {
+    return apiService.get(`${MITIGATION_API_PREFIX}/${encodeURIComponent(id)}`).then(unwrapApiData)
+  },
+
+  /**
+   * 3. 新建方案并关联漏洞
+   * POST /secops/api/secops/v2/cve/mitigation
+   */
+  create(data = {}) {
+    return apiService
+      .post(MITIGATION_API_PREFIX, {
+        name: data.name,
+        content: data.content ?? '',
+        statusIds: Array.isArray(data.statusIds) ? data.statusIds : []
+      })
+      .then(unwrapApiData)
+  },
+
+  /**
+   * 4. 修改方案名称 / 说明
+   * PUT /secops/api/secops/v2/cve/mitigation/{id}
+   */
+  update(id, data = {}) {
+    return apiService
+      .put(`${MITIGATION_API_PREFIX}/${encodeURIComponent(id)}`, {
+        name: data.name,
+        content: data.content ?? ''
+      })
+      .then(unwrapApiData)
+  },
+
+  /**
+   * 5. 追加关联（关联到已有方案）
+   * POST /secops/api/secops/v2/cve/mitigation/{id}/items
+   */
+  addItems(id, statusIds) {
+    const ids = Array.isArray(statusIds) ? statusIds : statusIds?.statusIds || []
+    return apiService
+      .post(`${MITIGATION_API_PREFIX}/${encodeURIComponent(id)}/items`, { statusIds: ids })
+      .then(unwrapApiData)
+  },
+
+  /**
+   * 6. 移除关联
+   * POST /secops/api/secops/v2/cve/mitigation/{id}/items/remove
+   */
+  removeItems(id, itemIds) {
+    const ids = Array.isArray(itemIds) ? itemIds : itemIds?.itemIds || []
+    return apiService
+      .post(`${MITIGATION_API_PREFIX}/${encodeURIComponent(id)}/items/remove`, { itemIds: ids })
+      .then(unwrapApiData)
+  },
+
+  /**
+   * 7. 删除方案
+   * DELETE /secops/api/secops/v2/cve/mitigation/{id}
+   */
+  delete(id) {
+    return apiService
+      .delete(`${MITIGATION_API_PREFIX}/${encodeURIComponent(id)}`)
+      .then(unwrapApiData)
+  }
+}
+
 // 导出所有 API
 export default {
   scan: patchScanApi,
@@ -2573,7 +2655,8 @@ export default {
   viewConfig: viewConfigApi,
   hostBatch: hostBatchApi,
   urgency: urgencyApi,
-  cveImport: cveImportApi
+  cveImport: cveImportApi,
+  mitigation: mitigationApi
 }
 
 export * from './agent'

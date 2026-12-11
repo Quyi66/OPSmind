@@ -403,7 +403,7 @@
                       effect="light"
                       :class="['patch-status-tag', 'status-' + getPatchStatusType(row.patchStatus)]"
                     >
-                      {{ row.patchStatus || '-' }}
+                      {{ getPatchStatusText(row.patchStatus) || '-' }}
                     </el-tag>
                   </template>
                 </el-table-column>
@@ -479,8 +479,10 @@ import {
   buildCveSourceOptions,
   getCveSourceLabel,
   getCveSourceType,
+  getPatchStatusText,
   isSameCveSource
 } from '../../../composables/useFormatters'
+import { useMitigationRefresh } from '../../../composables/useMitigationRefresh'
 import { getServicePreview, normalizeRpmPackageDetail } from '../../../utils/rpmPackageInfo'
 
 // Props
@@ -546,6 +548,7 @@ const affectedHostsTotal = ref(0)
 const affectedHostsLoading = ref(false)
 const affectedHostsLoaded = ref(false)
 const affectedHostsError = ref('')
+let affectedHostsRequest = 0
 const rebootSubmittingHostKey = ref('')
 const rebootResultDialogVisible = ref(false)
 const rebootResultRunId = ref('')
@@ -725,13 +728,20 @@ function getHostSeverityType(severity) {
 function getPatchStatusType(status) {
   const s = (status || '').toString()
   // 映射中文状态到英文 key，用于 CSS 类名
-  if (['未修复', 'UNFIXED'].includes(s)) return 'unfixed'
-  if (['已修复', 'FIXED', '已修复(手动)'].includes(s)) return 'fixed'
-  if (['修复中', 'FIXING'].includes(s)) return 'fixing'
-  if (['修复失败', 'FIX_FAILED'].includes(s)) return 'failed'
-  if (['回滚中', 'ROLLING_BACK'].includes(s)) return 'fixing' // 复用 processing 颜色
-  if (['回滚失败', 'ROLLBACK_FAILED'].includes(s)) return 'failed'
-  if (['回滚成功', 'ROLLBACK_SUCCESS'].includes(s)) return 'fixed'
+  if (['未修复', 'UNFIXED', 'no_repair'].includes(s)) return 'unfixed'
+  if (
+    ['已修复', 'FIXED', '已修复(手动)', '人工已修复', 'is_repair', 'is_repair_artificial'].includes(
+      s
+    )
+  ) {
+    return 'fixed'
+  }
+  if (['已规避', 'MITIGATED', 'is_mitigated'].includes(s)) return 'mitigated'
+  if (['修复中', 'FIXING', 'repairing'].includes(s)) return 'fixing'
+  if (['修复失败', 'FIX_FAILED', 'repair_faild'].includes(s)) return 'failed'
+  if (['回滚中', 'ROLLING_BACK', 'rolling_back'].includes(s)) return 'fixing' // 复用 processing 颜色
+  if (['回滚失败', 'ROLLBACK_FAILED', 'rolling_back_faild'].includes(s)) return 'failed'
+  if (['回滚成功', 'ROLLBACK_SUCCESS', 'rolling_back_success'].includes(s)) return 'fixed'
   return 'default'
 }
 
@@ -890,7 +900,6 @@ function openRebootResult(host) {
 
 function handleRebootResultClose(payload) {
   if (!payload?.succeeded) return
-  affectedHostsLoaded.value = false
   loadAffectedHosts()
 }
 
@@ -1214,11 +1223,17 @@ function initImpactChart() {
 
 // 加载受影响主机
 async function loadAffectedHosts() {
-  if (!props.cveId || affectedHostsLoading.value) return
+  const cveId = props.cveId
+  if (!cveId) return
+
+  const request = ++affectedHostsRequest
+  affectedHostsLoaded.value = false
   affectedHostsLoading.value = true
   affectedHostsError.value = ''
   try {
-    const data = await cveApi.getAffectedHosts(props.cveId)
+    const data = await cveApi.getAffectedHosts(cveId)
+    if (request !== affectedHostsRequest || props.cveId !== cveId) return
+
     const result = data?.data || data
     const hosts = Array.isArray(result?.hosts)
       ? result.hosts
@@ -1232,15 +1247,20 @@ async function loadAffectedHosts() {
     affectedHostsTotal.value = Number(result?.totalHosts ?? result?.total ?? hosts.length)
     affectedHostsLoaded.value = true
   } catch (error) {
+    if (request !== affectedHostsRequest || props.cveId !== cveId) return
     console.error('加载受影响主机失败:', error)
     affectedHostsError.value = '加载失败'
   } finally {
-    affectedHostsLoading.value = false
+    if (request === affectedHostsRequest) affectedHostsLoading.value = false
   }
 }
 
+useMitigationRefresh(loadAffectedHosts)
+
 watch(activeTab, newTab => {
-  if (newTab === 'hosts' && !affectedHostsLoaded.value) loadAffectedHosts()
+  if (newTab === 'hosts' && !affectedHostsLoaded.value && !affectedHostsLoading.value) {
+    loadAffectedHosts()
+  }
 })
 
 watch(productNameOptions, options => {
@@ -1259,7 +1279,8 @@ watch(
   () => props.cveId,
   newId => {
     if (newId) {
-      affectedHostsLoaded.value = false
+      affectedHosts.value = []
+      affectedHostsTotal.value = 0
       packageFilter.value = '全部'
       systemFilter.value = 'all'
       productNameFilter.value = ''
@@ -1279,6 +1300,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  affectedHostsRequest += 1
   if (impactChart) impactChart.dispose()
 })
 

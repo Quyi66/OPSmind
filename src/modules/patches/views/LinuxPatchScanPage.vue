@@ -161,6 +161,7 @@
               <el-select v-model="vulnFilters.patch_status" clearable style="width: 110px" @change="handleVulnFilterChange">
                 <el-option label="所有" value="all" />
                 <el-option label="未修复" value="no_repair" />
+                <el-option label="已规避" value="is_mitigated" />
                 <el-option label="已修复" value="is_repair" />
                 <el-option label="已修复(手动)" value="is_repair_artificial" />
                 <el-option label="修复中" value="repairing" />
@@ -217,6 +218,17 @@
           >
             <i class="fa fa-tools" />
             修复选定的漏洞
+          </el-button>
+          <el-button
+            type="warning"
+            size="small"
+            plain
+            :disabled="vulnSelectedCount === 0"
+            :loading="mitigatePreparing"
+            @click="handleOpenMitigateDialog"
+          >
+            <i class="fa fa-shield-alt" />
+            标记规避{{ vulnSelectedCount > 0 ? ` (${vulnSelectedCount})` : '' }}
           </el-button>
           <!-- <el-button
             :type="vulnAllSelected ? 'default' : 'primary'"
@@ -302,6 +314,18 @@
                 <a href="javascript:void(0)" class="host-link" @click="handleHostClick(row)">
                   {{ row.host_key }}
                 </a>
+              </template>
+            </el-table-column>
+            <el-table-column prop="patch_status" label="状态" width="110">
+              <template #default="{ row }">
+                <RunLogStatusTag
+                  :type="getPatchStatusType(row.patch_status)"
+                  size="small"
+                  :clickable="!!row.run_id"
+                  @click="handleViewRunResult(row)"
+                >
+                  {{ getPatchStatusText(row.patch_status) }}
+                </RunLogStatusTag>
               </template>
             </el-table-column>
             <el-table-column prop="os_distro" label="操作系统" width="90" />
@@ -476,16 +500,27 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="patch_status" label="状态" width="110">
+            <el-table-column
+              prop="mitigation"
+              label="规避方案"
+              min-width="180"
+              class-name="vulnerability-layout-top-cell"
+            >
               <template #default="{ row }">
-                <RunLogStatusTag
-                  :type="getPatchStatusType(row.patch_status)"
-                  size="small"
-                  :clickable="!!row.run_id"
-                  @click="handleViewRunResult(row)"
-                >
-                  {{ row.patch_status }}
-                </RunLogStatusTag>
+                <div v-if="parseMitigationNames(row.mitigation).length" class="mitigation-list">
+                  <el-tag
+                    v-for="name in parseMitigationNames(row.mitigation)"
+                    :key="name"
+                    size="small"
+                    type="primary"
+                    effect="plain"
+                    class="mitigation-tag"
+                    :title="name"
+                  >
+                    {{ name }}
+                  </el-tag>
+                </div>
+                <span v-else class="text-muted">-</span>
               </template>
             </el-table-column>
             <el-table-column prop="scan_date" label="扫描时间" width="110">
@@ -595,6 +630,12 @@
       v-model="rpmDetailVisible"
       :loading="rpmDetailLoading"
       :detail-data="rpmDetailData"
+    />
+
+    <MarkMitigationDialog
+      v-model="mitigateDialogVisible"
+      :status-ids="mitigateStatusIds"
+      :selected-rows="mitigateSelectedRows"
     />
 
     <!-- 修复漏洞确认对话框 -->
@@ -733,10 +774,17 @@
 import { ref, reactive, onMounted, computed, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { usePatchScanCompletion } from '../composables/usePatchScanCompletion'
+import { useMitigationRefresh } from '../composables/useMitigationRefresh'
 import { ElMessage } from 'element-plus'
 import { Refresh, Search, RefreshRight, Warning, ArrowRight } from '@element-plus/icons-vue'
 import { patchScanApi, patchOverviewApi, rpmInfoApi, vulnerabilityApi } from '../api'
-import { getCveUrl, getSeverityClass, getSeverityLabel } from '../composables/useFormatters'
+import {
+  getCveUrl,
+  getPatchStatusText,
+  getSeverityClass,
+  getSeverityLabel
+} from '../composables/useFormatters'
+import { getMitigationChangeVersion, parseMitigationNames } from '../utils/mitigation'
 import {
   getAffectedPackageDetailParams,
   getDisplayRebootStatus,
@@ -755,6 +803,7 @@ import LinuxPatchInstallWorkbench from '../components/LinuxPatchInstallWorkbench
 import PatchDetailDialog from '../components/host-detail/dialogs/PatchDetailDialog.vue'
 import PatchInstallWizard from '../components/patch-task/wizard/PatchInstallWizard.vue'
 import RpmPackageDetailDialog from '../components/rpm/RpmPackageDetailDialog.vue'
+import MarkMitigationDialog from '../components/mitigation/MarkMitigationDialog.vue'
 import CveLinkList from '../components/common/CveLinkList.vue'
 import RunLogStatusTag from '@/components/shared/RunLogStatusTag.vue'
 // import {
@@ -1311,12 +1360,22 @@ const rollbackTargetHosts = ref([])
 const rollbackPackageCandidates = ref([])
 const rollbackSelectionSummary = ref([])
 
+// 标记规避弹窗
+const mitigateDialogVisible = ref(false)
+const mitigatePreparing = ref(false)
+const mitigateStatusIds = ref([])
+const mitigateSelectedRows = ref([])
 
+
+
+let kpiLoadRequestId = 0
 
 // 加载 KPI 数据
 async function loadKpiData() {
+  const requestId = ++kpiLoadRequestId
   try {
     const response = await patchOverviewApi.getIndexStats()
+    if (requestId !== kpiLoadRequestId) return
     if (response?.data?.records) {
       // 临时映射表
       const dataMap = {
@@ -1381,11 +1440,15 @@ async function loadKpiData() {
   }
 }
 
+let vulnLoadRequestId = 0
+
 // 加载漏洞表格数据
 async function loadVulnData() {
+  const requestId = ++vulnLoadRequestId
   vulnLoading.value = true
   try {
     const response = await vulnerabilityApi.getVulnerabilityList(buildVulnListParams())
+    if (requestId !== vulnLoadRequestId) return
     const data = response?.data || response || {}
     vulnTableData.value = Array.isArray(data.content)
       ? data.content
@@ -1394,11 +1457,14 @@ async function loadVulnData() {
         : []
     vulnPagination.total = Number(data.totalElements ?? data.total ?? vulnTableData.value.length)
   } catch (error) {
+    if (requestId !== vulnLoadRequestId) return
     console.error('Failed to load vulnerability data:', error)
     vulnTableData.value = []
     vulnPagination.total = 0
   } finally {
-    vulnLoading.value = false
+    if (requestId === vulnLoadRequestId) {
+      vulnLoading.value = false
+    }
   }
 }
 
@@ -1537,13 +1603,24 @@ function formatDate(dateStr) {
 function getPatchStatusType(status) {
   const typeMap = {
     未修复: 'info',
+    no_repair: 'info',
     已修复: 'success',
+    is_repair: 'success',
     '已修复(手动)': 'success',
+    人工已修复: 'success',
+    is_repair_artificial: 'success',
+    已规避: 'primary',
+    is_mitigated: 'primary',
     修复中: '',
+    repairing: '',
     修复失败: 'warning',
+    repair_faild: 'warning',
     回滚中: '',
+    rolling_back: '',
     回滚失败: 'warning',
-    回滚成功: 'info'
+    rolling_back_faild: 'warning',
+    回滚成功: 'info',
+    rolling_back_success: 'info'
   }
   return typeMap[status] || 'info'
 }
@@ -1901,6 +1978,32 @@ async function handleToggleVulnSelectAll() {
   }
 }
 
+// 标记规避
+async function handleOpenMitigateDialog() {
+  if (vulnSelectedCount.value === 0) {
+    ElMessage.warning('请先选择要标记规避的漏洞')
+    return
+  }
+
+  mitigatePreparing.value = true
+  const selectionVersion = getMitigationChangeVersion()
+  try {
+    const ids = await collectSelectedPatchStatusIdsForFix()
+    if (getMitigationChangeVersion() !== selectionVersion) return
+    if (ids.length === 0) {
+      ElMessage.warning('所选漏洞缺少补丁状态ID，无法标记规避')
+      return
+    }
+    mitigateStatusIds.value = ids
+    mitigateSelectedRows.value = vulnAllSelected.value ? [] : [...selectedVulns.value]
+    mitigateDialogVisible.value = true
+  } catch (error) {
+    ElMessage.error(`获取所选漏洞记录失败: ${error.message || '未知错误'}`)
+  } finally {
+    mitigatePreparing.value = false
+  }
+}
+
 // 修复选定的漏洞
 async function handleFixSelected() {
   if (vulnSelectedCount.value === 0) {
@@ -2116,6 +2219,23 @@ onMounted(() => {
   if (activeTab.value === 'vulnerability') {
     loadVulnData()
   }
+})
+
+useMitigationRefresh(() => {
+  resetVulnSelectionState()
+  if (mitigateDialogVisible.value) {
+    mitigateDialogVisible.value = false
+    mitigateStatusIds.value = []
+    mitigateSelectedRows.value = []
+    ElMessage.warning('漏洞列表已更新，请重新选择要标记规避的漏洞')
+  }
+  if (activeTab.value !== 'vulnerability') {
+    vulnLoadRequestId += 1
+    vulnLoading.value = false
+    vulnTableData.value = []
+    vulnPagination.total = 0
+  }
+  refresh()
 })
 
 watch(
@@ -3070,5 +3190,17 @@ defineExpose({
     color: #66b1ff;
     text-decoration: underline;
   }
+}
+
+.mitigation-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mitigation-tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

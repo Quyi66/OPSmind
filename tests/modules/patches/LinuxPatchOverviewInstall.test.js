@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ElTable, ElTableColumn } from 'element-plus'
 import Overview from '@/modules/patches/views/LinuxPatchScanPage.vue'
 import Workbench from '@/modules/patches/components/LinuxPatchInstallWorkbench.vue'
 import DeviceSelectorDialog from '@/modules/automation/components/job/schedule/components/AcmDeviceSelectorDialog.vue'
 import DeviceActionConfirmDialog from '@/modules/automation/components/job/schedule/components/DeviceActionConfirmDialog.vue'
+import { notifyMitigationChanged } from '@/modules/patches/utils/mitigation'
 
 const api = vi.hoisted(() => ({
   hosts: vi.fn(),
@@ -127,6 +128,7 @@ async function open(component = Overview) {
             'v-chart',
             'PatchDetailDialog',
             'RpmPackageDetailDialog',
+            'MarkMitigationDialog',
             'CveLinkList',
             'ElPopover',
             'ElTooltip',
@@ -433,5 +435,80 @@ describe('Linux 默认概览直接安装', () => {
     resolveLast({ data: { records: [{ hostId: 'late' }] } })
     await flushPromises()
     expect(target.affectedHosts).toEqual([])
+  })
+})
+
+describe('Linux 漏洞明细的规避变更刷新', () => {
+  const mitigatedRow = {
+    id: 'status/A',
+    host_key: '192.0.2.1',
+    vul_id: 'CVE-2026-10001',
+    patch_status: '已规避'
+  }
+
+  async function openCachedVulnerabilities() {
+    api.route.query = { tab: 'vulnerability' }
+    api.vulnerabilities.mockResolvedValue({ data: { content: [mitigatedRow] } })
+    const active = ref(true)
+    const CachedOverview = defineComponent({
+      setup: () => () => h(KeepAlive, null, { default: () => (active.value ? h(Overview) : null) })
+    })
+    await open(CachedOverview)
+    const overview = wrapper.findComponent(Overview).vm.$.setupState
+    return { active, overview }
+  }
+
+  it('返回扫描页后才完成的规避变更也会刷新漏洞状态', async () => {
+    const { active, overview } = await openCachedVulnerabilities()
+    expect(overview.vulnTableData[0].patch_status).toBe('已规避')
+
+    active.value = false
+    await flushPromises()
+    active.value = true
+    await flushPromises()
+    api.vulnerabilities.mockClear()
+    api.vulnerabilities.mockResolvedValue({
+      data: { content: [{ ...mitigatedRow, patch_status: '未修复' }] }
+    })
+
+    notifyMitigationChanged()
+    await flushPromises()
+
+    expect(api.vulnerabilities).toHaveBeenCalledOnce()
+    expect(overview.vulnTableData[0].patch_status).toBe('未修复')
+  })
+
+  it('规避筛选结果刷新后清除已失效的勾选和弹窗目标', async () => {
+    const { active, overview } = await openCachedVulnerabilities()
+    overview.vulnFilters.patch_status = 'is_mitigated'
+    overview.handleVulnFilterChange()
+    await flushPromises()
+    overview.vulnTableRef.toggleRowSelection(overview.vulnTableData[0], true)
+    await nextTick()
+    expect(button('标记规避 (1)').attributes('disabled')).toBeUndefined()
+    await button('标记规避 (1)').trigger('click')
+    await flushPromises()
+    expect(overview.mitigateDialogVisible).toBe(true)
+    expect(overview.mitigateStatusIds).toEqual(['status/A'])
+
+    active.value = false
+    await flushPromises()
+    api.vulnerabilities.mockClear()
+    api.vulnerabilities.mockResolvedValue({ data: { content: [] } })
+    notifyMitigationChanged()
+    await flushPromises()
+    expect(api.vulnerabilities).not.toHaveBeenCalled()
+
+    active.value = true
+    await flushPromises()
+
+    expect(api.vulnerabilities).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ patch_status: 'is_mitigated' })
+    )
+    expect(overview.vulnTableData).toEqual([])
+    expect(overview.vulnTableRef.getSelectionRows()).toEqual([])
+    expect(button('标记规避').attributes('disabled')).toBeDefined()
+    expect(overview.mitigateDialogVisible).toBe(false)
+    expect(overview.mitigateStatusIds).toEqual([])
   })
 })
