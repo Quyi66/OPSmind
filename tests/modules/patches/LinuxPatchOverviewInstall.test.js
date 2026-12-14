@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   affectedHosts: vi.fn(),
   stats: vi.fn(),
   vulnerabilities: vi.fn(),
+  exportVulnerabilities: vi.fn(),
   execute: vi.fn(),
   route: { name: 'patches-machineScan', query: {} },
   push: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock('vue-router', () => ({
 }))
 vi.mock('element-plus', async importOriginal => ({
   ...(await importOriginal()),
-  ElMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }
+  ElMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }
 }))
 vi.mock('@/modules/automation/api/jao', () => ({
   executeJob: api.execute,
@@ -39,6 +40,7 @@ vi.mock('@/modules/patches/api', () => ({
   rpmInfoApi: {},
   vulnerabilityApi: {
     getVulnerabilityList: api.vulnerabilities,
+    exportVulnerabilityList: api.exportVulnerabilities,
     getOsDistroList: vi.fn().mockResolvedValue({}),
     getOsVersionList: vi.fn().mockResolvedValue({})
   }
@@ -160,10 +162,12 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ data: { records: [{ hostId: 'host/A', hostKey: '192.0.2.1' }] } })
   api.stats.mockResolvedValue({ data: { records: [] } })
-  api.vulnerabilities.mockResolvedValue({ data: { content: [] } })
+  api.vulnerabilities.mockReset().mockResolvedValue({ data: { content: [] } })
+  api.exportVulnerabilities.mockResolvedValue({ data: new Blob() })
 })
 afterEach(() => {
   wrapper?.unmount()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -448,7 +452,9 @@ describe('Linux 漏洞明细的规避变更刷新', () => {
 
   async function openCachedVulnerabilities() {
     api.route.query = { tab: 'vulnerability' }
-    api.vulnerabilities.mockResolvedValue({ data: { content: [mitigatedRow] } })
+    api.vulnerabilities.mockImplementation(async ({ patch_status }) => ({
+      data: { records: patch_status === 'is_mitigated' ? [mitigatedRow] : [] }
+    }))
     const active = ref(true)
     const CachedOverview = defineComponent({
       setup: () => () => h(KeepAlive, null, { default: () => (active.value ? h(Overview) : null) })
@@ -458,9 +464,171 @@ describe('Linux 漏洞明细的规避变更刷新', () => {
     return { active, overview }
   }
 
-  it('返回扫描页后才完成的规避变更也会刷新漏洞状态', async () => {
+  it('规避变更刷新当前安装视角，切回另一个已加载视角时也重新查询', async () => {
+    await open()
+    await button('按补丁安装').trigger('click')
+    await flushPromises()
+    await button('漏洞明细').trigger('click')
+    await flushPromises()
+
+    notifyMitigationChanged()
+    await flushPromises()
+    expect(api.patches).toHaveBeenCalledTimes(2)
+    expect(api.hosts).toHaveBeenCalledTimes(1)
+
+    await button('返回补丁安装').trigger('click')
+    await button('按主机安装').trigger('click')
+    await flushPromises()
+    expect(api.hosts).toHaveBeenCalledTimes(2)
+
+    notifyMitigationChanged()
+    await flushPromises()
+    expect(api.hosts).toHaveBeenCalledTimes(3)
+    expect(api.patches).toHaveBeenCalledTimes(2)
+    await button('按补丁安装').trigger('click')
+    await flushPromises()
+    expect(api.patches).toHaveBeenCalledTimes(3)
+  })
+
+  it('规避前的主机请求迟到时不会恢复旧缓存', async () => {
+    const pending = Promise.withResolvers()
+    api.hosts.mockReturnValueOnce(pending.promise)
+    await open()
+    await button('按补丁安装').trigger('click')
+    await flushPromises()
+    notifyMitigationChanged()
+    await flushPromises()
+    pending.resolve({ data: { records: [{ host_id: 'old' }] } })
+    await flushPromises()
+    await button('按主机安装').trigger('click')
+    await flushPromises()
+    expect(api.hosts).toHaveBeenCalledTimes(2)
+    expect(state().allHostData[0].host_id).toBe('host/A')
+  })
+
+  it('明细导出使用已规避筛选，返回概览导出时不携带隐藏筛选', async () => {
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn(() => 'blob:test')
+        static revokeObjectURL = vi.fn()
+      }
+    )
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    api.route.query = { tab: 'vulnerability' }
+    await open()
+    const overview = wrapper.findComponent(Overview).vm.$.setupState
+    overview.vulnFilters.patch_status = 'is_mitigated'
+    overview.vulnFilters.host_key = '192.0.2.1'
+    overview.handleVulnFilterChange()
+    await flushPromises()
+    await button('导出').trigger('click')
+    await flushPromises()
+    const [params] = api.exportVulnerabilities.mock.calls[0]
+    expect(params).toMatchObject({ patch_status: 'is_mitigated', host_key: '192.0.2.1' })
+    expect(params).not.toHaveProperty('page')
+    expect(params).not.toHaveProperty('size')
+
+    await button('返回补丁安装').trigger('click')
+    await button('导出漏洞报表').trigger('click')
+    await flushPromises()
+    expect(api.exportVulnerabilities).toHaveBeenNthCalledWith(2, {})
+    expect(download).toHaveBeenCalledTimes(2)
+    expect(overview.vulnFilters.patch_status).toBe('is_mitigated')
+  })
+
+  it('默认不展示规避方案列，仅按已规避筛选时显示规避方案列', async () => {
+    const unfixedRow = {
+      id: 'status/U',
+      host_key: '192.0.2.1',
+      vul_id: 'CVE-2026-10002',
+      patch_status: '未修复'
+    }
+    api.route.query = { tab: 'vulnerability' }
+    api.vulnerabilities.mockResolvedValueOnce({
+      data: { content: [unfixedRow], totalElements: 1 }
+    })
+    await open()
+    const overview = wrapper.findComponent(Overview).vm.$.setupState
+
+    const getColumnProps = () =>
+      wrapper
+        .findAllComponents(ElTableColumn)
+        .map(col => col.props('prop'))
+        .filter(Boolean)
+
+    expect(overview.showMitigationColumn).toBe(false)
+    expect(getColumnProps()).not.toContain('mitigation')
+
+    api.vulnerabilities.mockResolvedValueOnce({
+      data: {
+        content: [{ ...mitigatedRow, mitigation: '关闭 sshd 端口转发' }],
+        totalElements: 1
+      }
+    })
+    overview.vulnFilters.patch_status = 'is_mitigated'
+    overview.handleVulnFilterChange()
+    await flushPromises()
+
+    expect(overview.showMitigationColumn).toBe(true)
+    expect(getColumnProps()).toContain('mitigation')
+    expect(api.vulnerabilities).toHaveBeenLastCalledWith(
+      expect.objectContaining({ patch_status: 'is_mitigated' })
+    )
+
+    // 切回「所有」状态后隐藏规避方案列
+    api.vulnerabilities.mockResolvedValueOnce({
+      data: { content: [unfixedRow], totalElements: 1 }
+    })
+    overview.vulnFilters.patch_status = 'all'
+    overview.handleVulnFilterChange()
+    await flushPromises()
+
+    expect(overview.showMitigationColumn).toBe(false)
+    expect(getColumnProps()).not.toContain('mitigation')
+  })
+
+  it('标记规避后刷新列表使所选行消失，且当前页为空时自动回退至有效页', async () => {
+    api.route.query = { tab: 'vulnerability' }
+    const page1Row = {
+      id: 'status/P1',
+      host_key: '192.0.2.1',
+      vul_id: 'CVE-2026-10001',
+      patch_status: '未修复'
+    }
+    const page2Row = {
+      id: 'status/P2',
+      host_key: '192.0.2.2',
+      vul_id: 'CVE-2026-10002',
+      patch_status: '未修复'
+    }
+    let mitigated = false
+    api.vulnerabilities.mockImplementation(async ({ page }) => {
+      const records = page === 0 ? [page1Row] : mitigated ? [] : [page2Row]
+      return { data: { records, total: mitigated ? 20 : 21 } }
+    })
+
+    await open()
+    expect(api.vulnerabilities).toHaveBeenCalledTimes(1)
+    const overview = wrapper.findComponent(Overview).vm.$.setupState
+    overview.handleVulnPageChange(2)
+    await flushPromises()
+    expect(overview.vulnPagination.page).toBe(2)
+    expect(overview.vulnTableData).toEqual([page2Row])
+
+    mitigated = true
+    notifyMitigationChanged()
+    await flushPromises()
+
+    expect(api.vulnerabilities.mock.calls.map(([params]) => params.page)).toEqual([0, 1, 1, 0])
+    expect(overview.vulnPagination.page).toBe(1)
+    expect(overview.vulnTableData).toEqual([page1Row])
+    expect(overview.vulnPagination.total).toBe(20)
+  })
+
+  it('返回扫描页后才移除最后一条规避关联时，默认列表重新显示漏洞', async () => {
     const { active, overview } = await openCachedVulnerabilities()
-    expect(overview.vulnTableData[0].patch_status).toBe('已规避')
+    expect(overview.vulnTableData).toEqual([])
 
     active.value = false
     await flushPromises()

@@ -111,7 +111,7 @@
           </el-button>
         </template>
         <template #host-export-action>
-          <el-button size="small" @click="handleVulnExport">
+          <el-button size="small" @click="handleVulnExport()">
             <i class="fa fa-download" />
             导出漏洞报表
           </el-button>
@@ -239,7 +239,7 @@
             <i :class="`fa fa-${vulnAllSelected ? 'times' : 'check-double'} me-1`" />
             {{ vulnAllSelected ? '一键取消' : '一键全选' }}
           </el-button> -->
-          <el-button size="small" @click="handleVulnExport">
+          <el-button size="small" @click="handleVulnExport(buildVulnFilterParams())">
             <i class="fa fa-download" />
             导出
           </el-button>
@@ -501,6 +501,8 @@
               </template>
             </el-table-column>
             <el-table-column
+              v-if="showMitigationColumn"
+              key="mitigation"
               prop="mitigation"
               label="规避方案"
               min-width="180"
@@ -954,6 +956,18 @@ const vulnFilters = reactive({
   os_distro: 'all',
   os_major_version: 'all',
   reboot_status: 'all'
+})
+
+// 仅当状态筛选显式包含「已规避」(is_mitigated) 时，后端才返回已规避行及 mitigation 字段
+const showMitigationColumn = computed(() => {
+  const status = vulnFilters.patch_status
+  if (Array.isArray(status)) {
+    return status.includes('is_mitigated')
+  }
+  return String(status || '')
+    .split(',')
+    .map(item => item.trim())
+    .includes('is_mitigated')
 })
 
 const validPatchTabs = new Set(['host', 'vulnerability'])
@@ -1450,12 +1464,21 @@ async function loadVulnData() {
     const response = await vulnerabilityApi.getVulnerabilityList(buildVulnListParams())
     if (requestId !== vulnLoadRequestId) return
     const data = response?.data || response || {}
-    vulnTableData.value = Array.isArray(data.content)
+    const rows = Array.isArray(data.content)
       ? data.content
       : Array.isArray(data.records)
         ? data.records
         : []
-    vulnPagination.total = Number(data.totalElements ?? data.total ?? vulnTableData.value.length)
+    const total = Number(data.totalElements ?? data.total ?? rows.length)
+    if (rows.length === 0 && total > 0 && vulnPagination.page > 1) {
+      const maxPage = Math.max(1, Math.ceil(total / vulnPagination.pageSize))
+      if (vulnPagination.page > maxPage) {
+        vulnPagination.page = maxPage
+        return loadVulnData()
+      }
+    }
+    vulnTableData.value = rows
+    vulnPagination.total = total
   } catch (error) {
     if (requestId !== vulnLoadRequestId) return
     console.error('Failed to load vulnerability data:', error)
@@ -1504,12 +1527,9 @@ function handleVulnReset() {
   loadVulnData()
 }
 
-async function handleVulnExport() {
+async function handleVulnExport(params = {}) {
   try {
     ElMessage.info('正在导出，请稍候...')
-    const params = buildVulnListParams()
-    delete params.page
-    delete params.size
     const res = await vulnerabilityApi.exportVulnerabilityList(params)
     const blob = new Blob([res.data || res], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -1678,6 +1698,12 @@ function buildVulnListParams(overrides = {}) {
   return {
     page: overrides.page ?? vulnPagination.page - 1,
     size: overrides.size ?? vulnPagination.pageSize,
+    ...buildVulnFilterParams()
+  }
+}
+
+function buildVulnFilterParams() {
+  return {
     host_key: vulnFilters.host_key || undefined,
     vul_id: vulnFilters.vul_id || undefined,
     severity: vulnFilters.severity,
@@ -2185,16 +2211,26 @@ function handleWorkbenchInstalled() {
 
 function refresh() {
   loadKpiData()
-  installWorkbenchRef.value?.refreshHosts()
+  if (installWorkbenchRef.value?.refresh) {
+    installWorkbenchRef.value.refresh()
+  } else {
+    installWorkbenchRef.value?.refreshHosts?.()
+  }
   if (activeTab.value === 'vulnerability') {
     loadVulnData()
   }
 }
 
+watch(showMitigationColumn, () => {
+  nextTick(() => {
+    vulnTableRef.value?.doLayout?.()
+  })
+})
+
 // 监听 tab 切换
 watch(activeTab, newTab => {
   resetVulnSelectionState()
-  if (newTab === 'vulnerability' && vulnTableData.value.length === 0) {
+  if (newTab === 'vulnerability' && !vulnLoading.value && vulnTableData.value.length === 0) {
     loadVulnData()
   }
 })
@@ -2216,9 +2252,6 @@ onMounted(() => {
   syncStateFromRoute()
   loadKpiData()
   loadOsLists()
-  if (activeTab.value === 'vulnerability') {
-    loadVulnData()
-  }
 })
 
 useMitigationRefresh(() => {

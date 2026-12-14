@@ -17,7 +17,6 @@ import { PATCHES_ROUTE_DEFS } from '@/modules/patches/routes'
 import { patchesModule } from '@/modules/patches'
 import { getPatchStatusText, getPatchStatusType } from '@/modules/patches/composables/useFormatters'
 import { PATCH_STATUS, PATCH_STATUS_LABELS, PATCH_STATUS_STYLES } from '@/modules/patches/constants'
-import { buildVulnerabilitySearchParts } from '@/modules/patches/utils/vulnerabilityPackages'
 import {
   extractMitigationErrorMessage,
   extractPatchStatusIdsFromRows,
@@ -112,19 +111,49 @@ describe('漏洞规避方案 API', () => {
     expect(res).toBeNull()
   })
 
-  it('单机漏洞列表调用 /v2/cve/host-cve-list，多主机查询与导出透传 is_mitigated', async () => {
+  it('单机漏洞列表调用 /v2/cve/host-cve-list，多主机查询与导出默认不传状态、回看时透传 is_mitigated', async () => {
     apiMocks.get.mockResolvedValueOnce({
-      data: [{ id: 'row-1', vul_id: 'CVE-2024-6387', patch_status: '已规避', mitigation: '方案A；方案B' }]
+      data: [{ id: 'row-1', vul_id: 'CVE-2024-6387', patch_status: '未修复' }]
     })
     const hostRes = await patchScanApi.getMachineCVEList({ host_id: 'host-1' })
     expect(apiMocks.get).toHaveBeenCalledWith('/secops/api/secops/v2/cve/host-cve-list?host_id=host-1')
     expect(hostRes.data.records).toHaveLength(1)
-    expect(hostRes.data.records[0].mitigation).toBe('方案A；方案B')
+    expect(hostRes.data.records[0].patch_status).toBe('未修复')
 
     apiMocks.get.mockResolvedValueOnce({ data: { content: [], totalElements: 0 } })
-    await vulnerabilityApi.getVulnerabilityList({ patch_status: 'is_mitigated', page: 0, size: 20 })
+    await vulnerabilityApi.getVulnerabilityList({ patch_status: 'all', page: 0, size: 20 })
+    expect(apiMocks.get).toHaveBeenLastCalledWith(
+      '/secops/api/secops/v2/cve/patch-by-cves?page=0&size=20'
+    )
+
+    apiMocks.get.mockResolvedValueOnce({
+      data: {
+        content: [
+          {
+            id: 'row-2',
+            vul_id: 'CVE-2024-6387',
+            patch_status: '已规避',
+            mitigation: '方案A；方案B'
+          }
+        ],
+        totalElements: 1
+      }
+    })
+    const mitigatedRes = await vulnerabilityApi.getVulnerabilityList({
+      patch_status: 'is_mitigated',
+      page: 0,
+      size: 20
+    })
     expect(apiMocks.get).toHaveBeenLastCalledWith(
       '/secops/api/secops/v2/cve/patch-by-cves?patch_status=is_mitigated&page=0&size=20'
+    )
+    expect(mitigatedRes.data.records[0].mitigation).toBe('方案A；方案B')
+
+    apiMocks.get.mockResolvedValueOnce({ data: new Blob() })
+    await vulnerabilityApi.exportVulnerabilityList({ patch_status: 'all' })
+    expect(apiMocks.get).toHaveBeenLastCalledWith(
+      '/secops/api/secops/v2/cve/patch-by-cves/export',
+      { responseType: 'blob' }
     )
 
     apiMocks.get.mockResolvedValueOnce({ data: new Blob() })
@@ -157,17 +186,12 @@ describe('漏洞规避方案工具函数与状态映射', () => {
     expect(getPatchStatusType('is_mitigated')).toBe('primary')
   })
 
-  it('仅按全角分号拆分规避方案名称，保留名称中的半角分号并纳入漏洞搜索关键字', () => {
+  it('仅按全角分号拆分规避方案名称，保留名称中的半角分号', () => {
     expect(parseMitigationNames(null)).toEqual([])
     expect(parseMitigationNames('隔离入口;保留内网')).toEqual(['隔离入口;保留内网'])
     expect(
       parseMitigationNames('关闭 sshd 端口转发；隔离入口;保留内网；关闭 sshd 端口转发')
     ).toEqual(['关闭 sshd 端口转发', '隔离入口;保留内网'])
-    const searchParts = buildVulnerabilitySearchParts({
-      vul_id: 'CVE-2024-6387',
-      mitigation: '关闭 sshd 端口转发'
-    })
-    expect(searchParts).toContain('关闭 sshd 端口转发')
   })
 
   it('提取 statusIds 与 HTTP 400 error 消息', () => {

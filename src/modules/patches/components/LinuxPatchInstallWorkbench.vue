@@ -1429,9 +1429,16 @@ function handleTabChange(tab) {
 }
 
 function refresh() {
+  // 另一页签下次打开时重新加载，忽略规避变更前尚未返回的请求。
   if (activeTab.value === 'host') {
+    patchLoadRequestId += 1
+    patchDataLoaded.value = false
+    loading.value = false
     loadHostData()
   } else {
+    hostLoadRequestId += 1
+    hostDataLoaded.value = false
+    hostLoading.value = false
     loadData()
   }
 }

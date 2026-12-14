@@ -5,6 +5,7 @@ import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
 import LinuxHostDetailPage from '@/modules/patches/views/LinuxHostDetailPage.vue'
 import VulnerabilitiesTab from '@/modules/patches/components/host-detail/tabs/VulnerabilitiesTab.vue'
 import MarkMitigationDialog from '@/modules/patches/components/mitigation/MarkMitigationDialog.vue'
+import { notifyMitigationChanged } from '@/modules/patches/utils/mitigation'
 
 const getMachineCVEList = vi.hoisted(() => vi.fn())
 vi.mock('@/modules/patches/api', () => ({
@@ -20,7 +21,7 @@ vi.mock('@/modules/patches/composables/useHostDetail', () => ({
   })
 }))
 vi.mock('@/modules/patches/components/host-detail/tabs/PatchesTab.vue', () => ({
-  default: { template: '<div />' }
+  default: { template: '<div />', methods: { loadPatchList: vi.fn() } }
 }))
 vi.mock('@/modules/patches/components/host-detail/tabs/PackagesTab.vue', () => ({
   default: { template: '<div />' }
@@ -77,14 +78,24 @@ it('切换到另一台主机后只显示和提交当前主机的漏洞，并忽�
           template: '<button :disabled="disabled"><slot /></button>'
         },
         'el-table': Table,
-        'el-table-column': true,
+        'el-table-column': {
+          name: 'ElTableColumn',
+          props: ['prop', 'label'],
+          template: '<div :data-prop="prop" :data-label="label" />'
+        },
         'el-breadcrumb-item': true,
         'el-breadcrumb': true,
         'el-tab-pane': true,
         'el-tabs': true,
         'el-icon': true,
-        'el-option': true,
-        'el-select': true,
+        'el-form': { template: '<form><slot /></form>' },
+        'el-form-item': { template: '<div><slot /></div>' },
+        'el-option': {
+          name: 'ElOption',
+          props: ['label', 'value'],
+          template: '<option :value="value">{{ label }}</option>'
+        },
+        'el-select': { template: '<select><slot /></select>' },
         'el-popover': true,
         'el-tag': true,
         'el-tooltip': true,
@@ -123,6 +134,26 @@ it('切换到另一台主机后只显示和提交当前主机的漏洞，并忽�
     await flushPromises()
     await mark().trigger('click')
     expect(tab().getComponent(MarkMitigationDialog).props('statusIds')).toEqual(['status-b'])
+
+    // 机器漏洞信息不再展示「规避方案」列，也不提供「已规避」状态筛选
+    const columnProps = tab()
+      .findAllComponents({ name: 'ElTableColumn' })
+      .map(col => col.props('prop'))
+    expect(columnProps).toContain('patch_status')
+    expect(columnProps).not.toContain('mitigation')
+    const optionValues = tab()
+      .findAllComponents({ name: 'ElOption' })
+      .map(opt => opt.props('value'))
+    expect(optionValues).toContain('未修复')
+    expect(optionValues).not.toContain('已规避')
+    expect(optionValues).not.toContain('is_mitigated')
+
+    // 标记规避成功后刷新列表，已规避的行消失且勾选状态清空
+    getMachineCVEList.mockResolvedValueOnce({ data: { records: [] } })
+    notifyMitigationChanged()
+    await flushPromises()
+    expect(table().props('data')).toEqual([])
+    expect(mark().element.disabled).toBe(true)
   } finally {
     wrapper.unmount()
   }

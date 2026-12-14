@@ -302,12 +302,12 @@
                   style="width: 130px"
                   placeholder="全部"
                 >
-                  <el-option value="all" label="全部" />
-                  <el-option value="no_repair" label="未修复" />
-                  <el-option value="is_mitigated" label="已规避" />
-                  <el-option value="is_repair" label="已修复" />
-                  <el-option value="repairing" label="正在修复" />
-                  <el-option value="repair_faild" label="修复失败" />
+                  <el-option
+                    v-for="option in lookupPatchStatusOptions"
+                    :key="option.value"
+                    :value="option.value"
+                    :label="option.label"
+                  />
                 </el-select>
               </el-form-item>
             </el-form>
@@ -832,6 +832,13 @@ const lookupSearchQuery = ref('')
 const lookupUrgencyFilter = ref('all')
 const lookupLocationFilter = ref('all')
 const lookupPatchStatusFilter = ref('all')
+const lookupPatchStatusOptions = [
+  { value: 'all', label: '全部' },
+  { value: 'no_repair', label: '未修复' },
+  { value: 'is_repair', label: '已修复' },
+  { value: 'repairing', label: '正在修复' },
+  { value: 'repair_faild', label: '修复失败' }
+]
 
 // 重算控制
 const recomputing = ref(false)
@@ -975,7 +982,13 @@ watch(
     if (query.lookupSearchQuery) lookupSearchQuery.value = query.lookupSearchQuery
     if (query.lookupUrgencyFilter) lookupUrgencyFilter.value = query.lookupUrgencyFilter
     if (query.lookupLocationFilter) lookupLocationFilter.value = query.lookupLocationFilter
-    if (query.lookupPatchStatusFilter) lookupPatchStatusFilter.value = query.lookupPatchStatusFilter
+    if (query.lookupPatchStatusFilter !== undefined) {
+      const status = Array.isArray(query.lookupPatchStatusFilter)
+        ? query.lookupPatchStatusFilter[0]
+        : query.lookupPatchStatusFilter
+      const validStatus = lookupPatchStatusOptions.some(option => option.value === status)
+      lookupPatchStatusFilter.value = validStatus ? status : 'all'
+    }
 
     // 漏洞紧急度下钻明细状态恢复
     if (query.listUrgency) listUrgency.value = query.listUrgency
@@ -1460,8 +1473,17 @@ async function fetchUrgencyPageData() {
     })
     if (request !== urgencyPageRequest) return
     const data = res?.data || res || {}
-    listResults.value = data.rows || []
-    listTotal.value = data.total || 0
+    const rows = Array.isArray(data.rows) ? data.rows : []
+    const total = Number(data.total || 0)
+    if (rows.length === 0 && total > 0 && listCurrentPage.value > 1) {
+      const maxPage = Math.max(1, Math.ceil(total / listPageSize.value))
+      if (listCurrentPage.value > maxPage) {
+        listCurrentPage.value = maxPage
+        return fetchUrgencyPageData()
+      }
+    }
+    listResults.value = rows
+    listTotal.value = total
   } catch (error) {
     if (request !== urgencyPageRequest) return
     console.error('加载漏洞紧急度明细失败:', error)

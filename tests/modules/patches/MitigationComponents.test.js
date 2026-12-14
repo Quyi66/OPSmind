@@ -218,6 +218,8 @@ describe('MarkMitigationDialog', () => {
     expect(mocks.list).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('2')
     expect(wrapper.text()).toContain('涉及 2 台主机、1 个 CVE')
+    expect(wrapper.text()).toContain('默认扫描结果和相关统计将不再包含这些漏洞')
+    expect(wrapper.text()).toContain('移除全部关联后')
 
     const inputs = wrapper.findAll('input')
     await inputs[0].setValue('关闭 sshd 端口转发')

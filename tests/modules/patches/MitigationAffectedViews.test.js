@@ -26,8 +26,9 @@ vi.mock('@/modules/patches/api', () => ({
     getRecomputeStatus: api.recomputeStatus
   }
 }))
+const route = vi.hoisted(() => ({ name: 'patches-urgencyDashboard', query: {} }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ name: 'patches-urgencyDashboard', query: {} }),
+  useRoute: () => route,
   useRouter: () => ({ push: vi.fn() })
 }))
 vi.mock('element-plus', () => ({
@@ -56,6 +57,11 @@ const componentStubs = {
       'select', 'switch', 'table', 'tab-pane', 'tabs', 'tag', 'upload'
     ].map(name => [`el-${name}`, slotStub])
   ),
+  'el-option': {
+    name: 'ElOption',
+    props: ['label', 'value'],
+    template: '<option :value="value">{{ label }}</option>'
+  },
   'el-table-column': true
 }
 
@@ -80,6 +86,7 @@ function deferredResponse(mock) {
 }
 
 beforeEach(() => {
+  route.query = {}
   Object.values(api).forEach(mock => mock.mockReset())
   api.detail.mockResolvedValue({ data: { sources: [{ source: 'redhat', packages: {} }] } })
   api.hosts.mockResolvedValue({ data: { hosts: [], totalHosts: 0 } })
@@ -116,6 +123,28 @@ describe('规避变更刷新漏洞详情和紧急程度', () => {
     expect(state.activeTab).toBe('hosts')
   })
 
+  it.each([
+    ['is_mitigated', 'all'],
+    ['no_repair', 'no_repair']
+  ])('即时排查从路由恢复状态 %s 时使用有效筛选', async (status, expected) => {
+    route.query = {
+      activeViewTab: 'lookup',
+      lookupText: 'CVE-2026-1234',
+      lookupPatchStatusFilter: status
+    }
+    api.lookup.mockResolvedValueOnce({
+      data: { rows: [{ patchStatus: 'no_repair' }], totalInput: 1 }
+    })
+    const { state } = await open(UrgencyDashboardPage)
+    expect(state.lookupPatchStatusFilter).toBe(expected)
+    expect(state.filteredLookupResults).toHaveLength(1)
+    const optionValues = wrapper
+      .findAllComponents({ name: 'ElOption' })
+      .map(opt => opt.props('value'))
+    expect(optionValues).toContain('no_repair')
+    expect(optionValues).not.toContain('is_mitigated')
+  })
+
   it('即时排查重新执行已提交的查询，保留未提交文本和筛选', async () => {
     const { state } = await open(UrgencyDashboardPage)
     state.activeViewTab = 'lookup'
@@ -124,7 +153,7 @@ describe('规避变更刷新漏洞详情和紧急程度', () => {
     await state.handleLookup()
     state.lookupText = '尚未提交的搜索文本'
     state.lookupPatchStatusFilter = 'no_repair'
-    api.lookup.mockResolvedValueOnce({ data: { rows: [{ patchStatus: '已规避' }], totalInput: 1 } })
+    api.lookup.mockResolvedValueOnce({ data: { rows: [], totalInput: 1 } })
 
     notifyMitigationChanged()
     await flushPromises()
@@ -135,7 +164,7 @@ describe('规避变更刷新漏洞详情和紧急程度', () => {
     ])
     expect(state.lookupText).toBe('尚未提交的搜索文本')
     expect(state.lookupPatchStatusFilter).toBe('no_repair')
-    expect(state.lookupResults).toEqual([{ patchStatus: '已规避' }])
+    expect(state.lookupResults).toEqual([])
     expect(state.filteredLookupResults).toEqual([])
   })
 
@@ -145,7 +174,7 @@ describe('规避变更刷新漏洞详情和紧急程度', () => {
     state.lookupText = 'CVE-2026-1234'
     state.lookupPatchStatusFilter = 'no_repair'
     const resolveOldLookup = deferredResponse(api.lookup)
-    api.lookup.mockResolvedValueOnce({ data: { rows: [{ patchStatus: '已规避' }], totalInput: 1 } })
+    api.lookup.mockResolvedValueOnce({ data: { rows: [], totalInput: 1 } })
     const lookup = state.handleLookup()
 
     notifyMitigationChanged()
@@ -155,24 +184,27 @@ describe('规避变更刷新漏洞详情和紧急程度', () => {
 
     expect(api.lookup).toHaveBeenCalledTimes(2)
     expect(state.lookupPatchStatusFilter).toBe('all')
-    expect(state.lookupResults).toEqual([{ patchStatus: '已规避' }])
+    expect(state.lookupResults).toEqual([])
   })
 
-  it('紧急度明细刷新保留当前筛选和分页', async () => {
+  it('紧急度明细刷新保留当前筛选并在当前页清空时自动回退至有效页', async () => {
     const { state } = await open(UrgencyDashboardPage)
     state.listUrgency = '紧急'
     state.listPageSize = 50
     state.listCurrentPage = 2
     state.activeViewTab = 'urgencyList'
     await flushPromises()
-    api.page.mockResolvedValueOnce({ data: { rows: [{ patchStatus: 'is_mitigated' }], total: 54 } })
+    api.page
+      .mockResolvedValueOnce({ data: { rows: [], total: 50 } })
+      .mockResolvedValueOnce({ data: { rows: [{ patchStatus: 'no_repair' }], total: 50 } })
 
     notifyMitigationChanged()
     await flushPromises()
 
     expect(api.statistics).toHaveBeenCalledTimes(2)
-    expect(api.page).toHaveBeenLastCalledWith({ urgency: '紧急', page: 2, size: 50 })
-    expect(state.listResults).toEqual([{ patchStatus: 'is_mitigated' }])
-    expect(state.listTotal).toBe(54)
+    expect(api.page).toHaveBeenLastCalledWith({ urgency: '紧急', page: 1, size: 50 })
+    expect(state.listCurrentPage).toBe(1)
+    expect(state.listResults).toEqual([{ patchStatus: 'no_repair' }])
+    expect(state.listTotal).toBe(50)
   })
 })

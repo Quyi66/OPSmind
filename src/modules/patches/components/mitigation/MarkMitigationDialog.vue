@@ -19,7 +19,7 @@
           <template v-if="summaryMetaText">（{{ summaryMetaText }}）</template>
         </div>
         <div class="selection-summary__hint">
-          关联规避方案后，状态将变更为「已规避」且不再计入未修复统计；后续仍可正常发起补丁安装。
+          关联后，所选漏洞将标记为「已规避」，默认扫描结果和相关统计将不再包含这些漏洞。可在「规避方案」页面查看或移除关联，移除全部关联后，漏洞才会重新出现在默认扫描结果中。
         </div>
       </div>
 

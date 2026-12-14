@@ -322,29 +322,6 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column
-        prop="mitigation"
-        label="规避方案"
-        min-width="180"
-        class-name="vulnerability-layout-top-cell"
-      >
-        <template #default="{ row }">
-          <div v-if="parseMitigationNames(row.mitigation).length" class="mitigation-list">
-            <el-tag
-              v-for="name in parseMitigationNames(row.mitigation)"
-              :key="name"
-              size="small"
-              type="primary"
-              effect="plain"
-              class="mitigation-tag"
-              :title="name"
-            >
-              {{ name }}
-            </el-tag>
-          </div>
-          <span v-else class="text-muted">-</span>
-        </template>
-      </el-table-column>
       <el-table-column prop="scan_date" label="扫描时间" width="110">
         <template #default="{ row }">
           {{ formatDate(row.scan_date) }}
@@ -425,7 +402,7 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import RpmPackageDetailDialog from '../../rpm/RpmPackageDetailDialog.vue'
 import MarkMitigationDialog from '../../mitigation/MarkMitigationDialog.vue'
 import CveLinkList from '../../common/CveLinkList.vue'
-import { extractPatchStatusIdsFromRows, parseMitigationNames } from '../../../utils/mitigation'
+import { extractPatchStatusIdsFromRows } from '../../../utils/mitigation'
 
 const props = defineProps({
   hostId: {
@@ -455,7 +432,6 @@ const emit = defineEmits(['patch-click', 'fix-vulnerabilities'])
 
 const patchStatusOptions = [
   { label: '未修复', value: '未修复' },
-  { label: '已规避', value: '已规避' },
   { label: '已修复', value: '已修复' },
   { label: '已修复(手动)', value: '已修复(手动)' },
   { label: '修复中', value: '修复中' },
@@ -939,17 +915,5 @@ defineExpose({
   gap: 4px;
   max-height: 250px;
   overflow-y: auto;
-}
-
-.mitigation-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.mitigation-tag {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 </style>

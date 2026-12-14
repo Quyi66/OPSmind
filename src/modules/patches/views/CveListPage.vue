@@ -305,6 +305,7 @@ import {
   getCveSourceType,
   isSameCveSource
 } from '../composables/useFormatters'
+import { useMitigationRefresh } from '../composables/useMitigationRefresh'
 import CveDetail from '../components/cve/details/CveDetail.vue'
 import ManualExportDialog from '../components/cve/dialogs/ManualExportDialog.vue'
 
@@ -636,6 +637,11 @@ function backToList() {
 onMounted(() => {
   loadStatistics()
   search()
+})
+
+useMitigationRefresh(() => {
+  loadStatistics()
+  loadData()
 })
 
 watch(
